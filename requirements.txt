@@ -1,0 +1,8 @@
+asgiref==3.13.0
+Django==5.2.20
+narwhals==2.30.0
+packaging==26.4
+plotly==7.2.0
+python-dotenv==1.2.4
+sqlparse==0.6.1
+tzdata==2026.6
