@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}
+<header><div><a class="back" href="{% url 'pet' pet.pk %}">{{ pet }} {% icon 'chevron-right' %}</a><h1>Дневник наблюдений</h1></div><a class="btn primary" href="{% url 'observe' pet.pk %}">{% icon 'plus' %} Новое наблюдение</a></header>
+{% include "pets/switch.html" with target="diary" %}
+<section class="panel space"><header><h2>Вес, кг</h2>{% if pet.weight %}<strong>Последний замер · {{ pet.weight|weight }} кг</strong>{% endif %}</header>
+{% if charts.weight %}<div id="weight" class="chart"></div>{% else %}<small>Добавьте вес в наблюдение, чтобы увидеть график.</small>{% endif %}</section>
+<h2>История</h2><div class="stack">{% for n in notes %}<article class="panel"><header><strong>{{ n.observed_at|date:"d E Y, H:i" }} · {{ n.author }}</strong>{% if n.author_id == user.id %}<a href="{% url 'edit_observation' pet.pk n.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}</header>{% include "pets/note.html" %}</article>
+{% empty %}<p class="empty">Здесь появятся ваши записи о весе, аппетите и самочувствии питомца.</p>{% endfor %}</div>{% endblock %}

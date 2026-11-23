@@ -1,0 +1,1 @@
+<div class="details">{% if n.weight_kg %}<strong>{{ n.weight_kg|weight }} кг</strong>{% endif %}{% if n.appetite %}<span>Аппетит — {{ n.get_appetite_display|lower }}</span>{% endif %}{% if n.activity %}<span>Активность — {{ n.get_activity_display|lower }}</span>{% endif %}</div>{% if n.note %}<div class="multiline">{{ n.note }}</div>{% endif %}

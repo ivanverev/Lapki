@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block content %}
+<section class="narrow"><a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
+<h1>{{ title }}</h1><p class="muted">{{ subtitle }}</p>
+<form class="panel stack" method="post">{% csrf_token %}{{ form.as_div }}
+{% if slots %}<h2>Дни и время</h2><small>Время Екатеринбурга. Для нескольких приёмов добавьте строки.</small>
+{{ slots.management_form }}{{ slots.non_form_errors }}
+<div id="slots">{% for row in slots %}{% include "slot.html" %}{% endfor %}</div>
+<template id="slot-template">{% include "slot.html" with row=slots.empty_form %}</template>
+<button type="button" id="add-slot">{% icon 'plus' %} Добавить время</button>{% endif %}
+<div class="actions"><button class="primary">{{ submit|default:"Сохранить" }}</button><a class="btn" href="{{ back }}">Отмена</a></div></form></section>{% endblock %}
