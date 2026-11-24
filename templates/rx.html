@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block content %}<section class="narrow">
+<a class="back" href="{% url 'pet' rx.course.pet_id %}">{% icon 'arrow-left' %} {{ rx.course }}</a>
+<header><h1>{{ rx }}</h1><span class="badge-state">{{ rx.state }}</span></header>
+<div class="panel stack"><h2>{{ rx.dose_text }}</h2><div class="multiline">{{ rx.directions }}</div>
+<strong>{{ rx.start_date|date:"d.m.Y" }} – {{ rx.end_date|date:"d.m.Y" }}</strong>
+{% for day,t in lines %}<div>{{ day }} · {{ t|time:"H:i" }}</div>{% endfor %}
+<hr><h2>Приёмов по графику — {{ preview.count }}</h2>
+<div>Первый · {{ preview.first|date:"d.m.Y H:i" }}<br>Последний · {{ preview.last|date:"d.m.Y H:i" }}</div>
+{% if not rx.published_at %}<p>Проверьте назначение. После публикации график можно закрыть, а изменения внести новым назначением.</p>
+<div class="actions"><form method="post" action="{% url 'publish' rx.pk %}">{% csrf_token %}<button class="primary">Опубликовать график</button></form><a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a></div>
+{% else %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
+{% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}. Прошедшие приёмы сохранены.</small>
+{% elif owner %}<details><summary>Закрыть назначение</summary><p>Все будущие приёмы будут отменены. История сохранится. Отменить закрытие нельзя.</p><form method="post" action="{% url 'close' rx.pk %}">{% csrf_token %}<button class="danger">Подтвердить закрытие</button></form></details>{% endif %}{% endif %}
+</div></section>{% endblock %}
