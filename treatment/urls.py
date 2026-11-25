@@ -1,1 +1,17 @@
-urlpatterns = []
+from django.urls import path
+from . import views, prescriptions as rx
+
+urlpatterns = [
+    path("",views.today,name="today"),
+    path("calendar/",views.calendar,name="calendar"),
+    path("intakes/<int:pk>/",views.intake,name="intake"),
+    path("pets/<int:pet_id>/courses/new/",rx.course,name="new_course"),
+    path("courses/<int:pk>/edit/",rx.course,name="edit_course"),
+    path("courses/<int:course_id>/new/",rx.draft,name="new_rx"),
+    path("prescriptions/<int:pk>/",rx.rx,name="rx"),
+    path("prescriptions/<int:pk>/edit/",rx.draft,name="edit_rx"),
+    path("prescriptions/<int:pk>/publish/",rx.change,{"action":"publish"},name="publish"),
+    path("prescriptions/<int:pk>/close/",rx.change,{"action":"close"},name="close"),
+    path("pets/<int:pk>/report/",views.report,name="report"),
+    path("pets/<int:pk>/report/print/",views.report,{"printing":True},name="print_report"),
+]
