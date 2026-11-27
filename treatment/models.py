@@ -39,6 +39,13 @@ class Prescription(models.Model):
         verbose_name_plural = "Назначения"
 
     @property
+    def times(self):
+        grouped = {}
+        for slot in self.slots.all():
+            grouped.setdefault(slot.local_time,[]).append(slot.get_weekday_display())
+        return [("Каждый день" if len(days)==7 else ", ".join(days),hour) for hour,days in grouped.items()]
+
+    @property
     def state(self):
         return "Закрыто" if self.closed_at else ("Опубликовано" if self.published_at else "Черновик")
 

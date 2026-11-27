@@ -8,5 +8,5 @@ def weight_chart(notes):
         return {}
     return {"weight":[dict(type="scatter",mode="lines+markers",name="Вес",
         x=[p[0] for p in points],y=[p[1] for p in points],
-        line=dict(color="#197965",width=3),marker=dict(size=9),fill="tozeroy",fillcolor="rgba(25,121,101,.06)",
+        line=dict(color="#197965",width=3),marker=dict(size=9),
         hovertemplate="%{x|%d.%m %H:%M} · %{y} кг<extra></extra>")]}

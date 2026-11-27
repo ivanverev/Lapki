@@ -33,25 +33,37 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelector("#print")?.addEventListener("click",()=>window.print());
   const data = document.querySelector("#charts");
   if (!data) return;
-  const plots = [];
+  const printCharts = [];
   for (const [id,traces] of Object.entries(JSON.parse(data.textContent))) {
     const el = document.getElementById(id);
     const bars = id === "statuses";
     const layout = {
       margin:{l:42,r:15,t:14,b:42},font:{family:"Manrope, sans-serif",color:"#45635b",size:11},
       barmode:"stack",bargap:.38,showlegend:bars,legend:{orientation:"h",y:-.18},
-      xaxis:{type:"date",tickformat:"%d.%m",nticks:5,showgrid:false,automargin:true},
+      xaxis:{type:"date",tickformat:"%d.%m",...(traces[0].x.length<=5?{tickmode:"array",tickvals:traces[0].x}:{nticks:5}),showgrid:false,automargin:true},
       yaxis:{rangemode:bars?"tozero":"normal",gridcolor:"#e3ebe7",automargin:true,...(bars?{tickmode:"auto",tickformat:"d",tick0:0,dtick:Math.max(1,Math.ceil(Math.max(...traces.flatMap(t=>t.y))/4))}:{})}
     };
-    Plotly.newPlot(el,traces,layout,{responsive:true,displayModeBar:false,scrollZoom:false});
-    plots.push(el);
+    const ready = Plotly.newPlot(el,traces,layout,{responsive:true,displayModeBar:false,scrollZoom:false});
+    if (el.closest(".charts")) {
+      printCharts.push(ready.then(() => Plotly.toImage(el,{format:"svg",width:415,height:255}))
+        .then(async src => {
+          const image = new Image();
+          image.alt = el.previousElementSibling.textContent;
+          image.className = "print-chart";
+          image.src = src;
+          await image.decode();
+          el.after(image);
+        }));
+    }
     el.on("plotly_click", e => {
       const p = e.points[0];
       const day = p.data.x[p.pointNumber].slice(0,10);
       if (document.getElementById("day-"+day)) location.hash = "day-"+day;
     });
   }
-  for (const event of ["beforeprint","afterprint"]) {
-    window.addEventListener(event,()=>plots.forEach(el=>Plotly.relayout(el,{width:el.clientWidth,height:el.clientHeight})));
+  const print = document.querySelector("#print");
+  if (print) {
+    print.disabled = true;
+    Promise.allSettled(printCharts).then(() => { print.disabled = false; });
   }
 });

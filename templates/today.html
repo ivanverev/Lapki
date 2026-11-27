@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<header><div><p class="eyebrow">{{ day|date:"l, j E" }}</p><h1>Сегодня</h1></div>
+<header><div><p class="eyebrow">{{ day|date:"l, j E"|capfirst }}</p><h1>Сегодня</h1></div>
 <a class="btn primary" href="{% if animals|length == 1 %}{% url 'observe' animals.0.pk %}{% elif animals %}{% url 'diaries' %}{% else %}{% url 'new_pet' %}{% endif %}">{% icon 'plus' %} {% if animals %}Наблюдение{% else %}Добавить питомца{% endif %}</a></header>
 {% if animals %}
 <div class="overview">

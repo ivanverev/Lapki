@@ -53,7 +53,7 @@ def rx(request,pk):
     owner = item.course.pet.owner_id==request.user.pk
     if not owner and not item.published_at:
         raise Http404
-    lines = [("Каждый день" if s["weekday"]==-1 else dict(PrescriptionSlot._meta.get_field("weekday").choices)[s["weekday"]],s["local_time"]) for s in initial_slots(item)]
+    lines = item.times
     return render(request,"rx.html",dict(section="pets",title=item.medicine_name,rx=item,owner=owner,lines=lines,preview=schedule.summary(item)))
 
 
