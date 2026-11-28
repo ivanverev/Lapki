@@ -1,3 +1,329 @@
-from django.test import TestCase
+from datetime import date, time, timedelta
+from decimal import Decimal
+from io import StringIO
+from unittest.mock import patch
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
+from django.db import IntegrityError, transaction
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from pets.models import Observation, Pet, PetAccess
+
+from .models import Course, Intake, Prescription, PrescriptionSlot
+from .services import schedule
+from .services.reporting import build_report
+
+User = get_user_model()
+DAY = date(2025, 1, 6)
+AT = schedule.midnight(DAY)
+NOW = AT + timedelta(hours=12)
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class FamilyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner, cls.family, cls.other = [
+            User.objects.create_user(n) for n in ("owner", "family", "outsider")
+        ]
+        cls.pet = Pet.objects.create(owner=cls.owner, name="Ириска", species="cat")
+        cls.access = PetAccess.objects.create(pet=cls.pet, user=cls.family)
+        cls.c = Course.objects.create(
+            pet=cls.pet, title="Курс", start_date=DAY, end_date=DAY + timedelta(days=7)
+        )
+        cls.rx = Prescription.objects.create(
+            course=cls.c,
+            medicine_name="Пример",
+            dose_text="1 порция",
+            start_date=DAY,
+            end_date=cls.c.end_date,
+        )
+        for hour in (8, 20):
+            PrescriptionSlot.objects.create(prescription=cls.rx, weekday=0, local_time=time(hour))
+
+    def setUp(self):
+        clock = patch("django.utils.timezone.now", return_value=NOW)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.client.force_login(self.owner)
+
+    def publish(self):
+        schedule.publish(self.rx.pk)
+        return self.rx.intakes.first()
+
+    def draft_data(self, **updates):
+        return {
+            "medicine_name": "Новое",
+            "dose_text": "по записи врача",
+            "start_date": DAY,
+            "end_date": self.c.end_date,
+            "slots-TOTAL_FORMS": 1,
+            "slots-INITIAL_FORMS": 0,
+            "slots-0-weekday": -1,
+            "slots-0-local_time": "09:00",
+            **updates,
+        }
+
+    def test_inclusive_mondays_and_two_times(self):
+        self.publish()
+        self.assertEqual(
+            list(self.rx.intakes.values_list("planned_at", flat=True)),
+            [AT + timedelta(days=d, hours=h) for d in (0, 7) for h in (8, 20)],
+        )
+        self.assertEqual(schedule.summary(self.rx)["count"], 4)
+
+    def test_new_daily_draft_preview_and_publication(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        self.assertContains(self.client.get(url), "Добавить время")
+        r = self.client.post(url, self.draft_data(), follow=True)
+        self.assertContains(r, "Приёмов по графику — 8")
+        rx = Prescription.objects.get(medicine_name="Новое")
+        self.assertEqual(rx.slots.count(), 7)
+        self.assertFalse(rx.intakes.exists())
+        self.client.post(reverse("publish", args=[rx.pk]))
+        self.assertEqual(rx.intakes.count(), 8)
+        self.assertEqual(self.client.get(reverse("edit_rx", args=[rx.pk])).status_code, 404)
+
+    def test_bad_draft_dates_duplicates_and_empty_schedule(self):
+        for changes, msg in [
+            (dict(end_date=DAY - timedelta(days=1)), "Проверьте даты"),
+            (dict(start_date=DAY - timedelta(days=1)), "входить в период курса"),
+            (
+                {"slots-TOTAL_FORMS": 2, "slots-1-weekday": 0, "slots-1-local_time": "09:00"},
+                "повторяется",
+            ),
+            ({"end_date": DAY, "slots-0-weekday": 1}, "нет выбранных дней"),
+            ({"slots-TOTAL_FORMS": 0}, "Добавьте хотя бы одно время приёма"),
+        ]:
+            with self.subTest(changes=changes):
+                r = self.client.post(
+                    reverse("new_rx", args=[self.c.pk]), self.draft_data(**changes)
+                )
+                self.assertContains(r, msg)
+        self.assertEqual(Prescription.objects.count(), 1)
+
+    def test_publication_rolls_back_if_final_save_fails(self):
+        with (
+            patch.object(Prescription, "save", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.publish()
+        self.assertFalse(self.rx.intakes.exists())
+
+    def test_unique_database_keys(self):
+        row = self.publish()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Intake.objects.create(prescription=self.rx, planned_at=row.planned_at)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            PetAccess.objects.create(pet=self.pet, user=self.family)
+
+    def test_first_mark_wins_even_after_republication(self):
+        row = self.publish()
+        url = reverse("intake", args=[row.pk])
+        self.client.force_login(self.family)
+        self.assertEqual(
+            self.client.post(url, {"status": "taken", "actual_at": "2025-01-06T08:04"}).status_code,
+            302,
+        )
+        self.client.force_login(self.owner)
+        r = self.client.post(url, {"status": "skipped"})
+        self.assertContains(r, "уже отмечен")
+        self.assertContains(r, "family")
+        self.assertContains(r, "08:04")
+        self.publish()
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.marked_by, row.marked_at), ("taken", self.family, NOW))
+        self.assertEqual(self.rx.intakes.count(), 4)
+
+    def test_future_actual_and_early_mark_rejected(self):
+        row = self.publish()
+        for actual in ("", "2025-01-06T12:01"):
+            self.assertContains(
+                self.client.post(
+                    reverse("intake", args=[row.pk]), {"status": "taken", "actual_at": actual}
+                ),
+                "фактическое время",
+            )
+        self.client.post(reverse("intake", args=[self.rx.intakes.last().pk]), {"status": "skipped"})
+        self.assertFalse(Intake.objects.exclude(status="planned").exists())
+
+    def test_close_preserves_past_and_cancels_only_future(self):
+        row = self.publish()
+        self.client.post(reverse("close", args=[self.rx.pk]))
+        self.assertEqual(self.rx.intakes.filter(status="cancelled").count(), 3)
+        self.assertEqual(build_report(self.pet, DAY, self.c.end_date)["counts"]["due"], 1)
+        self.assertTrue(schedule.mark(row.pk, self.owner, "skipped"))
+        self.assertEqual(build_report(self.pet, DAY, self.c.end_date)["total"], 1)
+
+    def test_course_dates_locked_after_publication(self):
+        self.publish()
+        self.client.post(
+            reverse("edit_course", args=[self.c.pk]),
+            {"title": "Название", "start_date": DAY, "end_date": DAY},
+        )
+        self.c.refresh_from_db()
+        self.assertEqual(self.c.title, "Название")
+        self.assertEqual(self.c.end_date, DAY + timedelta(days=7))
+
+    def test_local_midnight_exclusive_stop_and_course_filter(self):
+        other = Course.objects.create(
+            pet=self.pet, title="Другой курс", start_date=DAY, end_date=DAY
+        )
+        self.publish()
+        for delta in (0, 86399, 86400):
+            Intake.objects.create(prescription=self.rx, planned_at=AT + timedelta(seconds=delta))
+            Observation.objects.create(
+                pet=self.pet,
+                author=self.owner,
+                observed_at=AT + timedelta(seconds=delta),
+                weight_kg=4 + delta / 86400,
+            )
+        data = build_report(self.pet, DAY, DAY)
+        self.assertEqual(len(data["timeline"][0][1]), 6)
+        self.assertEqual(data["delta"], Decimal("1.000"))
+        selected = build_report(self.pet, DAY, DAY, other)
+        self.assertEqual(selected["total"], 0)
+        self.assertEqual(len(selected["charts"]["weight"][0]["x"]), 2)
+        self.assertIsNone(selected["percent"])
+
+    def test_empty_period_and_single_weight(self):
+        self.assertContains(
+            self.client.get(reverse("report", args=[self.pet.pk])), "Нет данных для расчёта"
+        )
+        self.pet.observations.create(author=self.family, observed_at=NOW, weight_kg="3.125")
+        data = build_report(self.pet, DAY, DAY)
+        self.assertIsNone(data["delta"])
+        self.assertIsNone(data["delay"])
+
+    def test_day_calendar_status_and_order(self):
+        self.publish()
+        for status, hour in (("due", "08:00"), ("upcoming", "20:00")):
+            r = self.client.get(
+                reverse("calendar"),
+                {
+                    "date": DAY,
+                    "mode": "day",
+                    "status": status,
+                    "pet": self.pet.pk,
+                    "course": self.c.pk,
+                },
+            )
+            self.assertContains(r, hour)
+            self.assertEqual(len(r.context["days"][DAY]), 1)
+
+    def test_family_observation_in_report_print_and_chart(self):
+        self.client.force_login(self.family)
+        url = reverse("observe", args=[self.pet.pk])
+        for fields in (
+            {},
+            {"weight_kg": -1},
+            {"observed_at": "2025-01-07T11:00", "note": "Будущее"},
+        ):
+            r = self.client.post(url, {"observed_at": "2025-01-06T11:00", **fields})
+            self.assertTrue(r.context["form"].errors)
+        self.client.post(
+            url, {"observed_at": "2025-01-06T11:00", "weight_kg": "4.25", "note": "Хорошо ест"}
+        )
+        self.client.post(url, {"observed_at": "2025-01-06T11:30", "note": "Спит"})
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(reverse("pet", args=[self.pet.pk])), "4,25 кг")
+        for name in ("report", "print_report"):
+            r = self.client.get(reverse(name, args=[self.pet.pk]))
+            self.assertContains(r, "Хорошо ест")
+            self.assertEqual(r.context["charts"]["weight"][0]["y"], [4.25])
+            self.assertContains(r, "4,25 кг")
+        self.assertEqual(
+            self.client.post(
+                reverse("edit_observation", args=[self.pet.pk, Observation.objects.first().pk])
+            ).status_code,
+            404,
+        )
+
+    def test_outsider_cannot_read_or_post(self):
+        row = self.publish()
+        self.client.force_login(self.other)
+        for name, pk in [
+            ("pet", self.pet.pk),
+            ("diary", self.pet.pk),
+            ("report", self.pet.pk),
+            ("print_report", self.pet.pk),
+            ("rx", self.rx.pk),
+            ("intake", row.pk),
+            ("observe", self.pet.pk),
+            ("close", self.rx.pk),
+        ]:
+            url = reverse(name, args=[pk])
+            self.assertIn(self.client.get(url).status_code, [404, 405])
+            self.assertEqual(
+                self.client.post(url, {"status": "skipped", "note": "чужая запись"}).status_code,
+                404,
+            )
+        self.assertNotContains(self.client.get("/"), "Ириска")
+        row.refresh_from_db()
+        self.assertEqual(row.status, "planned")
+        self.assertFalse(Observation.objects.exists())
+
+    def test_family_read_and_owner_only_actions(self):
+        self.client.force_login(self.family)
+        self.assertEqual(self.client.get(reverse("rx", args=[self.rx.pk])).status_code, 404)
+        self.publish()
+        self.assertEqual(
+            self.client.get(reverse("print_report", args=[self.pet.pk])).status_code, 200
+        )
+        for name, pk in [
+            ("edit_pet", self.pet.pk),
+            ("new_course", self.pet.pk),
+            ("edit_course", self.c.pk),
+            ("new_rx", self.c.pk),
+            ("close", self.rx.pk),
+            ("publish", self.rx.pk),
+            ("pet", self.pet.pk),
+        ]:
+            self.assertEqual(
+                self.client.post(reverse(name, args=[pk]), {"username": "outsider"}).status_code,
+                404,
+            )
+
+    def test_grant_and_revoke(self):
+        url = reverse("pet", args=[self.pet.pk])
+        self.client.post(url, {"username": "outsider"})
+        member = self.pet.access.get(user=self.other)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.owner)
+        self.client.post(reverse("revoke", args=[self.pet.pk, member.pk]))
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_authentication_registration_and_post_logout(self):
+        self.client.logout()
+        self.assertRedirects(self.client.get("/"), "/login/?next=/")
+        pw = "A-test-only-password-932"
+        self.assertRedirects(
+            self.client.post(
+                "/register/", {"username": "newowner", "password1": pw, "password2": pw}
+            ),
+            "/",
+        )
+        self.assertEqual(self.client.get("/logout/").status_code, 405)
+        self.assertRedirects(self.client.post("/logout/"), "/login/")
+
+    def test_repeatable_demo_and_reference_report(self):
+        for _ in range(2):
+            call_command("seed_demo", stdout=StringIO())
+        pet = Pet.objects.get(name="Луна")
+        self.assertEqual(Intake.objects.count(), 15)
+        data = build_report(pet, DAY - timedelta(days=5), DAY + timedelta(days=2))
+        self.assertEqual(data["counts"], dict(taken=9, skipped=2, due=1))
+        self.assertEqual(data["percent"], 75)
+        self.assertEqual(data["delay"], 10)
+        self.assertEqual(data["delta"], Decimal("0.100"))
+        self.assertEqual(data["missed_courses"].count(), 1)
+
+    def test_seed_does_not_replace_existing_user(self):
+        User.objects.create_user("demo_owner")
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+        self.assertFalse(User.objects.filter(username="demo_family").exists())

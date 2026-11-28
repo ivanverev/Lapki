@@ -9,31 +9,31 @@ from ..models import Intake, Prescription
 
 
 def midnight(day):
-    return timezone.make_aware(datetime.combine(day,time.min))
+    return timezone.make_aware(datetime.combine(day, time.min))
 
 
-def events(start,end,slots):
+def events(start, end, slots):
     by_day = defaultdict(list)
-    for day,hour in sorted(slots):
+    for day, hour in sorted(slots):
         by_day[day].append(hour)
-    for i in range((end-start).days+1):
-        date = start+timedelta(days=i)
+    for i in range((end - start).days + 1):
+        date = start + timedelta(days=i)
         for hour in by_day[date.weekday()]:
-            yield timezone.make_aware(datetime.combine(date,hour))
+            yield timezone.make_aware(datetime.combine(date, hour))
 
 
 def slot_pairs(rx):
-    return list(rx.slots.values_list("weekday","local_time"))
+    return list(rx.slots.values_list("weekday", "local_time"))
 
 
 def summary(rx):
     count = 0
     first = last = None
-    for at in events(rx.start_date,rx.end_date,slot_pairs(rx)):
+    for at in events(rx.start_date, rx.end_date, slot_pairs(rx)):
         count += 1
         first = first or at
         last = at
-    return {"count":count,"first":first,"last":last}
+    return {"count": count, "first": first, "last": last}
 
 
 @transaction.atomic
@@ -44,9 +44,9 @@ def publish(pk):
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
         raise ValidationError("Проверьте даты курса и назначения.")
     pending = []
-    for at in events(rx.start_date,rx.end_date,slot_pairs(rx)):
-        pending.append(Intake(prescription=rx,planned_at=at))
-        if len(pending)==500:
+    for at in events(rx.start_date, rx.end_date, slot_pairs(rx)):
+        pending.append(Intake(prescription=rx, planned_at=at))
+        if len(pending) == 500:
             Intake.objects.bulk_create(pending)
             pending.clear()
     if pending:
@@ -64,12 +64,17 @@ def close(pk):
         return
     rx.closed_at = timezone.now()
     rx.save(update_fields=["closed_at"])
-    rx.intakes.filter(status="planned",planned_at__gt=rx.closed_at).update(status="cancelled")
+    rx.intakes.filter(status="planned", planned_at__gt=rx.closed_at).update(status="cancelled")
 
 
-def mark(pk,user,status,actual_at=None):
+def mark(pk, user, status, actual_at=None):
     now = timezone.now()
-    if status not in ("taken","skipped") or (status=="taken") != (actual_at is not None) or (actual_at and actual_at>now):
+    if (
+        status not in ("taken", "skipped")
+        or (status == "taken") != (actual_at is not None)
+        or (actual_at and actual_at > now)
+    ):
         raise ValidationError("Проверьте результат и фактическое время.")
-    return Intake.objects.filter(pk=pk,status="planned",planned_at__lte=now).update(
-        status=status,actual_at=actual_at,marked_by=user,marked_at=now)
+    return Intake.objects.filter(pk=pk, status="planned", planned_at__lte=now).update(
+        status=status, actual_at=actual_at, marked_by=user, marked_at=now
+    )

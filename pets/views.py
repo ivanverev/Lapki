@@ -3,12 +3,14 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db.models import OuterRef, Subquery
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
-from .forms import PetForm, ObservationForm, ShareForm
-from .models import Pet, Observation
+
 from .charts import weight_chart
+from .forms import ObservationForm, PetForm, ShareForm
+from .models import Observation, Pet
 
 
 @login_not_required
@@ -19,71 +21,120 @@ def register(request):
     if request.method == "POST" and form.is_valid():
         login(request, form.save())
         return redirect("today")
-    return render(request, "auth.html", {"form":form,"signup":True})
+    return render(request, "auth.html", {"form": form, "signup": True})
 
 
 def visible_pets(user):
-    last = Observation.objects.filter(pet_id=OuterRef("pk"),weight_kg__isnull=False)
+    last = Observation.objects.filter(pet_id=OuterRef("pk"), weight_kg__isnull=False)
     return Pet.objects.visible(user).annotate(weight=Subquery(last.values("weight_kg")[:1]))
 
 
-def pets(request,section="pets"):
+def pets(request, section="pets"):
     animals = list(visible_pets(request.user))
-    title,target = {"pets":("Питомцы","pet"),"diary":("Дневник","diary"),"reports":("Отчёты","report")}[section]
-    if section!="pets" and len(animals)==1:
-        return redirect(target,animals[0].pk)
-    return render(request,"pets/list.html",dict(section=section,title=title,animals=animals,target=target))
+    title, target = {
+        "pets": ("Питомцы", "pet"),
+        "diary": ("Дневник", "diary"),
+        "reports": ("Отчёты", "report"),
+    }[section]
+    if section != "pets" and len(animals) == 1:
+        return redirect(target, animals[0].pk)
+    return render(
+        request,
+        "pets/list.html",
+        dict(section=section, title=title, animals=animals, target=target),
+    )
 
 
-def pet(request,pk):
-    animal = get_object_or_404(visible_pets(request.user).select_related("owner"),pk=pk)
+def pet(request, pk):
+    animal = get_object_or_404(visible_pets(request.user).select_related("owner"), pk=pk)
     owner = animal.owner == request.user
     form = None
     if owner:
-        form = ShareForm(request.POST if request.method=="POST" else None,pet=animal)
-        if request.method=="POST" and form.is_valid():
+        form = ShareForm(request.POST if request.method == "POST" else None, pet=animal)
+        if request.method == "POST" and form.is_valid():
             animal.access.get_or_create(user=form.cleaned_data["username"])
-            messages.success(request,"Семейный доступ открыт.")
-            return redirect("pet",pk)
-    elif request.method=="POST":
-        from django.http import Http404
+            messages.success(request, "Семейный доступ открыт.")
+            return redirect("pet", pk)
+    elif request.method == "POST":
         raise Http404
     courses = animal.courses.prefetch_related("prescriptions")
-    return render(request,"pets/detail.html",dict(section="pets",title=animal.name,pet=animal,owner=owner,
-        form=form,courses=courses,members=animal.access.select_related("user") if owner else []))
+    return render(
+        request,
+        "pets/detail.html",
+        dict(
+            section="pets",
+            title=animal.name,
+            pet=animal,
+            owner=owner,
+            form=form,
+            courses=courses,
+            members=animal.access.select_related("user") if owner else [],
+        ),
+    )
 
 
 @require_POST
-def revoke(request,pk,member):
-    animal = get_object_or_404(request.user.pets,pk=pk)
-    get_object_or_404(animal.access,pk=member).delete()
-    messages.success(request,"Доступ отозван. История записей сохранена.")
-    return redirect("pet",pk)
+def revoke(request, pk, member):
+    animal = get_object_or_404(request.user.pets, pk=pk)
+    get_object_or_404(animal.access, pk=member).delete()
+    messages.success(request, "Доступ отозван. История записей сохранена.")
+    return redirect("pet", pk)
 
 
-def edit_pet(request,pk=None):
-    animal = get_object_or_404(request.user.pets,pk=pk) if pk else Pet(owner=request.user)
-    form = PetForm(request.POST if request.method=="POST" else None,instance=animal)
-    if request.method=="POST" and form.is_valid():
-        return redirect("pet",form.save().pk)
-    return render(request,"form.html",dict(section="pets",form=form,title="Изменить карточку" if pk else "Добавить питомца",
-        back=reverse("pet",args=[pk]) if pk else reverse("pets")))
+def edit_pet(request, pk=None):
+    animal = get_object_or_404(request.user.pets, pk=pk) if pk else Pet(owner=request.user)
+    form = PetForm(request.POST if request.method == "POST" else None, instance=animal)
+    if request.method == "POST" and form.is_valid():
+        return redirect("pet", form.save().pk)
+    return render(
+        request,
+        "form.html",
+        dict(
+            section="pets",
+            form=form,
+            title="Изменить карточку" if pk else "Добавить питомца",
+            back=reverse("pet", args=[pk]) if pk else reverse("pets"),
+        ),
+    )
 
 
-def diary(request,pk):
-    animal = get_object_or_404(visible_pets(request.user),pk=pk)
+def diary(request, pk):
+    animal = get_object_or_404(visible_pets(request.user), pk=pk)
     notes = list(animal.observations.select_related("author"))
-    return render(request,"pets/diary.html",dict(section="diary",title="Дневник",pet=animal,notes=notes,
-        animals=visible_pets(request.user),charts=weight_chart(reversed(notes))))
+    return render(
+        request,
+        "pets/diary.html",
+        dict(
+            section="diary",
+            title="Дневник",
+            pet=animal,
+            notes=notes,
+            animals=visible_pets(request.user),
+            charts=weight_chart(reversed(notes)),
+        ),
+    )
 
 
-def observation(request,pk,entry=None):
-    animal = get_object_or_404(Pet.objects.visible(request.user),pk=pk)
-    note = get_object_or_404(animal.observations,pk=entry,author=request.user) if entry else Observation(pet=animal,author=request.user)
-    form = ObservationForm(request.POST if request.method=="POST" else None,instance=note)
-    if request.method=="POST" and form.is_valid():
+def observation(request, pk, entry=None):
+    animal = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    note = (
+        get_object_or_404(animal.observations, pk=entry, author=request.user)
+        if entry
+        else Observation(pet=animal, author=request.user)
+    )
+    form = ObservationForm(request.POST if request.method == "POST" else None, instance=note)
+    if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request,"Наблюдение сохранено.")
-        return redirect("diary",pk)
-    return render(request,"form.html",dict(section="diary",title="Изменить наблюдение" if entry else "Новое наблюдение",
-        subtitle=f"{animal.name} · Время Екатеринбурга",form=form,back=reverse("diary",args=[pk])))
+        messages.success(request, "Наблюдение сохранено.")
+        return redirect("diary", pk)
+    return render(
+        request,
+        "form.html",
+        dict(
+            section="diary",
+            title="Изменить наблюдение" if entry else "Новое наблюдение",
+            subtitle=f"{animal.name} · Время Екатеринбурга",
+            form=form,
+            back=reverse("diary", args=[pk]),
+        ),
+    )

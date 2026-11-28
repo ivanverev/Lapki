@@ -1,21 +1,26 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import Q, F
+from django.db.models import F, Q
 from django.utils import timezone
+
 from pets.models import Pet
 
-DAYS = list(enumerate(["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"]))
+DAYS = list(
+    enumerate(["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"])
+)
 
 
 class Course(models.Model):
-    pet = models.ForeignKey(Pet,on_delete=models.CASCADE,related_name="courses")
-    title = models.CharField("Название курса",max_length=120)
+    pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="courses")
+    title = models.CharField("Название курса", max_length=120)
     start_date = models.DateField("Начало")
     end_date = models.DateField("Окончание включительно")
 
     class Meta:
-        ordering = ["-start_date","title","pk"]
-        constraints = [models.CheckConstraint(condition=Q(end_date__gte=F("start_date")),name="course_dates")]
+        ordering = ["-start_date", "title", "pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(end_date__gte=F("start_date")), name="course_dates")
+        ]
         verbose_name = "курс"
         verbose_name_plural = "Курсы"
 
@@ -24,17 +29,25 @@ class Course(models.Model):
 
 
 class Prescription(models.Model):
-    course = models.ForeignKey(Course,on_delete=models.CASCADE,related_name="prescriptions")
-    medicine_name = models.CharField("Препарат",max_length=120)
-    dose_text = models.CharField("Доза с единицей измерения",max_length=100,help_text="Перепишите дозу из назначения ветеринара.")
-    directions = models.TextField("Указания ветеринара",blank=True,max_length=2000)
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="prescriptions")
+    medicine_name = models.CharField("Препарат", max_length=120)
+    dose_text = models.CharField(
+        "Доза с единицей измерения",
+        max_length=100,
+        help_text="Перепишите дозу из назначения ветеринара.",
+    )
+    directions = models.TextField("Указания ветеринара", blank=True, max_length=2000)
     start_date = models.DateField("Первый день")
     end_date = models.DateField("Последний день включительно")
-    published_at = models.DateTimeField(null=True,blank=True)
-    closed_at = models.DateTimeField(null=True,blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(end_date__gte=F("start_date")),name="prescription_dates")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gte=F("start_date")), name="prescription_dates"
+            )
+        ]
         verbose_name = "назначение"
         verbose_name_plural = "Назначения"
 
@@ -42,27 +55,34 @@ class Prescription(models.Model):
     def times(self):
         grouped = {}
         for slot in self.slots.all():
-            grouped.setdefault(slot.local_time,[]).append(slot.get_weekday_display())
-        return [("Каждый день" if len(days)==7 else ", ".join(days),hour) for hour,days in grouped.items()]
+            grouped.setdefault(slot.local_time, []).append(slot.get_weekday_display())
+        return [
+            ("Каждый день" if len(days) == 7 else ", ".join(days), hour)
+            for hour, days in grouped.items()
+        ]
 
     @property
     def state(self):
-        return "Закрыто" if self.closed_at else ("Опубликовано" if self.published_at else "Черновик")
+        return (
+            "Закрыто" if self.closed_at else ("Опубликовано" if self.published_at else "Черновик")
+        )
 
     def __str__(self):
         return self.medicine_name
 
 
 class PrescriptionSlot(models.Model):
-    prescription = models.ForeignKey(Prescription,on_delete=models.CASCADE,related_name="slots")
-    weekday = models.PositiveSmallIntegerField("День",choices=DAYS)
+    prescription = models.ForeignKey(Prescription, on_delete=models.CASCADE, related_name="slots")
+    weekday = models.PositiveSmallIntegerField("День", choices=DAYS)
     local_time = models.TimeField("Время")
 
     class Meta:
-        ordering = ["local_time","weekday"]
+        ordering = ["local_time", "weekday"]
         constraints = [
-            models.UniqueConstraint(fields=["prescription","weekday","local_time"],name="unique_slot"),
-            models.CheckConstraint(condition=Q(weekday__lte=6),name="valid_weekday"),
+            models.UniqueConstraint(
+                fields=["prescription", "weekday", "local_time"], name="unique_slot"
+            ),
+            models.CheckConstraint(condition=Q(weekday__lte=6), name="valid_weekday"),
         ]
         verbose_name = "время приёма"
         verbose_name_plural = "Время приёмов"
@@ -73,23 +93,33 @@ class PrescriptionSlot(models.Model):
 
 class Intake(models.Model):
     class Status(models.TextChoices):
-        PLANNED = "planned","Запланирован"
-        TAKEN = "taken","Выполнен"
-        SKIPPED = "skipped","Пропущен"
-        CANCELLED = "cancelled","Отменён"
+        PLANNED = "planned", "Запланирован"
+        TAKEN = "taken", "Выполнен"
+        SKIPPED = "skipped", "Пропущен"
+        CANCELLED = "cancelled", "Отменён"
 
-    prescription = models.ForeignKey(Prescription,on_delete=models.CASCADE,related_name="intakes")
+    prescription = models.ForeignKey(Prescription, on_delete=models.CASCADE, related_name="intakes")
     planned_at = models.DateTimeField(db_index=True)
-    status = models.CharField(max_length=10,choices=Status,default=Status.PLANNED)
-    actual_at = models.DateTimeField(null=True,blank=True)
-    marked_at = models.DateTimeField(null=True,blank=True)
-    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT,null=True,blank=True)
+    status = models.CharField(max_length=10, choices=Status, default=Status.PLANNED)
+    actual_at = models.DateTimeField(null=True, blank=True)
+    marked_at = models.DateTimeField(null=True, blank=True)
+    marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True
+    )
 
     class Meta:
-        ordering = ["planned_at","pk"]
+        ordering = ["planned_at", "pk"]
         constraints = [
-            models.UniqueConstraint(fields=["prescription","planned_at"],name="one_planned_event"),
-            models.CheckConstraint(condition=(Q(status="taken",actual_at__isnull=False)|(~Q(status="taken")&Q(actual_at__isnull=True))),name="actual_only_taken"),
+            models.UniqueConstraint(
+                fields=["prescription", "planned_at"], name="one_planned_event"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="taken", actual_at__isnull=False)
+                    | (~Q(status="taken") & Q(actual_at__isnull=True))
+                ),
+                name="actual_only_taken",
+            ),
         ]
         verbose_name = "приём"
         verbose_name_plural = "Приёмы"
@@ -108,4 +138,8 @@ class Intake(models.Model):
         return f"{self.prescription} · {timezone.localtime(self.planned_at):%d.%m %H:%M}"
 
 
-STATUS_LABELS = {"due":"Без отметки","upcoming":"Предстоит", **{k:v for k,v in Intake.Status.choices if k!="planned"}}
+STATUS_LABELS = {
+    "due": "Без отметки",
+    "upcoming": "Предстоит",
+    **{k: v for k, v in Intake.Status.choices if k != "planned"},
+}

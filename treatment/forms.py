@@ -1,67 +1,94 @@
 from collections import defaultdict
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
+
 from pets.forms import datetime_input
 from pets.models import Pet
-from .models import Course, Prescription, DAYS, STATUS_LABELS
-from .services.schedule import events,slot_pairs
+
+from .models import DAYS, STATUS_LABELS, Course, Prescription
+from .services.schedule import events, slot_pairs
 
 
 def date_input():
-    return forms.DateInput(format="%Y-%m-%d",attrs={"type":"date"})
+    return forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
 
 
 def ordered(data):
-    a,b = data.get("start_date"),data.get("end_date")
-    if a and b and (a>b or b.year==9999 or a.year==1):
-        raise ValidationError("Проверьте даты. Начало должно быть не позже окончания, допустимы годы 2–9998.")
-    return a,b
+    a, b = data.get("start_date"), data.get("end_date")
+    if a and b and (a > b or b.year == 9999 or a.year == 1):
+        raise ValidationError(
+            "Проверьте даты. Начало должно быть не позже окончания, допустимы годы 2–9998."
+        )
+    return a, b
 
 
 class CourseForm(forms.ModelForm):
     class Meta:
         model = Course
-        fields = ["title","start_date","end_date"]
-        widgets = {"start_date":date_input(),"end_date":date_input()}
+        fields = ["title", "start_date", "end_date"]
+        widgets = {"start_date": date_input(), "end_date": date_input()}
 
-    def __init__(self,*args,**kwargs):
-        super().__init__(*args,**kwargs)
-        if self.instance.pk and self.instance.prescriptions.filter(published_at__isnull=False).exists():
-            for field in ("start_date","end_date"):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if (
+            self.instance.pk
+            and self.instance.prescriptions.filter(published_at__isnull=False).exists()
+        ):
+            for field in ("start_date", "end_date"):
                 self.fields[field].disabled = True
-            self.fields["end_date"].help_text = "После публикации назначения даты курса зафиксированы."
+            self.fields[
+                "end_date"
+            ].help_text = "После публикации назначения даты курса зафиксированы."
 
     def clean(self):
         data = super().clean()
-        a,b = ordered(data)
-        if self.instance.pk and a and b and self.instance.prescriptions.filter(Q(start_date__lt=a)|Q(end_date__gt=b)).exists():
-            raise ValidationError("В этот период не помещаются все назначения. Сначала измените даты черновиков.")
+        a, b = ordered(data)
+        if (
+            self.instance.pk
+            and a
+            and b
+            and self.instance.prescriptions.filter(Q(start_date__lt=a) | Q(end_date__gt=b)).exists()
+        ):
+            raise ValidationError(
+                "В этот период не помещаются все назначения. Сначала измените даты черновиков."
+            )
         return data
 
 
 class PrescriptionForm(forms.ModelForm):
     class Meta:
         model = Prescription
-        fields = ["medicine_name","dose_text","directions","start_date","end_date"]
-        widgets = {"start_date":date_input(),"end_date":date_input(),"directions":forms.Textarea(attrs={"rows":2})}
+        fields = ["medicine_name", "dose_text", "directions", "start_date", "end_date"]
+        widgets = {
+            "start_date": date_input(),
+            "end_date": date_input(),
+            "directions": forms.Textarea(attrs={"rows": 2}),
+        }
 
     def clean(self):
         data = super().clean()
-        a,b = ordered(data)
+        a, b = ordered(data)
         c = self.instance.course
-        if a and b and not c.start_date<=a<=b<=c.end_date:
+        if a and b and not c.start_date <= a <= b <= c.end_date:
             raise ValidationError("Даты назначения должны входить в период курса.")
         return data
 
 
 class SlotForm(forms.Form):
-    weekday = forms.TypedChoiceField(label="Дни",choices=[(-1,"Каждый день"),*DAYS],coerce=int)
-    local_time = forms.TimeField(label="Время",widget=forms.TimeInput(format="%H:%M",attrs={"type":"time"}),input_formats=["%H:%M"])
+    weekday = forms.TypedChoiceField(label="Дни", choices=[(-1, "Каждый день"), *DAYS], coerce=int)
+    local_time = forms.TimeField(
+        label="Время",
+        widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
+        input_formats=["%H:%M"],
+    )
 
 
 class BaseSlots(forms.BaseFormSet):
+    default_error_messages = {"too_few_forms": "Добавьте хотя бы одно время приёма."}
+
     def clean(self):
         super().clean()
         if any(self.errors):
@@ -71,8 +98,8 @@ class BaseSlots(forms.BaseFormSet):
             if not row or row.get("DELETE"):
                 continue
             day = row["weekday"]
-            for d in range(7) if day==-1 else [day]:
-                pair = (d,row["local_time"])
+            for d in range(7) if day == -1 else [day]:
+                pair = (d, row["local_time"])
                 if pair in self.pairs:
                     raise ValidationError("Время повторяется для одного дня недели.")
                 self.pairs.add(pair)
@@ -80,68 +107,93 @@ class BaseSlots(forms.BaseFormSet):
             raise ValidationError("Добавьте хотя бы одно время приёма.")
 
 
-Slots = forms.formset_factory(SlotForm,formset=BaseSlots,extra=0,can_delete=True,min_num=1,validate_min=True)
+Slots = forms.formset_factory(
+    SlotForm, formset=BaseSlots, extra=0, can_delete=True, min_num=1, validate_min=True
+)
 
 
 def initial_slots(rx):
     by_time = defaultdict(list)
     if rx.pk:
-        for day,hour in slot_pairs(rx):
+        for day, hour in slot_pairs(rx):
             by_time[hour].append(day)
-    return [dict(weekday=d,local_time=t) for t,days in by_time.items() for d in ([-1] if len(days)==7 else days)]
+    return [
+        dict(weekday=d, local_time=t)
+        for t, days in by_time.items()
+        for d in ([-1] if len(days) == 7 else days)
+    ]
 
 
-def valid_draft(form,slots):
+def valid_draft(form, slots):
     ok = form.is_valid()
     if not slots.is_valid() or not ok:
         return False
     data = form.cleaned_data
-    if not next(events(data["start_date"],data["end_date"],slots.pairs),None):
-        form.add_error(None,"В период назначения нет выбранных дней недели.")
+    if not next(events(data["start_date"], data["end_date"], slots.pairs), None):
+        form.add_error(None, "В период назначения нет выбранных дней недели.")
         return False
     return True
 
 
 class MarkForm(forms.Form):
-    status = forms.ChoiceField(label="Результат",choices=[("taken","Выполнен"),("skipped","Пропущен")],widget=forms.RadioSelect)
-    actual_at = forms.DateTimeField(label="Когда дали препарат",required=False,widget=datetime_input(),help_text="Для пропуска время не сохраняется.")
+    status = forms.ChoiceField(
+        label="Результат",
+        choices=[("taken", "Выполнен"), ("skipped", "Пропущен")],
+        widget=forms.RadioSelect,
+    )
+    actual_at = forms.DateTimeField(
+        label="Когда дали препарат",
+        required=False,
+        widget=datetime_input(),
+        help_text="Для пропуска время не сохраняется.",
+    )
 
     def clean(self):
         data = super().clean()
-        if data.get("status")=="skipped":
+        if data.get("status") == "skipped":
             data["actual_at"] = None
-        elif not data.get("actual_at") or data["actual_at"]>timezone.now():
-            self.add_error("actual_at","Укажите фактическое время, не позднее текущего.")
+        elif not data.get("actual_at") or data["actual_at"] > timezone.now():
+            self.add_error("actual_at", "Укажите фактическое время, не позднее текущего.")
         return data
 
 
 class CalendarForm(forms.Form):
-    date = forms.DateField(label="Дата",widget=date_input())
-    mode = forms.ChoiceField(label="Вид",choices=[("day","День"),("week","Неделя")],widget=forms.HiddenInput)
-    pet = forms.ModelChoiceField(label="Питомец",queryset=Pet.objects.none(),required=False,empty_label="Все питомцы")
-    course = forms.ModelChoiceField(label="Курс",queryset=Course.objects.none(),required=False,empty_label="Все курсы")
-    status = forms.ChoiceField(label="Статус",choices=[("","Все статусы"),*STATUS_LABELS.items()],required=False)
+    date = forms.DateField(label="Дата", widget=date_input())
+    mode = forms.ChoiceField(
+        label="Вид", choices=[("day", "День"), ("week", "Неделя")], widget=forms.HiddenInput
+    )
+    pet = forms.ModelChoiceField(
+        label="Питомец", queryset=Pet.objects.none(), required=False, empty_label="Все питомцы"
+    )
+    course = forms.ModelChoiceField(
+        label="Курс", queryset=Course.objects.none(), required=False, empty_label="Все курсы"
+    )
+    status = forms.ChoiceField(
+        label="Статус", choices=[("", "Все статусы"), *STATUS_LABELS.items()], required=False
+    )
 
-    def __init__(self,*args,user,**kwargs):
-        super().__init__(*args,**kwargs)
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
         pets = Pet.objects.visible(user)
         self.fields["pet"].queryset = pets
         self.fields["course"].queryset = Course.objects.filter(pet__in=pets).select_related("pet")
 
     def clean_date(self):
         d = self.cleaned_data["date"]
-        if not 2<=d.year<=9998:
+        if not 2 <= d.year <= 9998:
             raise ValidationError("Выберите дату с годом от 2 до 9998.")
         return d
 
 
 class ReportForm(forms.Form):
-    start_date = forms.DateField(label="С",widget=date_input())
-    end_date = forms.DateField(label="По",widget=date_input())
-    course = forms.ModelChoiceField(label="Курс",queryset=Course.objects.none(),required=False,empty_label="Все курсы")
+    start_date = forms.DateField(label="С", widget=date_input())
+    end_date = forms.DateField(label="По", widget=date_input())
+    course = forms.ModelChoiceField(
+        label="Курс", queryset=Course.objects.none(), required=False, empty_label="Все курсы"
+    )
 
-    def __init__(self,*args,pet,**kwargs):
-        super().__init__(*args,**kwargs)
+    def __init__(self, *args, pet, **kwargs):
+        super().__init__(*args, **kwargs)
         self.fields["course"].queryset = pet.courses.select_related("pet")
 
     def clean(self):

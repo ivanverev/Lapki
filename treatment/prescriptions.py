@@ -2,71 +2,119 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404
-from django.shortcuts import get_object_or_404,redirect,render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+
 from pets.models import Pet
-from .forms import CourseForm,PrescriptionForm,Slots,initial_slots,valid_draft
-from .models import Course,Prescription,PrescriptionSlot
+
+from .forms import CourseForm, PrescriptionForm, Slots, initial_slots, valid_draft
+from .models import Course, Prescription, PrescriptionSlot
 from .services import schedule
 
 
 @transaction.atomic
-def course(request,pet_id=None,pk=None):
+def course(request, pet_id=None, pk=None):
     if pk:
-        item = get_object_or_404(Course.objects.select_for_update(),pk=pk,pet__owner=request.user)
+        item = get_object_or_404(Course.objects.select_for_update(), pk=pk, pet__owner=request.user)
     else:
-        item = Course(pet=get_object_or_404(request.user.pets,pk=pet_id),start_date=timezone.localdate())
-    form = CourseForm(request.POST if request.method=="POST" else None,instance=item)
-    if request.method=="POST" and form.is_valid():
+        item = Course(
+            pet=get_object_or_404(request.user.pets, pk=pet_id), start_date=timezone.localdate()
+        )
+    form = CourseForm(request.POST if request.method == "POST" else None, instance=item)
+    if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request,"Курс сохранён.")
-        return redirect("pet",item.pet_id)
-    return render(request,"form.html",dict(section="pets",title="Изменить курс" if pk else "Новый курс",
-        subtitle=item.pet,form=form,back=reverse("pet",args=[item.pet_id])))
+        messages.success(request, "Курс сохранён.")
+        return redirect("pet", item.pet_id)
+    return render(
+        request,
+        "form.html",
+        dict(
+            section="pets",
+            title="Изменить курс" if pk else "Новый курс",
+            subtitle=item.pet,
+            form=form,
+            back=reverse("pet", args=[item.pet_id]),
+        ),
+    )
 
 
 @transaction.atomic
-def draft(request,course_id=None,pk=None):
+def draft(request, course_id=None, pk=None):
     if pk:
-        item = get_object_or_404(Prescription.objects.select_for_update(),pk=pk,course__pet__owner=request.user,published_at=None)
+        item = get_object_or_404(
+            Prescription.objects.select_for_update(),
+            pk=pk,
+            course__pet__owner=request.user,
+            published_at=None,
+        )
     else:
-        c = get_object_or_404(Course.objects.select_for_update(),pk=course_id,pet__owner=request.user)
-        item = Prescription(course=c,start_date=c.start_date,end_date=c.end_date)
+        c = get_object_or_404(
+            Course.objects.select_for_update(), pk=course_id, pet__owner=request.user
+        )
+        item = Prescription(course=c, start_date=c.start_date, end_date=c.end_date)
     c = item.course
-    data = request.POST if request.method=="POST" else None
-    form = PrescriptionForm(data,instance=item)
-    slots = Slots(data,initial=initial_slots(item),prefix="slots")
-    if data is not None and valid_draft(form,slots):
+    data = request.POST if request.method == "POST" else None
+    form = PrescriptionForm(data, instance=item)
+    slots = Slots(data, initial=initial_slots(item), prefix="slots")
+    if data is not None and valid_draft(form, slots):
         form.save()
         item.slots.all().delete()
-        PrescriptionSlot.objects.bulk_create([PrescriptionSlot(prescription=item,weekday=d,local_time=t) for d,t in slots.pairs])
-        return redirect("rx",item.pk)
-    back = reverse("rx",args=[pk]) if pk else reverse("pet",args=[c.pet_id])
-    return render(request,"form.html",dict(section="pets",title="Черновик назначения",form=form,slots=slots,back=back,
-        subtitle=f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",submit="Сохранить и проверить график"))
+        PrescriptionSlot.objects.bulk_create(
+            [PrescriptionSlot(prescription=item, weekday=d, local_time=t) for d, t in slots.pairs]
+        )
+        return redirect("rx", item.pk)
+    back = reverse("rx", args=[pk]) if pk else reverse("pet", args=[c.pet_id])
+    return render(
+        request,
+        "form.html",
+        dict(
+            section="pets",
+            title="Черновик назначения",
+            form=form,
+            slots=slots,
+            back=back,
+            subtitle=f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",
+            submit="Сохранить и проверить график",
+        ),
+    )
 
 
-def rx(request,pk):
-    item = get_object_or_404(Prescription.objects.select_related("course__pet"),pk=pk,course__pet__in=Pet.objects.visible(request.user))
-    owner = item.course.pet.owner_id==request.user.pk
+def rx(request, pk):
+    item = get_object_or_404(
+        Prescription.objects.select_related("course__pet"),
+        pk=pk,
+        course__pet__in=Pet.objects.visible(request.user),
+    )
+    owner = item.course.pet.owner_id == request.user.pk
     if not owner and not item.published_at:
         raise Http404
     lines = item.times
-    return render(request,"rx.html",dict(section="pets",title=item.medicine_name,rx=item,owner=owner,lines=lines,preview=schedule.summary(item)))
+    return render(
+        request,
+        "rx.html",
+        dict(
+            section="pets",
+            title=item.medicine_name,
+            rx=item,
+            owner=owner,
+            lines=lines,
+            preview=schedule.summary(item),
+        ),
+    )
 
 
 @require_POST
-def change(request,pk,action):
-    get_object_or_404(Prescription,pk=pk,course__pet__owner=request.user)
+def change(request, pk, action):
+    get_object_or_404(Prescription, pk=pk, course__pet__owner=request.user)
     try:
-        if action=="publish":
+        if action == "publish":
             schedule.publish(pk)
-            messages.success(request,"График опубликован в календаре.")
+            messages.success(request, "График опубликован в календаре.")
         else:
             schedule.close(pk)
-            messages.success(request,"Будущие приёмы закрытого назначения отменены.")
+            messages.success(request, "Будущие приёмы закрытого назначения отменены.")
     except ValidationError as exc:
-        messages.error(request," ".join(exc.messages))
-    return redirect("rx",pk)
+        messages.error(request, " ".join(exc.messages))
+    return redirect("rx", pk)

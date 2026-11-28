@@ -1,6 +1,8 @@
 .venv/
 .env
 .env.*
+Доступ к демо.txt
+.qa/
 !.env.example
 __pycache__/
 *.py[cod]

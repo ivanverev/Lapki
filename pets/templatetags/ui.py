@@ -4,9 +4,15 @@ from django.utils.html import format_html
 
 register = template.Library()
 
+
 @register.simple_tag
 def icon(name):
-    return format_html('<svg class="icon" aria-hidden="true"><use href="{}#{}"></use></svg>', static("vendor/icons.svg"), name)
+    return format_html(
+        '<svg class="icon" aria-hidden="true"><use href="{}#{}"></use></svg>',
+        static("vendor/icons.svg"),
+        name,
+    )
+
 
 @register.filter
 def weight(value):

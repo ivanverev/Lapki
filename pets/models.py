@@ -1,4 +1,5 @@
 from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -12,14 +13,18 @@ class PetQuerySet(models.QuerySet):
 
 
 class Pet(models.Model):
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pets")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pets"
+    )
     name = models.CharField("Кличка", max_length=80)
-    species = models.CharField("Вид", max_length=8, choices=[("cat","Кошка"),("dog","Собака"),("other","Другое")])
+    species = models.CharField(
+        "Вид", max_length=8, choices=[("cat", "Кошка"), ("dog", "Собака"), ("other", "Другое")]
+    )
     breed = models.CharField("Порода", max_length=100, blank=True)
     objects = PetQuerySet.as_manager()
 
     class Meta:
-        ordering = ["name","pk"]
+        ordering = ["name", "pk"]
         verbose_name = "питомец"
         verbose_name_plural = "Питомцы"
 
@@ -33,7 +38,7 @@ class PetAccess(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["pet","user"],name="one_membership")]
+        constraints = [models.UniqueConstraint(fields=["pet", "user"], name="one_membership")]
         verbose_name = "доступ"
         verbose_name_plural = "Семейный доступ"
 
@@ -47,20 +52,31 @@ class Observation(models.Model):
         NORMAL = "normal", "Как обычно"
         HIGH = "high", "Выше обычного"
 
-    pet = models.ForeignKey(Pet,on_delete=models.CASCADE,related_name="observations")
-    author = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="observations")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     observed_at = models.DateTimeField("Дата и время", default=timezone.now)
-    weight_kg = models.DecimalField("Вес, кг",max_digits=7,decimal_places=3,blank=True,null=True,validators=[MinValueValidator(Decimal("0.001"))])
-    appetite = models.CharField("Аппетит",choices=Level,max_length=8,blank=True)
-    activity = models.CharField("Активность",choices=Level,max_length=8,blank=True)
-    note = models.TextField("Комментарий",blank=True,max_length=3000)
+    weight_kg = models.DecimalField(
+        "Вес, кг",
+        max_digits=7,
+        decimal_places=3,
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    appetite = models.CharField("Аппетит", choices=Level, max_length=8, blank=True)
+    activity = models.CharField("Активность", choices=Level, max_length=8, blank=True)
+    note = models.TextField("Комментарий", blank=True, max_length=3000)
 
     class Meta:
-        ordering = ["-observed_at","-pk"]
+        ordering = ["-observed_at", "-pk"]
         verbose_name = "наблюдение"
         verbose_name_plural = "Наблюдения"
-        indexes = [models.Index(fields=["pet","observed_at"])]
-        constraints = [models.CheckConstraint(condition=Q(weight_kg__isnull=True)|Q(weight_kg__gt=0),name="positive_weight")]
+        indexes = [models.Index(fields=["pet", "observed_at"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(weight_kg__isnull=True) | Q(weight_kg__gt=0), name="positive_weight"
+            )
+        ]
 
     def __str__(self):
         return f"{self.pet} · {timezone.localtime(self.observed_at):%d.%m.%Y}"
