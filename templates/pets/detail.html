@@ -1,13 +1,64 @@
-{% extends "base.html" %}{% block content %}
-<a class="back" href="{% url 'pets' %}">{% icon 'arrow-left' %} Все питомцы</a>
-<header><div class="pet-line">{% include "pets/avatar.html" %}<div><h1>{{ pet }}</h1><small>{{ pet.get_species_display }}{% if pet.breed %} · {{ pet.breed }}{% endif %}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · Владелец {{ pet.owner }}</small></div></div>
-{% if owner %}<a class="btn" href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}</header>
-<div class="actions space"><a class="btn" href="{% url 'diary' pet.pk %}">{% icon 'book-open' %} Дневник</a><a class="btn" href="{% url 'report' pet.pk %}">{% icon 'file-text' %} Отчёт</a><a class="btn" href="{% url 'calendar' %}?pet={{ pet.pk }}">{% icon 'calendar-days' %} Календарь</a></div>
-<div class="split"><section class="stack"><header><h2>Курсы лечения</h2>{% if owner %}<a class="btn primary" href="{% url 'new_course' pet.pk %}">{% icon 'plus' %} Новый курс</a>{% endif %}</header>
-{% for c in courses %}<article class="panel"><header><div><h3>{{ c.title }}</h3><small>{{ c.start_date|date:"d.m.Y" }} – {{ c.end_date|date:"d.m.Y" }}</small></div>{% if owner %}<a aria-label="Изменить курс {{ c.title }}" href="{% url 'edit_course' c.pk %}">{% icon 'pencil' %}</a>{% endif %}</header>
-{% for r in c.prescriptions.all %}{% if owner or r.published_at %}<a class="line" href="{% url 'rx' r.pk %}">{% icon 'pill' %}<strong>{{ r }}</strong><small>{{ r.state }}</small>{% icon 'chevron-right' %}</a>{% endif %}{% endfor %}
-{% if owner %}<a class="btn mt-3" href="{% url 'new_rx' c.pk %}">{% icon 'plus' %} Добавить назначение</a>{% endif %}</article>
-{% empty %}<p class="empty">Курсов пока нет.{% if owner %} Создайте курс, чтобы внести назначение ветеринара.{% endif %}</p>{% endfor %}</section>
-{% if owner %}<section class="panel"><h2>Семейный доступ</h2><p class="muted">Участник видит историю и отчёты, отмечает приёмы и ведёт дневник.</p>
-{% for m in members %}<form class="line" action="{% url 'revoke' pet.pk m.pk %}" method="post">{% csrf_token %}<strong>{{ m.user }}</strong><button class="danger">Отозвать</button></form>{% endfor %}
-<form class="stack" method="post">{% csrf_token %}{{ form.as_div }}<button>Открыть доступ</button></form></section>{% endif %}</div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  <a class="back" href="{% url 'pets' %}">{% icon 'arrow-left' %} Все питомцы</a>
+  <header>
+    <div class="pet-line">
+      {% include "pets/avatar.html" %}
+      <div>
+        <h1>{{ pet }}</h1>
+        <small>{{ pet.get_species_display }}{% if pet.breed %} · {{ pet.breed }}{% endif %}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · Владелец {{ pet.owner }}</small>
+      </div>
+    </div>
+    {% if owner %}<a class="btn"
+                     href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}
+  </header>
+  <div class="actions space">
+    <a class="btn" href="{% url 'diary' pet.pk %}">{% icon 'book-open' %} Дневник</a><a class="btn" href="{% url 'report' pet.pk %}">{% icon 'file-text' %} Отчёт</a><a class="btn" href="{% url 'calendar' %}?pet={{ pet.pk }}">{% icon 'calendar-days' %} Календарь</a>
+  </div>
+  <div class="split">
+    <section class="stack">
+      <header>
+        <h2>Курсы лечения</h2>
+        {% if owner %}<a class="btn primary"
+                         href="{% url 'new_course' pet.pk %}">{% icon 'plus' %} Новый курс</a>{% endif %}
+      </header>
+      {% for c in courses %}
+        <article class="panel">
+          <header>
+            <div>
+              <h3>{{ c.title }}</h3>
+              <small>{{ c.start_date|date:"d.m.Y" }} – {{ c.end_date|date:"d.m.Y" }}</small>
+            </div>
+            {% if owner %}
+              <a aria-label="Изменить курс {{ c.title }}"
+                 href="{% url 'edit_course' c.pk %}">{% icon 'pencil' %}</a>
+            {% endif %}
+          </header>
+          {% for r in c.prescriptions.all %}{% if owner or r.published_at %}<a class="line" href="{% url 'rx' r.pk %}">{% icon 'pill' %}<strong>{{ r }}</strong><small>{{ r.state }}</small>{% icon 'chevron-right' %}</a>{% endif %}{% endfor %}
+          {% if owner %}<a class="btn mt-3"
+                           href="{% url 'new_rx' c.pk %}">{% icon 'plus' %} Добавить назначение</a>{% endif %}
+        </article>
+      {% empty %}
+        <p class="empty">
+          Курсов пока нет.{% if owner %} Создайте курс, чтобы внести назначение ветеринара.{% endif %}
+        </p>
+      {% endfor %}
+    </section>
+    {% if owner %}
+      <section class="panel">
+        <h2>Семейный доступ</h2>
+        <p class="muted">Участник видит историю и отчёты, отмечает приёмы и ведёт дневник.</p>
+        {% for m in members %}
+          <form class="line" action="{% url 'revoke' pet.pk m.pk %}" method="post">
+            {% csrf_token %}<strong>{{ m.user }}</strong>
+            <button class="danger">Отозвать</button>
+          </form>
+        {% endfor %}
+        <form class="stack" method="post">
+          {% csrf_token %}{{ form.as_div }}
+          <button>Открыть доступ</button>
+        </form>
+      </section>
+    {% endif %}
+  </div>
+{% endblock %}

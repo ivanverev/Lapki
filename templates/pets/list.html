@@ -1,5 +1,23 @@
-{% extends "base.html" %}{% block content %}
-<header><h1>{{ title }}</h1><a class="btn primary" href="{% url 'new_pet' %}">{% icon 'plus' %} Добавить питомца</a></header>
-{% if section != 'pets' and animals %}<p>Выберите питомца</p>{% endif %}
-<div class="cards">{% for pet in animals %}<a class="panel pet-line" href="{% url target pet.pk %}">{% include "pets/avatar.html" %}<div><h2>{{ pet }}</h2><small>{{ pet.breed|default:pet.get_species_display }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · {% if pet.owner_id == user.id %}Мой питомец{% else %}Семейный доступ{% endif %}</small></div>{% icon 'chevron-right' %}</a>
-{% empty %}<p class="empty">Добавьте питомца или попросите владельца открыть доступ по вашему логину.</p>{% endfor %}</div>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  <header>
+    <h1>{{ title }}</h1>
+    <a class="btn primary" href="{% url 'new_pet' %}">{% icon 'plus' %} Добавить питомца</a>
+  </header>
+  {% if section != "pets" and animals %}
+    <p>Выберите питомца</p>
+  {% endif %}
+  <div class="cards">
+    {% for pet in animals %}
+      <a class="panel pet-line" href="{% url target pet.pk %}">
+        {% include "pets/avatar.html" %}
+        <div>
+          <h2>{{ pet }}</h2>
+          <small>{{ pet.breed|default:pet.get_species_display }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · {% if pet.owner_id == user.id %}Мой питомец{% else %}Семейный доступ{% endif %}</small>
+        </div>
+      {% icon 'chevron-right' %}</a>
+    {% empty %}
+      <p class="empty">Добавьте питомца или попросите владельца открыть доступ по вашему логину.</p>
+    {% endfor %}
+  </div>
+{% endblock %}

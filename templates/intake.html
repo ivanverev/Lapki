@@ -1,7 +1,29 @@
-{% extends "base.html" %}{% block content %}<section class="narrow"><a class="back" href="{{ back }}">{% icon 'arrow-left' %} К расписанию</a>
-<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E, H:i" }}</p><header><h1>{{ row.prescription }}</h1><span class="badge-state {{ row.state }}">{{ row.label }}</span></header>
-<section class="panel stack"><h2>{{ row.prescription.dose_text }}</h2><div class="multiline">{{ row.prescription.directions }}</div>
-{% if form %}<form method="post" class="stack">{% csrf_token %}{{ form.as_div }}<button class="primary">Сохранить отметку</button></form>
-{% elif row.marked_by %}<p>Отметку добавил(а) {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</p>{% if row.actual_at %}<p>Фактическое время · {{ row.actual_at|date:"d.m.Y H:i" }}</p>{% endif %}
-{% elif row.state == 'upcoming' %}<p>Поставить отметку можно с планового времени приёма.</p>{% endif %}
-<a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a></section></section>{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow">
+    <a class="back" href="{{ back }}">{% icon 'arrow-left' %} К расписанию</a>
+    <p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E, H:i" }}</p>
+    <header>
+      <h1>{{ row.prescription }}</h1>
+      <span class="badge-state {{ row.state }}">{{ row.label }}</span>
+    </header>
+    <section class="panel stack">
+      <h2>{{ row.prescription.dose_text }}</h2>
+      <div class="multiline">{{ row.prescription.directions }}</div>
+      {% if form %}
+        <form method="post" class="stack">
+          {% csrf_token %}{{ form.as_div }}
+          <button class="primary">Сохранить отметку</button>
+        </form>
+      {% elif row.marked_by %}
+        <p>Отметку добавил(а) {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</p>
+        {% if row.actual_at %}
+          <p>Фактическое время · {{ row.actual_at|date:"d.m.Y H:i" }}</p>
+        {% endif %}
+      {% elif row.state == "upcoming" %}
+        <p>Поставить отметку можно с планового времени приёма.</p>
+      {% endif %}
+      <a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a>
+    </section>
+  </section>
+{% endblock %}

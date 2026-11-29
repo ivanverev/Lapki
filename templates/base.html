@@ -1,24 +1,50 @@
-{% load static %}<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}{{ title|default:"Кабинет" }}{% endblock %} · Лапки</title>
-<link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-<link rel="stylesheet" href="{% static 'app.css' %}">
-<script defer src="{% static 'app.js' %}"></script>
-{% if charts %}<script defer src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
-</head><body class="{% if not user.is_authenticated %}guest{% endif %} {% if printing %}printing{% endif %}">
-{% if user.is_authenticated %}
-<aside class="sidebar no-print">
-<a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
-<nav aria-label="Разделы">
-<a href="/" {% if section == 'today' %}aria-current="page"{% endif %}>{% icon 'house' %}Сегодня</a>
-<a href="{% url 'calendar' %}" {% if section == 'calendar' %}aria-current="page"{% endif %}>{% icon 'calendar-days' %}Календарь</a>
-<a href="{% url 'pets' %}" {% if section == 'pets' %}aria-current="page"{% endif %}>{% icon 'paw-print' %}Питомцы</a>
-<a href="{% url 'diaries' %}" {% if section == 'diary' %}aria-current="page"{% endif %}>{% icon 'book-open' %}Дневник</a>
-<a href="{% url 'reports' %}" {% if section == 'reports' %}aria-current="page"{% endif %}>{% icon 'chart-no-axes-column' %}Отчёты</a>
-</nav>
-<div class="account"><span class="avatar">{{ user.username|first|upper }}</span><strong>{{ user.username }}</strong>
-<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="plain" title="Выйти" aria-label="Выйти">{% icon 'log-out' %}</button></form></div>
-</aside>{% endif %}
-<main>{% for m in messages %}<div role="status" class="notice">{{ m }}</div>{% endfor %}
-{% block content %}{% endblock %}
-{% if user.is_authenticated %}<footer class="no-print">Время Екатеринбурга (UTC+5) · Назначения вносит владелец по указаниям ветеринара.</footer>{% endif %}</main></body></html>
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{% block title %}{{ title|default:"Кабинет" }}{% endblock %} · Лапки</title>
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'app.css' %}">
+    <script defer src="{% static 'app.js' %}"></script>
+    {% if charts %}<script defer
+                           src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
+  </head>
+  <body class="{% if not user.is_authenticated %}guest{% endif %} {% if printing %}printing{% endif %}">
+    {% if user.is_authenticated %}
+      <aside class="sidebar no-print">
+        <a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
+        <nav aria-label="Разделы">
+          <a href="/" {% if section == 'today' %}aria-current="page"{% endif %}>{% icon 'house' %}Сегодня</a>
+          <a href="{% url 'calendar' %}"
+             {% if section == 'calendar' %}aria-current="page"{% endif %}>{% icon 'calendar-days' %}Календарь</a>
+          <a href="{% url 'pets' %}"
+             {% if section == 'pets' %}aria-current="page"{% endif %}>{% icon 'paw-print' %}Питомцы</a>
+          <a href="{% url 'diaries' %}"
+             {% if section == 'diary' %}aria-current="page"{% endif %}>{% icon 'book-open' %}Дневник</a>
+          <a href="{% url 'reports' %}"
+             {% if section == 'reports' %}aria-current="page"{% endif %}>{% icon 'chart-no-axes-column' %}Отчёты</a>
+        </nav>
+        <div class="account">
+          <span class="avatar">{{ user.username|first|upper }}</span><strong>{{ user.username }}</strong>
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button class="plain" title="Выйти" aria-label="Выйти">{% icon 'log-out' %}</button>
+          </form>
+        </div>
+      </aside>
+    {% endif %}
+    <main>
+      {% for m in messages %}
+        <div role="status" class="notice">{{ m }}</div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+      {% if user.is_authenticated %}
+        <footer class="no-print">
+          Время Екатеринбурга (UTC+5) · Назначения вносит владелец по указаниям ветеринара.
+        </footer>
+      {% endif %}
+    </main>
+  </body>
+</html>

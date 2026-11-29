@@ -1,1 +1,8 @@
-{% load static %}{% if pet.species == 'other' %}<span class="pet-photo">{% icon 'paw-print' %}</span>{% else %}<img class="pet-photo" src="{% static 'vendor/' %}{{ pet.species }}.jpg" alt="">{% endif %}
+{% load static %}
+{% if pet.species == "other" %}
+  <span class="pet-photo">{% icon 'paw-print' %}</span>
+{% else %}
+  <img class="pet-photo"
+       src="{% static 'vendor/' %}{{ pet.species }}.jpg"
+       alt="">
+{% endif %}

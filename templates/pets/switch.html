@@ -1,1 +1,6 @@
-{% if animals|length > 1 %}<div class="actions space no-print">{% for animal in animals %}<a class="btn {% if animal == pet %}selected{% endif %}" href="{% url target animal.pk %}">{{ animal }}</a>{% endfor %}</div>{% endif %}
+{% if animals|length > 1 %}
+  <div class="actions space no-print">
+    {% for animal in animals %}<a class="btn {% if animal == pet %}selected{% endif %}"
+                                  href="{% url target animal.pk %}">{{ animal }}</a>{% endfor %}
+  </div>
+{% endif %}

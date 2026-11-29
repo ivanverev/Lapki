@@ -1,21 +1,103 @@
-{% extends "base.html" %}{% block content %}
-<header><h1>Отчёт для ветеринара</h1>{% if start %}<div class="actions no-print">{% if printing %}<a class="btn" href="{{ other_url }}">К отчёту</a><button class="primary" id="print">{% icon 'printer' %} Печать / PDF</button>{% else %}<a class="btn primary" href="{{ other_url }}">{% icon 'printer' %} Версия для печати</a>{% endif %}</div>{% endif %}</header>
-{% if not printing or not start %}{% include "pets/switch.html" with target="report" %}
-<form class="panel filters space no-print" method="get">{{ form.as_div }}<button class="primary">Сформировать</button></form>{% endif %}
-{% if start %}<div class="report-heading"><h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
-<p>{{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {{ course.title|default:"Все курсы" }} · Время Екатеринбурга</p></div>
-<div class="stats space"><div class="accent"><small>Выполнение</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong></div><div><small>Выполнено</small><strong>{{ counts.taken }}</strong></div><div><small>Пропущено</small><strong>{{ counts.skipped }}</strong></div><div><small>Без отметки</small><strong>{{ counts.due }}</strong></div></div>
-<p>{% if total %}Учтены наступившие приёмы без отменённых. Всего {{ total }}.{% else %}Нет данных для расчёта.{% endif %}</p>
-<p>Медиана положительных задержек — {% if delay != None %}{{ delay|floatformat:"-1" }} мин{% else %}нет данных{% endif %}. Изменение веса за период {% if delta != None %}{% if delta > 0 %}+{% endif %}{{ delta|weight }} кг{% else %}можно вычислить по двум замерам{% endif %}.</p>
-{% if missed_courses %}<p class="no-print">Курсы с пропусками за период · {% for c in missed_courses %}<a href="?start_date={{ start|date:'Y-m-d' }}&amp;end_date={{ end|date:'Y-m-d' }}&amp;course={{ c.pk }}">{{ c.title }}</a> {% endfor %}</p>{% endif %}
-<div class="cards space charts"><section class="panel"><h2>Приёмы по дням</h2>{% if charts.statuses %}<div id="statuses" class="chart"></div>{% else %}<small>Нет наступивших приёмов.</small>{% endif %}</section>
-<section class="panel"><h2>Вес, кг</h2>{% if charts.weight %}<div id="weight" class="chart"></div>{% else %}<small>Нет замеров за период.</small>{% endif %}</section></div>
-<section class="panel space"><h2>Назначения</h2>{% for r in prescriptions %}<article class="rx-note"><strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{% endif %}
-<div class="multiline">{{ r.directions }}</div><small>{% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small></article>{% empty %}<p>За этот период назначений нет.</p>{% endfor %}</section>
-<h2>Приёмы и наблюдения</h2><p class="muted">Приёмы сгруппированы по плановой дате. Дневник включает все наблюдения за период.</p>
-{% for day,items in timeline %}<section class="panel journal" id="day-{{ day|date:'Y-m-d' }}"><h3>{{ day|date:"j E Y" }}</h3>
-{% for e in items %}<article><time>{{ e.at|date:"H:i" }}</time><div>{% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.row.state }}">{{ e.row.label }}</span>
-{% if e.row.actual_at %}<div>Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }} · Отклонение {{ e.delay|floatformat:"-1" }} мин</div>{% endif %}
-{% if e.row.marked_by %}<small>Отметка · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}</small>{% endif %}
-{% else %}<strong>Наблюдение · {{ e.note.author }}</strong>{% include "pets/note.html" with n=e.note %}{% endif %}</div></article>{% endfor %}</section>
-{% empty %}<p class="empty">За выбранный период записей нет.</p>{% endfor %}{% endif %}{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  <header>
+    <h1>Отчёт для ветеринара</h1>
+    {% if start %}
+      <div class="actions no-print">
+      {% if printing %}<a class="btn" href="{{ other_url }}">К отчёту</a>
+      <button class="primary" id="print">{% icon 'printer' %} Печать / PDF</button>
+{% else %}<a class="btn primary" href="{{ other_url }}">{% icon 'printer' %} Версия для печати</a>{% endif %}
+  </div>
+{% endif %}
+</header>
+{% if not printing or not start %}
+  {% include "pets/switch.html" with target="report" %}
+  <form class="panel filters space no-print" method="get">
+    {{ form.as_div }}
+    <button class="primary">Сформировать</button>
+  </form>
+{% endif %}
+{% if start %}
+  <div class="report-heading">
+    <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
+    <p>
+      {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {{ course.title|default:"Все курсы" }} · Время Екатеринбурга
+    </p>
+  </div>
+  <div class="stats space">
+    <div class="accent">
+      <small>Выполнение</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong>
+    </div>
+    <div>
+      <small>Выполнено</small><strong>{{ counts.taken }}</strong>
+    </div>
+    <div>
+      <small>Пропущено</small><strong>{{ counts.skipped }}</strong>
+    </div>
+    <div>
+      <small>Без отметки</small><strong>{{ counts.due }}</strong>
+    </div>
+  </div>
+  <p>
+    {% if total %}Учтены наступившие приёмы без отменённых. Всего {{ total }}.{% else %}Нет данных для расчёта.{% endif %}
+  </p>
+  <p>
+    Медиана положительных задержек — {% if delay != None %}{{ delay|floatformat:"-1" }} мин{% else %}нет данных{% endif %}. Изменение веса за период {% if delta != None %}{% if delta > 0 %}+{% endif %}{{ delta|weight }} кг{% else %}можно вычислить по двум замерам{% endif %}.
+  </p>
+  {% if missed_courses %}
+    <p class="no-print">
+      Курсы с пропусками за период · {% for c in missed_courses %}<a href="?start_date={{ start|date:'Y-m-d' }}&amp;end_date={{ end|date:'Y-m-d' }}&amp;course={{ c.pk }}">{{ c.title }}</a> {% endfor %}
+    </p>
+  {% endif %}
+  <div class="cards space charts">
+    <section class="panel">
+      <h2>Приёмы по дням</h2>
+      {% if charts.statuses %}
+        <div id="statuses" class="chart"></div>
+{% else %}<small>Нет наступивших приёмов.</small>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>Вес, кг</h2>
+    {% if charts.weight %}
+      <div id="weight" class="chart"></div>
+{% else %}<small>Нет замеров за период.</small>{% endif %}
+  </section>
+  </div>
+  <section class="panel space">
+    <h2>Назначения</h2>
+    {% for r in prescriptions %}
+      <article class="rx-note">
+        <strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{% endif %}
+        <div class="multiline">{{ r.directions }}</div>
+        <small>{% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+      </article>
+    {% empty %}
+      <p>За этот период назначений нет.</p>
+    {% endfor %}
+  </section>
+  <h2>Приёмы и наблюдения</h2>
+  <p class="muted">Приёмы сгруппированы по плановой дате. Дневник включает все наблюдения за период.</p>
+  {% for day,items in timeline %}
+    <section class="panel journal" id="day-{{ day|date:'Y-m-d' }}">
+      <h3>{{ day|date:"j E Y" }}</h3>
+      {% for e in items %}
+        <article>
+          <time>{{ e.at|date:"H:i" }}</time>
+          <div>
+          {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.row.state }}">{{ e.row.label }}</span>
+          {% if e.row.actual_at %}
+            <div>
+              Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }} · Отклонение {{ e.delay|floatformat:"-1" }} мин
+            </div>
+          {% endif %}
+          {% if e.row.marked_by %}<small>Отметка · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}</small>{% endif %}
+  {% else %}<strong>Наблюдение · {{ e.note.author }}</strong>{% include "pets/note.html" with n=e.note %}{% endif %}
+    </div>
+    </article>
+  {% endfor %}
+  </section>
+{% empty %}
+  <p class="empty">За выбранный период записей нет.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}

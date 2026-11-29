@@ -1,15 +1,76 @@
-{% extends "base.html" %}{% block content %}
-<header><div><p class="eyebrow">{{ day|date:"l, j E"|capfirst }}</p><h1>Сегодня</h1></div>
-<a class="btn primary" href="{% if animals|length == 1 %}{% url 'observe' animals.0.pk %}{% elif animals %}{% url 'diaries' %}{% else %}{% url 'new_pet' %}{% endif %}">{% icon 'plus' %} {% if animals %}Наблюдение{% else %}Добавить питомца{% endif %}</a></header>
-{% if animals %}
-<div class="overview">
-<div class="metric accent"><div class="ring" style="--value:{{ progress }}%"><b>{{ progress }}%</b></div><div><small>Выполнено за день</small><strong>{{ taken }} из {{ total }}</strong></div></div>
-<div class="metric"><span class="tile amber">{% icon 'clock' %}</span><div><small>Без отметки</small><strong>{{ due }}</strong></div></div>
-<div class="metric"><span class="tile lilac">{% icon 'paw-print' %}</span><div><small>Питомцев</small><strong>{{ animals|length }}</strong></div></div>
-</div>
-<div class="split"><section class="panel flush"><header><h2>Приёмы на сегодня</h2><a href="{% url 'calendar' %}">Календарь {% icon 'chevron-right' %}</a></header>
-{% for row in rows %}{% include "event.html" %}{% empty %}<p class="empty">На сегодня приёмов нет. Добавить курс можно в карточке питомца.</p>{% endfor %}</section>
-<section class="panel flush"><header><h2>Мои питомцы</h2><a href="{% url 'new_pet' %}" aria-label="Добавить питомца">{% icon 'plus' %}</a></header>
-{% for pet in animals %}<a class="pet-line animal" href="{% url 'pet' pet.pk %}">{% include "pets/avatar.html" %}<div><h3>{{ pet }}</h3><small>{{ pet.breed|default:pet.get_species_display }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %}</small></div>{% icon 'chevron-right' %}</a>{% endfor %}
-<a class="shortcut" href="{% url 'reports' %}">{% icon 'file-text' %} Отчёт для ветеринара {% icon 'arrow-right' %}</a></section></div>
-{% else %}<section class="panel intro"><span class="tile">{% icon 'paw-print' %}</span><h2>Начните с карточки питомца</h2><p>Укажите кличку и вид, создайте курс и перенесите назначения ветеринара. Здесь появятся приёмы на сегодня.</p><p>Если карточка уже есть у близкого человека, попросите открыть доступ для <strong>{{ user.username }}</strong>.</p></section>{% endif %}{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+  <header>
+    <div>
+      <p class="eyebrow">{{ day|date:"l, j E"|capfirst }}</p>
+      <h1>Сегодня</h1>
+    </div>
+    <a class="btn primary"
+       href="{% if animals|length == 1 %}{% url 'observe' animals.0.pk %}{% elif animals %}{% url 'diaries' %}{% else %}{% url 'new_pet' %}{% endif %}">{% icon 'plus' %} {% if animals %}Наблюдение{% else %}Добавить питомца{% endif %}</a>
+  </header>
+  {% if animals %}
+    <div class="overview">
+      <div class="metric accent">
+        <div class="ring" style="--value:{{ progress }}%">
+          <b>{{ progress }}%</b>
+        </div>
+        <div>
+          <small>Выполнено за день</small><strong>{{ taken }} из {{ total }}</strong>
+        </div>
+      </div>
+      <div class="metric">
+        <span class="tile amber">{% icon 'clock' %}</span>
+        <div>
+          <small>Без отметки</small><strong>{{ due }}</strong>
+        </div>
+      </div>
+      <div class="metric">
+        <span class="tile lilac">{% icon 'paw-print' %}</span>
+        <div>
+          <small>Питомцев</small><strong>{{ animals|length }}</strong>
+        </div>
+      </div>
+    </div>
+    <div class="split">
+      <section class="panel flush">
+        <header>
+          <h2>Приёмы на сегодня</h2>
+          <a href="{% url 'calendar' %}">Календарь {% icon 'chevron-right' %}</a>
+        </header>
+        {% for row in rows %}
+          {% include "event.html" %}
+        {% empty %}
+          <p class="empty">На сегодня приёмов нет. Добавить курс можно в карточке питомца.</p>
+        {% endfor %}
+      </section>
+      <section class="panel flush">
+        <header>
+          <h2>Мои питомцы</h2>
+          <a href="{% url 'new_pet' %}" aria-label="Добавить питомца">{% icon 'plus' %}</a>
+        </header>
+        {% for pet in animals %}
+          <a class="pet-line animal" href="{% url 'pet' pet.pk %}">
+            {% include "pets/avatar.html" %}
+            <div>
+              <h3>{{ pet }}</h3>
+              <small>{{ pet.breed|default:pet.get_species_display }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %}</small>
+            </div>
+          {% icon 'chevron-right' %}</a>
+        {% endfor %}
+        <a class="shortcut"
+           href="{% url 'reports' %}">{% icon 'file-text' %} Отчёт для ветеринара {% icon 'arrow-right' %}</a>
+      </section>
+    </div>
+  {% else %}
+    <section class="panel intro">
+      <span class="tile">{% icon 'paw-print' %}</span>
+      <h2>Начните с карточки питомца</h2>
+      <p>
+        Укажите кличку и вид, создайте курс и перенесите назначения ветеринара. Здесь появятся приёмы на сегодня.
+      </p>
+      <p>
+        Если карточка уже есть у близкого человека, попросите открыть доступ для <strong>{{ user.username }}</strong>.
+      </p>
+    </section>
+  {% endif %}
+{% endblock %}
