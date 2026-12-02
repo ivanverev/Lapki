@@ -30,13 +30,13 @@ def course(request, pet_id=None, pk=None):
     return render(
         request,
         "form.html",
-        dict(
-            section="pets",
-            title="Изменить курс" if pk else "Новый курс",
-            subtitle=item.pet,
-            form=form,
-            back=reverse("pet", args=[item.pet_id]),
-        ),
+        {
+            "section": "pets",
+            "title": "Изменить курс" if pk else "Новый курс",
+            "subtitle": item.pet,
+            "form": form,
+            "back": reverse("pet", args=[item.pet_id]),
+        },
     )
 
 
@@ -69,15 +69,15 @@ def draft(request, course_id=None, pk=None):
     return render(
         request,
         "form.html",
-        dict(
-            section="pets",
-            title="Черновик назначения",
-            form=form,
-            slots=slots,
-            back=back,
-            subtitle=f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",
-            submit="Сохранить и проверить график",
-        ),
+        {
+            "section": "pets",
+            "title": "Черновик назначения",
+            "form": form,
+            "slots": slots,
+            "back": back,
+            "subtitle": f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",
+            "submit": "Сохранить и проверить график",
+        },
     )
 
 
@@ -94,14 +94,14 @@ def rx(request, pk):
     return render(
         request,
         "rx.html",
-        dict(
-            section="pets",
-            title=item.medicine_name,
-            rx=item,
-            owner=owner,
-            lines=lines,
-            preview=schedule.summary(item),
-        ),
+        {
+            "section": "pets",
+            "title": item.medicine_name,
+            "rx": item,
+            "owner": owner,
+            "lines": lines,
+            "preview": schedule.summary(item),
+        },
     )
 
 

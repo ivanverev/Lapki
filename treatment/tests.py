@@ -88,8 +88,8 @@ class FamilyTests(TestCase):
 
     def test_bad_draft_dates_duplicates_and_empty_schedule(self):
         for changes, msg in [
-            (dict(end_date=DAY - timedelta(days=1)), "Проверьте даты"),
-            (dict(start_date=DAY - timedelta(days=1)), "входить в период курса"),
+            ({"end_date": DAY - timedelta(days=1)}, "Проверьте даты"),
+            ({"start_date": DAY - timedelta(days=1)}, "входить в период курса"),
             (
                 {"slots-TOTAL_FORMS": 2, "slots-1-weekday": 0, "slots-1-local_time": "09:00"},
                 "повторяется",
@@ -316,7 +316,7 @@ class FamilyTests(TestCase):
         pet = Pet.objects.get(name="Луна")
         self.assertEqual(Intake.objects.count(), 15)
         data = build_report(pet, DAY - timedelta(days=5), DAY + timedelta(days=2))
-        self.assertEqual(data["counts"], dict(taken=9, skipped=2, due=1))
+        self.assertEqual(data["counts"], {"taken": 9, "skipped": 2, "due": 1})
         self.assertEqual(data["percent"], 75)
         self.assertEqual(data["delay"], 10)
         self.assertEqual(data["delta"], Decimal("0.100"))

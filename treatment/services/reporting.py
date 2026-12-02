@@ -54,46 +54,48 @@ def build_report(pet, start_date, end_date, course=None):
     for row in rows:
         day = timezone.localdate(row.planned_at)
         timeline[day].append(
-            dict(
-                at=row.planned_at,
-                row=row,
-                delay=round((row.actual_at - row.planned_at).total_seconds() / 60, 1)
+            {
+                "at": row.planned_at,
+                "row": row,
+                "delay": round((row.actual_at - row.planned_at).total_seconds() / 60, 1)
                 if row.actual_at
                 else None,
-            )
+            }
         )
         if row.planned_at <= now and row.status != "cancelled":
             daily[day]["due" if row.status == "planned" else row.status] += 1
     for note in notes:
-        timeline[timezone.localdate(note.observed_at)].append(dict(at=note.observed_at, note=note))
+        timeline[timezone.localdate(note.observed_at)].append(
+            {"at": note.observed_at, "note": note}
+        )
     grouped = [
         (day, sorted(items, key=lambda e: e["at"])) for day, items in sorted(timeline.items())
     ]
     charts = weight_chart(notes)
     if daily:
         charts["statuses"] = [
-            dict(
-                type="bar",
-                name=STATUS_LABELS[key],
-                x=[d.isoformat() for d in daily],
-                y=[v[key] for v in daily.values()],
-                marker=dict(color=color),
-                hovertemplate="%{x|%d.%m} · %{y}<extra>%{fullData.name}</extra>",
-            )
+            {
+                "type": "bar",
+                "name": STATUS_LABELS[key],
+                "x": [d.isoformat() for d in daily],
+                "y": [v[key] for v in daily.values()],
+                "marker": {"color": color},
+                "hovertemplate": "%{x|%d.%m} · %{y}<extra>%{fullData.name}</extra>",
+            }
             for key, color in [("taken", "#278474"), ("skipped", "#c05e4a"), ("due", "#eab24d")]
         ]
     missed = elapsed.filter(status="skipped", prescription__course_id=OuterRef("pk"))
-    return dict(
-        start=start_date,
-        end=end_date,
-        course=course,
-        counts=counts,
-        total=total,
-        percent=round(100 * counts["taken"] / total, 1) if total else None,
-        delay=round(median(delays), 1) if delays else None,
-        delta=weights[-1] - weights[0] if len(weights) > 1 else None,
-        timeline=grouped,
-        charts=charts,
-        prescriptions=prescriptions,
-        missed_courses=courses.filter(Exists(missed)),
-    )
+    return {
+        "start": start_date,
+        "end": end_date,
+        "course": course,
+        "counts": counts,
+        "total": total,
+        "percent": round(100 * counts["taken"] / total, 1) if total else None,
+        "delay": round(median(delays), 1) if delays else None,
+        "delta": weights[-1] - weights[0] if len(weights) > 1 else None,
+        "timeline": grouped,
+        "charts": charts,
+        "prescriptions": prescriptions,
+        "missed_courses": courses.filter(Exists(missed)),
+    }

@@ -41,7 +41,7 @@ def pets(request, section="pets"):
     return render(
         request,
         "pets/list.html",
-        dict(section=section, title=title, animals=animals, target=target),
+        {"section": section, "title": title, "animals": animals, "target": target},
     )
 
 
@@ -61,15 +61,15 @@ def pet(request, pk):
     return render(
         request,
         "pets/detail.html",
-        dict(
-            section="pets",
-            title=animal.name,
-            pet=animal,
-            owner=owner,
-            form=form,
-            courses=courses,
-            members=animal.access.select_related("user") if owner else [],
-        ),
+        {
+            "section": "pets",
+            "title": animal.name,
+            "pet": animal,
+            "owner": owner,
+            "form": form,
+            "courses": courses,
+            "members": animal.access.select_related("user") if owner else [],
+        },
     )
 
 
@@ -89,12 +89,12 @@ def edit_pet(request, pk=None):
     return render(
         request,
         "form.html",
-        dict(
-            section="pets",
-            form=form,
-            title="Изменить карточку" if pk else "Добавить питомца",
-            back=reverse("pet", args=[pk]) if pk else reverse("pets"),
-        ),
+        {
+            "section": "pets",
+            "form": form,
+            "title": "Изменить карточку" if pk else "Добавить питомца",
+            "back": reverse("pet", args=[pk]) if pk else reverse("pets"),
+        },
     )
 
 
@@ -104,14 +104,14 @@ def diary(request, pk):
     return render(
         request,
         "pets/diary.html",
-        dict(
-            section="diary",
-            title="Дневник",
-            pet=animal,
-            notes=notes,
-            animals=visible_pets(request.user),
-            charts=weight_chart(reversed(notes)),
-        ),
+        {
+            "section": "diary",
+            "title": "Дневник",
+            "pet": animal,
+            "notes": notes,
+            "animals": visible_pets(request.user),
+            "charts": weight_chart(reversed(notes)),
+        },
     )
 
 
@@ -130,11 +130,11 @@ def observation(request, pk, entry=None):
     return render(
         request,
         "form.html",
-        dict(
-            section="diary",
-            title="Изменить наблюдение" if entry else "Новое наблюдение",
-            subtitle=f"{animal.name} · Время Екатеринбурга",
-            form=form,
-            back=reverse("diary", args=[pk]),
-        ),
+        {
+            "section": "diary",
+            "title": "Изменить наблюдение" if entry else "Новое наблюдение",
+            "subtitle": f"{animal.name} · Время Екатеринбурга",
+            "form": form,
+            "back": reverse("diary", args=[pk]),
+        },
     )

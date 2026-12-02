@@ -118,7 +118,7 @@ def initial_slots(rx):
         for day, hour in slot_pairs(rx):
             by_time[hour].append(day)
     return [
-        dict(weekday=d, local_time=t)
+        {"weekday": d, "local_time": t}
         for t, days in by_time.items()
         for d in ([-1] if len(days) == 7 else days)
     ]

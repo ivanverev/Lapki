@@ -36,17 +36,17 @@ def today(request):
     return render(
         request,
         "today.html",
-        dict(
-            title="Сегодня",
-            section="today",
-            day=day,
-            rows=rows,
-            animals=list(visible_pets(request.user)),
-            due=due,
-            taken=taken,
-            total=total,
-            progress=round(100 * taken / total) if total else 0,
-        ),
+        {
+            "title": "Сегодня",
+            "section": "today",
+            "day": day,
+            "rows": rows,
+            "animals": list(visible_pets(request.user)),
+            "due": due,
+            "taken": taken,
+            "total": total,
+            "progress": round(100 * taken / total) if total else 0,
+        },
     )
 
 
@@ -55,7 +55,7 @@ def calendar(request):
     params.setdefault("date", timezone.localdate().isoformat())
     params.setdefault("mode", "week")
     form = CalendarForm(params, user=request.user)
-    context = dict(title="Календарь", section="calendar", form=form)
+    context = {"title": "Календарь", "section": "calendar", "form": form}
     if form.is_valid():
         d = form.cleaned_data
         week = d["mode"] == "week"
@@ -119,7 +119,7 @@ def intake(request, pk):
     return render(
         request,
         "intake.html",
-        dict(title="Приём", section="calendar", row=row, form=form, back=back),
+        {"title": "Приём", "section": "calendar", "row": row, "form": form, "back": back},
     )
 
 
@@ -130,17 +130,17 @@ def report(request, pk, printing=False):
     params.setdefault("start_date", (today - timedelta(days=29)).isoformat())
     params.setdefault("end_date", today.isoformat())
     form = ReportForm(params, pet=pet)
-    context = dict(
-        title="Отчёт для ветеринара",
-        section="reports",
-        pet=pet,
-        animals=visible_pets(request.user),
-        printing=printing,
-        form=form,
-        other_url=reverse("report" if printing else "print_report", args=[pk])
+    context = {
+        "title": "Отчёт для ветеринара",
+        "section": "reports",
+        "pet": pet,
+        "animals": visible_pets(request.user),
+        "printing": printing,
+        "form": form,
+        "other_url": reverse("report" if printing else "print_report", args=[pk])
         + "?"
         + params.urlencode(),
-    )
+    }
     if form.is_valid():
         context.update(build_report(pet, **form.cleaned_data))
     return render(request, "report.html", context)

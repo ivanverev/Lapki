@@ -1,0 +1,8 @@
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations", ".qa", "staticfiles"]
+
+# Django reads these declarative model and form options from the class itself.
+[lint.per-file-ignores]
+"*/models.py" = ["RUF012"]
+"*/forms.py" = ["RUF012"]
