@@ -327,3 +327,25 @@ class FamilyTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("seed_demo", stdout=StringIO())
         self.assertFalse(User.objects.filter(username="demo_family").exists())
+
+    def test_month_default_and_event_links(self):
+        row = self.publish()
+        page = self.client.get(reverse("calendar"))
+        self.assertTrue(page.context["month"])
+        self.assertEqual(len(page.context["days"]), 31)
+        self.assertContains(page, reverse("intake", args=[row.pk]))
+        self.assertIn("2024-12-01", page.context["prev"])
+        self.assertIn("2025-02-01", page.context["following"])
+
+    def test_leap_month_and_week_navigation_keep_filters(self):
+        url = reverse("calendar")
+        page = self.client.get(url, {"date": "2024-02-12", "pet": self.pet.pk})
+        self.assertEqual(len(page.context["days"]), 29)
+        self.assertEqual(len(page.context["cells"]) % 7, 0)
+        week = self.client.get(url + page.context["this_week"])
+        self.assertEqual(week.context["start"], DAY)
+        following = self.client.get(url + week.context["following"])
+        self.assertEqual(following.context["start"], DAY + timedelta(days=7))
+        self.assertEqual(following.context["form"].cleaned_data["pet"], self.pet)
+        previous = self.client.get(url + following.context["prev"])
+        self.assertEqual(previous.context["start"], DAY)

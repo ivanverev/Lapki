@@ -1249,3 +1249,27 @@ input[type=radio] {
     padding: 2px 6px
   }
 }
+
+.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.month-grid>b{text-align:center;background:#edf4ef;padding:10px}
+.outside{background:#f1f5f2}
+.month-day{background:white;min-height:110px;padding:7px}
+.number{display:block;color:var(--ink);padding:4px 7px;border-radius:8px}
+.number:hover{background:var(--mint)}
+.is-today{background:#effaf4}
+.is-today .number{background:var(--green);color:white}
+.month-grid .appointment{display:grid;grid-template-columns:1fr;gap:2px;margin-top:5px;padding:8px;border:0;border-left:3px solid #718998;border-radius:7px;background:#edf3f7;font-size:13px}
+.month-grid .appointment[data-status=taken]{background:#e2f5eb;border-color:#228168}
+.month-grid .appointment[data-status=due]{background:#fff3d9;border-color:#d99422}
+.month-grid .appointment[data-status=skipped]{background:#ffebe5;border-color:#bc5142}
+.month-grid .appointment[data-status=cancelled]{background:#eee;border-color:#aaa}
+.appointment .badge-state,.appointment .dose{display:block;background:none;padding:0;white-space:normal;font-size:12px;font-weight:500;color:inherit}
+.appointment .badge-state:before{display:none}
+.month-grid .appointment:hover{outline:2px solid var(--green)}
+@media(max-width:680px){
+.month-day{padding:2px;min-height:66px}
+.month-grid>b,.number{text-align:center;padding:5px 0}
+.month-grid .appointment{padding:5px 1px;border-left-width:2px;font-size:10px;text-align:center}
+.appointment .dose,.appointment .badge-state{display:none}
+.appointment .drug{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -53,7 +54,7 @@ def today(request):
 def calendar(request):
     params = request.GET.copy()
     params.setdefault("date", timezone.localdate().isoformat())
-    params.setdefault("mode", "week")
+    params.setdefault("mode", "month")
     form = CalendarForm(params, user=request.user)
     context = {"title": "Календарь", "section": "calendar", "form": form}
     if form.is_valid():
@@ -61,6 +62,14 @@ def calendar(request):
         week = d["mode"] == "week"
         start = d["date"] - timedelta(days=d["date"].weekday() if week else 0)
         span = timedelta(days=7 if week else 1)
+        month = d["mode"] == "month"
+        today_date = timezone.localdate()
+        focus = d["date"]
+        if month:
+            start = focus.replace(day=1)
+            span = timedelta(days=monthrange(start.year, start.month)[1])
+            if start == today_date.replace(day=1):
+                focus = today_date
         rows = accessible(request.user).filter(
             planned_at__gte=midnight(start), planned_at__lt=midnight(start + span)
         )
@@ -81,15 +90,25 @@ def calendar(request):
             return "?" + urlencode({**params.dict(), **changes})
 
         context.update(
+            month=month,
+            month_url=link(mode="month"),
+            this_week=link(mode="week", date=today_date),
+            cells=(
+                [None] * start.weekday()
+                + [(day, link(mode="day", date=day), items) for day, items in days.items()]
+                + [None] * (-(start.weekday() + span.days) % 7)
+            )
+            if month
+            else [],
             week=week,
             start=start,
             end=start + span - timedelta(days=1),
             days=days,
-            prev=link(date=start - span),
+            prev=link(date=(start - timedelta(days=1)).replace(day=1) if month else start - span),
             following=link(date=start + span),
             current=link(date=timezone.localdate()),
             day_url=link(mode="day"),
-            week_url=link(mode="week"),
+            week_url=link(mode="week", date=focus),
             now=timezone.localdate(),
         )
     return render(request, "calendar.html", context)

@@ -160,7 +160,9 @@ class MarkForm(forms.Form):
 class CalendarForm(forms.Form):
     date = forms.DateField(label="Дата", widget=date_input())
     mode = forms.ChoiceField(
-        label="Вид", choices=[("day", "День"), ("week", "Неделя")], widget=forms.HiddenInput
+        label="Вид",
+        choices=[("day", "День"), ("week", "Неделя"), ("month", "Месяц")],
+        widget=forms.HiddenInput,
     )
     pet = forms.ModelChoiceField(
         label="Питомец", queryset=Pet.objects.none(), required=False, empty_label="Все питомцы"

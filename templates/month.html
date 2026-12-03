@@ -1,0 +1,20 @@
+<div class="month-grid">
+  <b>Пн</b><b>Вт</b><b>Ср</b><b>Чт</b><b>Пт</b><b>Сб</b><b>Вс</b>
+  {% for cell in cells %}
+    {% if cell %}
+      <section class="day month-day {% if cell.0 == now %}is-today{% endif %}">
+        <a class="number" href="{{ cell.1 }}" aria-label="{{ cell.0|date:'j E Y' }}">{{ cell.0.day }}</a>
+        {% for row in cell.2 %}
+          <a class="event appointment" data-status="{{ row.state }}"
+             href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
+             title="{{ row.planned_at|date:'H:i' }} · {{ row.prescription }} · {{ row.prescription.course.pet }} · {{ row.prescription.dose_text }} · {{ row.label }}">
+            <strong>{{ row.planned_at|date:"H:i" }}</strong>
+            <span class="drug">{{ row.prescription }}</span>
+            <span class="dose">{{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}</span>
+            <span class="badge-state">{{ row.label }}</span>
+          </a>
+        {% endfor %}
+      </section>
+    {% else %}<div class="outside"></div>{% endif %}
+  {% endfor %}
+</div>

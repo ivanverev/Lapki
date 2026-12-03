@@ -4,8 +4,9 @@
     <h1>Календарь</h1>
     {% if days %}
       <div class="seg">
-        <a href="{{ day_url }}" {% if not week %}aria-current="page"{% endif %}>День</a>
+        <a href="{{ month_url }}" {% if month %}aria-current="page"{% endif %}>Месяц</a>
         <a href="{{ week_url }}" {% if week %}aria-current="page"{% endif %}>Неделя</a>
+        <a href="{{ day_url }}" {% if not week and not month %}aria-current="page"{% endif %}>День</a>
       </div>
     {% endif %}
   </header>
@@ -16,8 +17,9 @@
   </form>
   {% if days %}
     <header>
-      <h2>{{ start|date:"j E Y" }}{% if week %} – {{ end|date:"j E Y" }}{% endif %}</h2>
+      <h2>{% if month %}{{ start|date:"F Y"|capfirst }}{% else %}{{ start|date:"j E Y" }}{% if week %} – {{ end|date:"j E Y" }}{% endif %}{% endif %}</h2>
       <div class="actions">
+        <a class="btn" href="{{ this_week }}">Текущая неделя</a>
         <a class="btn" href="{{ prev }}" aria-label="Назад">{% icon 'chevron-left' %}</a>
         <a class="btn" href="{{ current }}">Сегодня</a>
         <a class="btn" href="{{ following }}" aria-label="Вперёд">{% icon 'chevron-right' %}</a>
@@ -27,6 +29,7 @@
          id="visibility"
          role="group"
          aria-label="Видимые статусы"></div>
+    {% if month %}{% include "month.html" %}{% else %}
     <div class="stack">
       {% for date,rows in days.items %}
         <section class="panel flush day {% if date == now %}current{% endif %}">
@@ -41,5 +44,6 @@
         </section>
       {% endfor %}
     </div>
+    {% endif %}
   {% endif %}
 {% endblock %}
