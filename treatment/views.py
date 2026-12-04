@@ -70,8 +70,12 @@ def calendar(request):
             span = timedelta(days=monthrange(start.year, start.month)[1])
             if start == today_date.replace(day=1):
                 focus = today_date
+        first = start - timedelta(days=start.weekday()) if month else start
+        stop = start + span
+        if month:
+            stop += timedelta(days=(-stop.weekday()) % 7)
         rows = accessible(request.user).filter(
-            planned_at__gte=midnight(start), planned_at__lt=midnight(start + span)
+            planned_at__gte=midnight(first), planned_at__lt=midnight(stop)
         )
         if d["pet"]:
             rows = rows.filter(prescription__course__pet=d["pet"])
@@ -83,8 +87,11 @@ def calendar(request):
         elif d["status"]:
             rows = rows.filter(status=d["status"])
         days = {start + timedelta(days=i): [] for i in range(span.days)}
+        grid = (
+            {first + timedelta(days=i): [] for i in range((stop - first).days)} if month else days
+        )
         for row in rows:
-            days[timezone.localdate(row.planned_at)].append(row)
+            grid[timezone.localdate(row.planned_at)].append(row)
 
         def link(**changes):
             return "?" + urlencode({**params.dict(), **changes})
@@ -93,13 +100,10 @@ def calendar(request):
             month=month,
             month_url=link(mode="month"),
             this_week=link(mode="week", date=today_date),
-            cells=(
-                [None] * start.weekday()
-                + [(day, link(mode="day", date=day), items) for day, items in days.items()]
-                + [None] * (-(start.weekday() + span.days) % 7)
-            )
+            cells=[(day, link(mode="day", date=day), items) for day, items in grid.items()]
             if month
             else [],
+            weeks=len(grid) // 7,
             week=week,
             start=start,
             end=start + span - timedelta(days=1),

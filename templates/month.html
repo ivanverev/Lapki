@@ -1,20 +1,41 @@
-<div class="month-grid">
+<header class="month-tools">
+  <div class="actions">
+    <a class="btn" href="{{ current }}">Сегодня</a>
+    <a class="step" href="{{ prev }}" aria-label="Предыдущий месяц">{% icon 'chevron-left' %}</a>
+    <a class="step" href="{{ following }}" aria-label="Следующий месяц">{% icon 'chevron-right' %}</a>
+    <h1>{{ start|date:"F Y"|capfirst }}</h1>
+  </div>
+  <div class="actions">
+    <a href="{{ this_week }}">Текущая неделя</a>
+    <div class="seg"><a href="{{ month_url }}" aria-current="page">Месяц</a><a href="{{ week_url }}">Неделя</a><a href="{{ day_url }}">День</a></div>
+  </div>
+</header>
+<details class="month-filters" {% if form.cleaned_data.pet or form.cleaned_data.course or form.cleaned_data.status %}open{% endif %}>
+  <summary>{% icon 'list-filter' %} Дата и фильтры</summary>
+  <form class="filters">{{ form.as_div }}<button class="primary">Показать</button><a href="{% url 'calendar' %}">Сбросить</a></form>
+  <div id="visibility" class="actions" aria-label="Видимые статусы"></div>
+</details>
+<div class="month-grid" style="--weeks:{{ weeks }}">
   <b>Пн</b><b>Вт</b><b>Ср</b><b>Чт</b><b>Пт</b><b>Сб</b><b>Вс</b>
-  {% for cell in cells %}
-    {% if cell %}
-      <section class="day month-day {% if cell.0 == now %}is-today{% endif %}">
-        <a class="number" href="{{ cell.1 }}" aria-label="{{ cell.0|date:'j E Y' }}">{{ cell.0.day }}</a>
-        {% for row in cell.2 %}
-          <a class="event appointment" data-status="{{ row.state }}"
-             href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
+  {% for date,url,rows in cells %}
+    <section class="month-day {% if date.month != start.month %}outside{% endif %}">
+      <a class="number" href="{{ url }}" aria-label="{{ date|date:'j E Y' }}" {% if date == now %}aria-current="date"{% endif %}>{{ date.day }}</a>
+      <div class="entries">
+        {% for row in rows %}
+          <a class="event appointment" data-status="{{ row.state }}" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
              title="{{ row.planned_at|date:'H:i' }} · {{ row.prescription }} · {{ row.prescription.course.pet }} · {{ row.prescription.dose_text }} · {{ row.label }}">
-            <strong>{{ row.planned_at|date:"H:i" }}</strong>
-            <span class="drug">{{ row.prescription }}</span>
-            <span class="dose">{{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}</span>
-            <span class="badge-state">{{ row.label }}</span>
+            <time>{{ row.planned_at|date:"H:i" }}</time>
+            <span class="drug">{{ row.prescription }} · {{ row.prescription.course.pet }}</span>
+            <span class="badge-state visually-hidden">{{ row.label }}</span>
+            <span class="visually-hidden">{{ row.prescription.dose_text }}</span>
           </a>
         {% endfor %}
-      </section>
-    {% else %}<div class="outside"></div>{% endif %}
+      </div>
+      <button class="more" hidden aria-haspopup="dialog"></button>
+    </section>
   {% endfor %}
 </div>
+<dialog id="day-list" aria-labelledby="day-title">
+  <header><h2 id="day-title"></h2><form method="dialog"><button aria-label="Закрыть">{% icon 'x' %}</button></form></header>
+  <div class="day-links"></div>
+</dialog>

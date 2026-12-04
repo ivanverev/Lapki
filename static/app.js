@@ -24,6 +24,45 @@ document.addEventListener("DOMContentLoaded", () => {
       visibility.append(button);
     }
   }
+  const grid = document.querySelector(".month-grid");
+  if (grid) {
+    const dialog = document.querySelector("#day-list");
+    const compact = () => {
+      for (const cell of grid.querySelectorAll(".month-day")) {
+        const more = cell.querySelector(".more");
+        const links = [...cell.querySelectorAll(".appointment")];
+        links.forEach(link => link.style.removeProperty("display"));
+        const visible = links.filter(link => !link.hidden);
+        more.hidden = true;
+        if (!visible.length) continue;
+        const room = cell.clientHeight - cell.querySelector(".entries").offsetTop - 2;
+        const height = visible[0].offsetHeight;
+        if (visible.length * height <= room) continue;
+        const count = Math.max(0, Math.floor((room - 24) / height));
+        visible.slice(count).forEach(link => link.style.display = "none");
+        more.textContent = "Ещё " + (visible.length - count);
+        more.hidden = false;
+        more.onclick = () => {
+          dialog.querySelector("h2").textContent = cell.querySelector(".number").ariaLabel;
+          dialog.querySelector(".day-links").replaceChildren(...visible.map(link => {
+            const item = document.createElement("a");
+            item.href = link.href;
+            item.textContent = link.title;
+            return item;
+          }));
+          dialog.showModal();
+        };
+      }
+    };
+    dialog.onclick = e => {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    };
+    visibility.addEventListener("click", compact);
+    new ResizeObserver(compact).observe(grid);
+    window.addEventListener("resize", compact);
+    compact();
+  }
   const slots = document.querySelector("#slots");
   if (slots) {
     const total = document.querySelector("#id_slots-TOTAL_FORMS");

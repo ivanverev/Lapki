@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+  {% if month %}{% include 'month.html' %}{% else %}
   <header>
     <h1>Календарь</h1>
     {% if days %}
@@ -29,7 +30,7 @@
          id="visibility"
          role="group"
          aria-label="Видимые статусы"></div>
-    {% if month %}{% include "month.html" %}{% else %}
+    
     <div class="stack">
       {% for date,rows in days.items %}
         <section class="panel flush day {% if date == now %}current{% endif %}">
@@ -44,6 +45,6 @@
         </section>
       {% endfor %}
     </div>
-    {% endif %}
+  {% endif %}
   {% endif %}
 {% endblock %}
