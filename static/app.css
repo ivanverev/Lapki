@@ -1290,3 +1290,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .month-grid time,.drug,.more{font-size:10px}
 .drug{width:100%}
 }
+@media screen and (max-width:820px) and (min-height:500px) {
+  .sidebar { position:sticky; top:0; }
+  main [id], main :focus { scroll-margin-top:142px; }
+}

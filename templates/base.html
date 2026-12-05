@@ -8,10 +8,11 @@
     <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
     <link rel="stylesheet" href="{% static 'app.css' %}">
     <script defer src="{% static 'app.js' %}"></script>
+    <script defer src="{% static 'navigation.js' %}"></script>
     {% if charts %}<script defer
                            src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
   </head>
-  <body class="{% if not user.is_authenticated %}guest{% endif %} {% if printing %}printing{% endif %}">
+  <body data-user="{{ user.pk|default:'' }}" data-view="{{ request.resolver_match.url_name }}" class="{% if not user.is_authenticated %}guest{% endif %} {% if printing %}printing{% endif %}">
     {% if user.is_authenticated %}
       <aside class="sidebar no-print">
         <a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
