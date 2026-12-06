@@ -15,3 +15,9 @@ staticfiles/
 .pytest_cache/
 .coverage
 .DS_Store
+
+.ruff_cache/
+/docs/ulearn/
+/введение.md
+/План проекта.md
+/Задачи проекта.md
