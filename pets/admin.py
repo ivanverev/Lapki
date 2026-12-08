@@ -7,6 +7,7 @@ from .models import Observation, Pet, PetAccess
 class PetAdmin(admin.ModelAdmin):
     list_display = ("name", "species", "breed", "owner")
     search_fields = ("name", "breed", "owner__username")
+    exclude = ("photo",)
 
 
 @admin.register(PetAccess)

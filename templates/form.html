@@ -4,7 +4,7 @@
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
     <h1>{{ title }}</h1>
     <p class="muted">{{ subtitle }}</p>
-    <form class="panel stack" method="post">
+    <form class="panel stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
       {% csrf_token %}{{ form.as_div }}
       {% if slots %}
         <h2>Дни и время</h2>

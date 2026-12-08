@@ -1,6 +1,11 @@
+from io import BytesIO
+from uuid import uuid4
+
 from django import forms
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.utils import timezone
+from PIL import Image, ImageOps
 
 from .models import Observation, Pet
 
@@ -13,6 +18,34 @@ class PetForm(forms.ModelForm):
     class Meta:
         model = Pet
         fields = ["name", "species", "breed"]
+
+
+class NewPetForm(PetForm):
+    class Meta(PetForm.Meta):
+        fields = [*PetForm.Meta.fields, "photo"]
+        widgets = {"photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"})}
+        help_texts = {"photo": "По желанию. JPG, PNG или WebP, до 10 МБ."}
+
+    def clean_photo(self):
+        photo = self.cleaned_data["photo"]
+        if not photo:
+            return None
+        if photo.image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise forms.ValidationError("Выберите фотографию в формате JPG, PNG или WebP.")
+        if photo.size > 10 * 1024 * 1024:
+            raise forms.ValidationError("Размер фотографии должен быть не больше 10 МБ.")
+        if photo.image.width * photo.image.height > 50_000_000:
+            raise forms.ValidationError("Выберите фотографию с разрешением до 50 мегапикселей.")
+
+        try:
+            with Image.open(photo) as image, BytesIO() as output:
+                ImageOps.exif_transpose(image, in_place=True)
+                image.thumbnail((1024, 1024))
+                mode = "RGBA" if image.has_transparency_data else "RGB"
+                image.convert(mode).save(output, format="WEBP")
+                return ContentFile(output.getvalue(), name=f"{uuid4().hex}.webp")
+        except (OSError, ValueError) as error:
+            raise forms.ValidationError("Не удалось прочитать фотографию.") from error
 
 
 class ShareForm(forms.Form):

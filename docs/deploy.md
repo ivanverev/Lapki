@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 python -c "import secrets; print(secrets.token_urlsafe(54))"
 ```
 
-3. Создайте приватный файл `~/lapki/.env`. Укажите `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS=USER.pythonanywhere.com` и `DJANGO_SECRET_KEY` с новым значением из предыдущей команды. Ограничьте доступ к файлу командой `chmod 600 .env`. Сохраните отдельную резервную копию БД перед обновлением существующего сервиса.
+3. Создайте приватный файл `~/lapki/.env`. Укажите `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS=USER.pythonanywhere.com` и `DJANGO_SECRET_KEY` с новым значением из предыдущей команды. Ограничьте доступ к файлу командой `chmod 600 .env`. Перед обновлением сохраните резервную копию БД и каталога `~/lapki/media/`, если в нём уже есть фотографии питомцев.
 4. Подготовьте БД и статику.
 
 ```bash

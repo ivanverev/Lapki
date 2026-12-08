@@ -21,6 +21,7 @@ class Pet(models.Model):
         "Вид", max_length=8, choices=[("cat", "Кошка"), ("dog", "Собака"), ("other", "Другое")]
     )
     breed = models.CharField("Порода", max_length=100, blank=True)
+    photo = models.ImageField("Фотография", upload_to="pet-photos/", blank=True)
     objects = PetQuerySet.as_manager()
 
     class Meta:

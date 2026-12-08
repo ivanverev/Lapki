@@ -6,6 +6,7 @@ urlpatterns = [
     path("pets/", views.pets, name="pets"),
     path("pets/new/", views.edit_pet, name="new_pet"),
     path("pets/<int:pk>/", views.pet, name="pet"),
+    path("pets/<int:pk>/photo/", views.pet_photo, name="pet_photo"),
     path("pets/<int:pk>/edit/", views.edit_pet, name="edit_pet"),
     path("pets/<int:pk>/revoke/<int:member>/", views.revoke, name="revoke"),
     path("diary/", views.pets, {"section": "diary"}, name="diaries"),

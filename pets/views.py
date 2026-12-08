@@ -3,13 +3,14 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db.models import OuterRef, Subquery
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST, require_safe
 
 from .charts import weight_chart
-from .forms import ObservationForm, PetForm, ShareForm
+from .forms import NewPetForm, ObservationForm, PetForm, ShareForm
 from .models import Observation, Pet
 
 
@@ -81,10 +82,26 @@ def revoke(request, pk, member):
     return redirect("pet", pk)
 
 
+@require_safe
+@never_cache
+def pet_photo(request, pk):
+    animal = get_object_or_404(Pet.objects.visible(request.user).exclude(photo=""), pk=pk)
+    try:
+        return FileResponse(animal.photo.open("rb"), content_type="image/webp")
+    except FileNotFoundError as error:
+        raise Http404 from error
+
+
 def edit_pet(request, pk=None):
     animal = get_object_or_404(request.user.pets, pk=pk) if pk else Pet(owner=request.user)
-    form = PetForm(request.POST if request.method == "POST" else None, instance=animal)
-    if request.method == "POST" and form.is_valid():
+    form_class = PetForm if pk else NewPetForm
+    submitted = request.method == "POST"
+    form = form_class(
+        request.POST if submitted else None,
+        request.FILES if submitted else None,
+        instance=animal,
+    )
+    if submitted and form.is_valid():
         return redirect("pet", form.save().pk)
     return render(
         request,

@@ -1,5 +1,7 @@
 {% load static %}
-{% if pet.species == "other" %}
+{% if pet.photo %}
+  <img class="pet-photo" src="{% url 'pet_photo' pet.pk %}" alt="">
+{% elif pet.species == "other" %}
   <span class="pet-photo">{% icon 'paw-print' %}</span>
 {% else %}
   <img class="pet-photo"
