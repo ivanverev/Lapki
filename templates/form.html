@@ -1,5 +1,10 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
+  {% if form.photo %}
+    {% include "pets/crop.html" %}
+    <script defer src="{% static 'crop.js' %}?v=avatar3"></script>
+  {% endif %}
   <section class="narrow">
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
     <h1>{{ title }}</h1>

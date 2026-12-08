@@ -1294,3 +1294,51 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
   .sidebar { position:sticky; top:0; }
   main [id], main :focus { scroll-margin-top:142px; }
 }
+
+#crop {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 94dvh, 620px);
+  aspect-ratio: 1;
+  height: auto;
+  max-height: 95dvh;
+  overflow: auto;
+  border: none;
+  border-radius: 20px;
+  padding: 22px;
+  color: var(--ink);
+}
+
+#crop::backdrop { background: rgb(12 35 31 / 55%); }
+
+#crop .crop-frame {
+  position: relative;
+  width: min(100%, 54dvh, 400px);
+  margin: 16px auto;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+#crop .crop-frame:focus-within { outline: 2px solid var(--green); }
+
+#crop canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--mint);
+  cursor: grab;
+  touch-action: none;
+}
+
+#crop canvas:active { cursor: grabbing; }
+#crop #zoom { padding: 0; accent-color: var(--green); }
+#crop [role=alert] { color: #a13c2b; }
+#crop .actions { flex-wrap: wrap; justify-content: center; }
+#crop h2 { text-align: center; margin-bottom: 4px; }
+#crop p { text-align: center; margin-bottom: 8px; }
+#crop p:empty { display: none; }
+#crop label { margin: 0; }
+@media (max-width: 600px), (max-height: 640px) {
+  #crop { aspect-ratio: auto; padding: 14px; }
+}
