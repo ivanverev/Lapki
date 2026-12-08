@@ -12,23 +12,28 @@ from PIL import Image
 from .models import Pet
 
 
+def photo_upload(size=(24, 16)):
+    with Image.new("RGB", size, "orange") as image, BytesIO() as data:
+        image.save(data, format="JPEG")
+        return SimpleUploadedFile("photo.jpg", data.getvalue(), content_type="image/jpeg")
+
+
 class PetPhotoTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("owner")
         self.client.force_login(self.owner)
-
-    def test_create_pet_with_photo_and_serve_it_to_authorized_users(self):
         directory = self.enterContext(TemporaryDirectory())
         self.enterContext(self.settings(MEDIA_ROOT=directory))
+
+    def test_create_pet_with_photo_and_serve_it_to_authorized_users(self):
         url = reverse("new_pet")
         form = self.client.get(url)
         self.assertContains(form, 'enctype="multipart/form-data"')
         self.assertContains(form, 'type="file" name="photo"')
-        with Image.new("RGB", (1600, 800), "orange") as image, BytesIO() as data:
-            image.save(data, format="JPEG")
-            upload = SimpleUploadedFile("photo.jpg", data.getvalue(), content_type="image/jpeg")
 
-        response = self.client.post(url, {"name": "Рыжик", "species": "cat", "photo": upload})
+        response = self.client.post(
+            url, {"name": "Рыжик", "species": "cat", "photo": photo_upload((1600, 800))}
+        )
         pet = self.owner.pets.get(name="Рыжик")
         self.assertRedirects(response, reverse("pet", args=[pet.pk]))
         photo_url = reverse("pet_photo", args=[pet.pk])
@@ -56,6 +61,84 @@ class PetPhotoTests(TestCase):
         )
         self.assertIn("photo", response.context["form"].errors)
         self.assertFalse(self.owner.pets.exists())
+
+    def test_owner_adds_and_replaces_photo_for_existing_pet(self):
+        pet = self.owner.pets.create(name="Рыжик", species="cat")
+        edit_url = reverse("edit_pet", args=[pet.pk])
+        pet_url = reverse("pet", args=[pet.pk])
+        fields = {"name": pet.name, "species": pet.species}
+        self.assertContains(self.client.get(edit_url), 'enctype="multipart/form-data"')
+        self.assertRedirects(
+            self.client.post(edit_url, {**fields, "photo": photo_upload()}), pet_url
+        )
+        pet.refresh_from_db()
+        original = pet.photo
+        self.assertTrue(original.storage.exists(original.name))
+
+        self.assertRedirects(self.client.post(edit_url, {**fields, "breed": "Сибирская"}), pet_url)
+        pet.refresh_from_db()
+        self.assertEqual(pet.breed, "Сибирская")
+        self.assertEqual(pet.photo.name, original.name)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(edit_url, {**fields, "photo": photo_upload((30, 20))})
+            self.assertRedirects(response, pet_url)
+            self.assertTrue(original.storage.exists(original.name))
+        pet.refresh_from_db()
+        self.assertNotEqual(pet.photo.name, original.name)
+        self.assertFalse(original.storage.exists(original.name))
+        self.assertTrue(pet.photo.storage.exists(pet.photo.name))
+
+    def test_owner_confirms_pet_deletion_and_related_data_is_removed(self):
+        self.client.post(
+            reverse("new_pet"), {"name": "Рыжик", "species": "cat", "photo": photo_upload()}
+        )
+        pet = self.owner.pets.get(name="Рыжик")
+        other = self.owner.pets.create(name="Туча", species="dog")
+        family = get_user_model().objects.create_user("family")
+        access = pet.access.create(user=family)
+        observation = pet.observations.create(author=family, note="Запись")
+        day = timezone.localdate()
+        course = pet.courses.create(title="Курс", start_date=day, end_date=day)
+        rx = course.prescriptions.create(
+            medicine_name="Тест", dose_text="1 мл", start_date=day, end_date=day
+        )
+        slot = rx.slots.create(weekday=day.weekday(), local_time=timezone.localtime().time())
+        intake = rx.intakes.create(planned_at=timezone.now(), marked_by=family)
+        delete_url = reverse("delete_pet", args=[pet.pk])
+        pet_url = reverse("pet", args=[pet.pk])
+
+        self.assertContains(self.client.get(pet_url), delete_url)
+        self.assertContains(self.client.get(delete_url), "без возможности восстановления")
+        self.assertTrue(self.owner.pets.filter(pk=pet.pk).exists())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertRedirects(self.client.post(delete_url), reverse("pets"))
+            self.assertTrue(pet.photo.storage.exists(pet.photo.name))
+
+        self.assertQuerySetEqual(self.owner.pets.all(), [other])
+        self.assertFalse(pet.photo.storage.exists(pet.photo.name))
+        self.assertEqual(self.client.get(pet_url).status_code, 404)
+        for record in (access, observation, course, rx, slot, intake):
+            with self.subTest(model=type(record).__name__):
+                self.assertFalse(type(record).objects.filter(pk=record.pk).exists())
+
+    def test_family_member_cannot_change_photo_or_delete_pet(self):
+        pet = self.owner.pets.create(name="Рыжик", species="cat")
+        family = get_user_model().objects.create_user("family")
+        pet.access.create(user=family)
+        self.client.force_login(family)
+        delete_url = reverse("delete_pet", args=[pet.pk])
+        edit_url = reverse("edit_pet", args=[pet.pk])
+
+        self.assertNotContains(self.client.get(reverse("pet", args=[pet.pk])), delete_url)
+        self.assertEqual(self.client.get(delete_url).status_code, 404)
+        self.assertEqual(self.client.post(delete_url).status_code, 404)
+        response = self.client.post(
+            edit_url, {"name": pet.name, "species": pet.species, "photo": photo_upload()}
+        )
+        self.assertEqual(response.status_code, 404)
+        pet.refresh_from_db()
+        self.assertFalse(pet.photo)
 
 
 class DiaryTests(TestCase):

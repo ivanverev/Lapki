@@ -9,8 +9,12 @@
         <small>{{ pet.get_species_display }}{% if pet.breed %} · {{ pet.breed }}{% endif %}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · Владелец {{ pet.owner }}</small>
       </div>
     </div>
-    {% if owner %}<a class="btn"
-                     href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}
+    {% if owner %}
+      <div class="actions">
+        <a class="btn" href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>
+        <a class="btn danger" href="{% url 'delete_pet' pet.pk %}">{% icon 'trash-2' %} Удалить питомца</a>
+      </div>
+    {% endif %}
   </header>
   <div class="actions space">
     <a class="btn" href="{% url 'diary' pet.pk %}">{% icon 'book-open' %} Дневник</a><a class="btn" href="{% url 'report' pet.pk %}">{% icon 'file-text' %} Отчёт</a><a class="btn" href="{% url 'calendar' %}?pet={{ pet.pk }}">{% icon 'calendar-days' %} Календарь</a>

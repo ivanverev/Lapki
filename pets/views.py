@@ -2,15 +2,16 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
+from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .charts import weight_chart
-from .forms import NewPetForm, ObservationForm, PetForm, ShareForm
+from .forms import ObservationForm, PetForm, ShareForm
 from .models import Observation, Pet
 
 
@@ -94,15 +95,22 @@ def pet_photo(request, pk):
 
 def edit_pet(request, pk=None):
     animal = get_object_or_404(request.user.pets, pk=pk) if pk else Pet(owner=request.user)
-    form_class = PetForm if pk else NewPetForm
     submitted = request.method == "POST"
-    form = form_class(
+    form = PetForm(
         request.POST if submitted else None,
         request.FILES if submitted else None,
         instance=animal,
     )
     if submitted and form.is_valid():
-        return redirect("pet", form.save().pk)
+        with transaction.atomic():
+            if pk:
+                previous = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
+                if form.cleaned_data["photo"] is None:
+                    animal.photo = previous.photo.name
+                else:
+                    previous.delete_photo_after_commit()
+            form.save()
+        return redirect("pet", animal.pk)
     return render(
         request,
         "form.html",
@@ -112,6 +120,20 @@ def edit_pet(request, pk=None):
             "title": "Изменить карточку" if pk else "Добавить питомца",
             "back": reverse("pet", args=[pk]) if pk else reverse("pets"),
         },
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def delete_pet(request, pk):
+    if request.method == "POST":
+        with transaction.atomic():
+            animal = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
+            animal.delete()
+        messages.success(request, f"Карточка «{animal.name}» удалена.")
+        return redirect("pets")
+    animal = get_object_or_404(request.user.pets, pk=pk)
+    return render(
+        request, "pets/delete.html", {"section": "pets", "title": "Удалить питомца", "pet": animal}
     )
 
 

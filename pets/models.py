@@ -1,9 +1,12 @@
 from decimal import Decimal
+from functools import partial
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
 
@@ -31,6 +34,17 @@ class Pet(models.Model):
 
     def __str__(self):
         return self.name
+
+    def delete_photo_after_commit(self, using=None):
+        if self.photo:
+            transaction.on_commit(
+                partial(self.photo.storage.delete, self.photo.name), using=using, robust=True
+            )
+
+
+@receiver(post_delete, sender=Pet)
+def remove_deleted_pet_photo(sender, instance, using, **kwargs):
+    instance.delete_photo_after_commit(using=using)
 
 
 class PetAccess(models.Model):

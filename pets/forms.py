@@ -4,6 +4,7 @@ from uuid import uuid4
 from django import forms
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 from PIL import Image, ImageOps
 
@@ -17,18 +18,13 @@ def datetime_input():
 class PetForm(forms.ModelForm):
     class Meta:
         model = Pet
-        fields = ["name", "species", "breed"]
-
-
-class NewPetForm(PetForm):
-    class Meta(PetForm.Meta):
-        fields = [*PetForm.Meta.fields, "photo"]
+        fields = ["name", "species", "breed", "photo"]
         widgets = {"photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"})}
         help_texts = {"photo": "По желанию. JPG, PNG или WebP, до 10 МБ."}
 
     def clean_photo(self):
         photo = self.cleaned_data["photo"]
-        if not photo:
+        if not isinstance(photo, UploadedFile):
             return None
         if photo.image.format not in {"JPEG", "PNG", "WEBP"}:
             raise forms.ValidationError("Выберите фотографию в формате JPG, PNG или WebP.")

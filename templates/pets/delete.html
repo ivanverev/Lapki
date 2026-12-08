@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow">
+    <h1>Удалить питомца «{{ pet }}»?</h1>
+    <form class="panel stack" method="post"
+          data-delete-pet="{{ pet.pk }}" data-pet-path="{% url 'pet' pet.pk %}">
+      {% csrf_token %}
+      <p>Фотография, записи дневника, курсы, назначения и отметки о приёмах будут удалены без возможности восстановления. Семейный доступ закроется.</p>
+      <div class="actions">
+        <a class="btn" href="{% url 'pet' pet.pk %}">Отмена</a>
+        <button class="danger" type="submit">{% icon 'trash-2' %} Удалить питомца</button>
+      </div>
+    </form>
+  </section>
+{% endblock %}

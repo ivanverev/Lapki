@@ -76,4 +76,16 @@
   document.addEventListener("click", event => {
     if (event.target.closest("a[href]")) save();
   }, true);
+
+  const deletePetForm = document.querySelector("form[data-delete-pet]");
+  deletePetForm?.addEventListener("submit", () => {
+    const { deletePet, petPath } = deletePetForm.dataset;
+    for (const [section, target] of Object.entries(state.sections)) {
+      const url = new URL(target, location.origin);
+      if (url.pathname.startsWith(petPath) || url.searchParams.get("pet") === deletePet) {
+        delete state.sections[section];
+      }
+    }
+    save();
+  });
 })();
