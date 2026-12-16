@@ -3,7 +3,6 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,6 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
 from .models import Observation, Pet
+from .queries import visible_pets
 
 
 @login_not_required
@@ -24,11 +24,6 @@ def register(request):
         login(request, form.save())
         return redirect("today")
     return render(request, "auth.html", {"form": form, "signup": True})
-
-
-def visible_pets(user):
-    last = Observation.objects.filter(pet_id=OuterRef("pk"), weight_kg__isnull=False)
-    return Pet.objects.visible(user).annotate(weight=Subquery(last.values("weight_kg")[:1]))
 
 
 def pets(request, section="pets"):

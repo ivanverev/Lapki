@@ -1,54 +1,29 @@
-from calendar import monthrange
 from datetime import timedelta
-from urllib.parse import urlencode
 
 from django.contrib import messages
-from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from pets.models import Pet
-from pets.views import visible_pets
+from pets.queries import visible_pets
 
 from .forms import CalendarForm, MarkForm, ReportForm
-from .models import Intake
+from .services.calendar import accessible, calendar_data, daily_summary
 from .services.reporting import build_report
-from .services.schedule import mark, midnight
-
-
-def accessible(user):
-    return Intake.objects.filter(
-        prescription__course__pet__in=Pet.objects.visible(user)
-    ).select_related("prescription__course__pet", "marked_by")
+from .services.schedule import mark
 
 
 def today(request):
-    day = timezone.localdate()
-    rows = list(
-        accessible(request.user).filter(
-            planned_at__gte=midnight(day), planned_at__lt=midnight(day + timedelta(days=1))
-        )
-    )
-    due = sum(r.state == "due" for r in rows)
-    taken = sum(r.status == "taken" for r in rows)
-    total = sum(r.status != "cancelled" for r in rows)
-    return render(
-        request,
-        "today.html",
-        {
-            "title": "Сегодня",
-            "section": "today",
-            "day": day,
-            "rows": rows,
-            "animals": list(visible_pets(request.user)),
-            "due": due,
-            "taken": taken,
-            "total": total,
-            "progress": round(100 * taken / total) if total else 0,
-        },
-    )
+    context = daily_summary(request.user)
+    animals = context["animals"]
+    if context["pet_count"] == 1:
+        target = reverse("observe", args=[animals[0].pk])
+    else:
+        target = reverse("diaries" if animals else "new_pet")
+    context.update(title="Сегодня", section="today", observation_url=target)
+    return render(request, "today.html", context)
 
 
 def calendar(request):
@@ -58,63 +33,7 @@ def calendar(request):
     form = CalendarForm(params, user=request.user)
     context = {"title": "Календарь", "section": "calendar", "form": form}
     if form.is_valid():
-        d = form.cleaned_data
-        week = d["mode"] == "week"
-        start = d["date"] - timedelta(days=d["date"].weekday() if week else 0)
-        span = timedelta(days=7 if week else 1)
-        month = d["mode"] == "month"
-        today_date = timezone.localdate()
-        focus = d["date"]
-        if month:
-            start = focus.replace(day=1)
-            span = timedelta(days=monthrange(start.year, start.month)[1])
-            if start == today_date.replace(day=1):
-                focus = today_date
-        first = start - timedelta(days=start.weekday()) if month else start
-        stop = start + span
-        if month:
-            stop += timedelta(days=(-stop.weekday()) % 7)
-        rows = accessible(request.user).filter(
-            planned_at__gte=midnight(first), planned_at__lt=midnight(stop)
-        )
-        if d["pet"]:
-            rows = rows.filter(prescription__course__pet=d["pet"])
-        if d["course"]:
-            rows = rows.filter(prescription__course=d["course"])
-        if d["status"] in ("due", "upcoming"):
-            due = Q(planned_at__lte=timezone.now())
-            rows = rows.filter(due if d["status"] == "due" else ~due, status="planned")
-        elif d["status"]:
-            rows = rows.filter(status=d["status"])
-        days = {start + timedelta(days=i): [] for i in range(span.days)}
-        grid = (
-            {first + timedelta(days=i): [] for i in range((stop - first).days)} if month else days
-        )
-        for row in rows:
-            grid[timezone.localdate(row.planned_at)].append(row)
-
-        def link(**changes):
-            return "?" + urlencode({**params.dict(), **changes})
-
-        context.update(
-            month=month,
-            month_url=link(mode="month"),
-            this_week=link(mode="week", date=today_date),
-            cells=[(day, link(mode="day", date=day), items) for day, items in grid.items()]
-            if month
-            else [],
-            weeks=len(grid) // 7,
-            week=week,
-            start=start,
-            end=start + span - timedelta(days=1),
-            days=days,
-            prev=link(date=(start - timedelta(days=1)).replace(day=1) if month else start - span),
-            following=link(date=start + span),
-            current=link(date=timezone.localdate()),
-            day_url=link(mode="day"),
-            week_url=link(mode="week", date=focus),
-            now=timezone.localdate(),
-        )
+        context.update(calendar_data(request.user, form.cleaned_data, params.dict()))
     return render(request, "calendar.html", context)
 
 
