@@ -7,19 +7,60 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from pets.models import Observation, Pet, PetAccess
 
 from .models import Course, Intake, Prescription, PrescriptionSlot
 from .services import schedule
-from .services.reporting import build_report
+from .services.reporting import (
+    build_report,
+    build_timeline,
+    calculate_adherence,
+    calculate_delays,
+    calculate_weight_change,
+)
 
 User = get_user_model()
 DAY = date(2025, 1, 6)
 AT = schedule.midnight(DAY)
 NOW = AT + timedelta(hours=12)
+
+
+class ReportCalculationTests(SimpleTestCase):
+    def test_adherence_includes_due_and_skipped_intakes(self):
+        daily = [
+            {"taken": 2, "skipped": 1, "due": 0},
+            {"taken": 0, "skipped": 0, "due": 1},
+        ]
+        result = calculate_adherence(daily)
+        self.assertEqual(result["counts"], {"taken": 2, "skipped": 1, "due": 1})
+        self.assertEqual((result["total"], result["percent"]), (4, 50.0))
+        self.assertEqual(calculate_adherence(daily[:1])["percent"], 66.7)
+        self.assertIsNone(calculate_adherence([])["percent"])
+
+    def test_median_uses_only_positive_delays_in_minutes(self):
+        deviations = [timedelta(seconds=s) for s in (-120, 0, 60, 90, 150, 3600)]
+        self.assertEqual(calculate_delays(deviations), 2.0)
+        self.assertIsNone(calculate_delays(deviations[:2]))
+
+    def test_weight_change_uses_first_and_last_measurements(self):
+        notes = [
+            Observation(weight_kg=weight)
+            for weight in (None, Decimal("4.210"), None, Decimal("4.105"), None)
+        ]
+        self.assertEqual(calculate_weight_change(notes), Decimal("-0.105"))
+        self.assertIsNone(calculate_weight_change(notes[:3]))
+
+    def test_timeline_preserves_early_intakes_and_local_dates(self):
+        row = Intake(planned_at=AT, actual_at=AT - timedelta(minutes=5), status="taken")
+        notes = [Observation(observed_at=AT + timedelta(minutes=m)) for m in (-1, 1)]
+        timeline = build_timeline([row], notes)
+        self.assertEqual([day for day, _ in timeline], [DAY - timedelta(days=1), DAY])
+        items = timeline[1][1]
+        self.assertEqual(items[0]["delay"], -5)
+        self.assertEqual(items[1]["note"], notes[1])
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -403,6 +444,11 @@ class FamilyTests(TestCase):
         self.assertEqual(data["delay"], 10)
         self.assertEqual(data["delta"], Decimal("0.100"))
         self.assertEqual(data["missed_courses"].count(), 1)
+        bars = data["charts"]["statuses"]
+        self.assertEqual([sum(trace["y"]) for trace in bars], [9, 2, 1])
+        self.assertEqual(
+            bars[0]["x"], [(DAY - timedelta(days=i)).isoformat() for i in (3, 2, 1, 0)]
+        )
 
     def test_seed_does_not_replace_existing_user(self):
         User.objects.create_user("demo_owner")
