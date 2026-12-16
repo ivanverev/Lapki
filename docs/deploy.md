@@ -28,6 +28,7 @@ python manage.py seed_demo
 
 ```python
 import sys
+
 sys.path.insert(0, "/home/USER/lapki")
 from config.wsgi import application
 ```

@@ -1,11 +1,16 @@
 .venv/
+venv/
+env/
 .env
 .env.*
+local_settings.py
 Доступ к демо.txt
 .qa/
 !.env.example
 __pycache__/
 *.py[cod]
+*$py.class
+*.swp
 *.sqlite3*
 *.log
 *.tmp
