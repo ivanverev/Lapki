@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+  {{ form.course_options|json_script:"calendar-courses" }}
   {% if month %}{% include 'month.html' %}{% else %}
   <header>
     <h1>Календарь</h1>

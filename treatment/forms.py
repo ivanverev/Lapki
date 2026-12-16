@@ -178,13 +178,28 @@ class CalendarForm(forms.Form):
         super().__init__(*args, **kwargs)
         pets = Pet.objects.visible(user)
         self.fields["pet"].queryset = pets
-        self.fields["course"].queryset = Course.objects.filter(pet__in=pets).select_related("pet")
+        self.courses = Course.objects.filter(pet__in=pets).select_related("pet")
+        self.fields["course"].queryset = self.courses
+
+    def course_options(self):
+        return [
+            {"id": course.pk, "pet": course.pet_id, "label": str(course)} for course in self.courses
+        ]
 
     def clean_date(self):
         d = self.cleaned_data["date"]
         if not 2 <= d.year <= 9998:
             raise ValidationError("Выберите дату с годом от 2 до 9998.")
         return d
+
+    def clean(self):
+        data = super().clean()
+        pet, course = data.get("pet"), data.get("course")
+        if pet:
+            self.fields["course"].queryset = self.courses.filter(pet=pet)
+            if course and course.pet_id != pet.pk:
+                self.add_error("course", "Выбранный курс относится к другому питомцу.")
+        return data
 
 
 class ReportForm(forms.Form):

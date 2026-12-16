@@ -260,6 +260,31 @@ class FamilyTests(TestCase):
             self.assertContains(r, hour)
             self.assertEqual(len(r.context["days"][DAY]), 1)
 
+    def test_calendar_rejects_another_pets_course_and_limits_choices(self):
+        pet = self.owner.pets.create(name="Туча", species="dog")
+        course = pet.courses.create(title="Прогулки", start_date=DAY, end_date=DAY)
+        url = reverse("calendar")
+        for mode in ("month", "week", "day"):
+            with self.subTest(mode=mode):
+                params = {"pet": self.pet.pk, "mode": mode}
+                page = self.client.get(url, params)
+                self.assertQuerySetEqual(page.context["form"].fields["course"].queryset, [self.c])
+                self.assertContains(page, 'id="calendar-courses"')
+                invalid = self.client.get(url, {**params, "course": course.pk})
+                self.assertContains(invalid, "Выбранный курс относится к другому питомцу.")
+                self.assertNotIn("days", invalid.context)
+        only_course = self.client.get(url, {"course": course.pk})
+        self.assertEqual(only_course.context["form"].cleaned_data["course"], course)
+
+    def test_calendar_options_exclude_inaccessible_courses(self):
+        pet = self.other.pets.create(name="Туча", species="dog")
+        course = pet.courses.create(title="Чужой курс", start_date=DAY, end_date=DAY)
+        self.client.force_login(self.family)
+        page = self.client.get(reverse("calendar"), {"course": course.pk})
+        self.assertIn("course", page.context["form"].errors)
+        self.assertNotContains(page, course.title)
+        self.assertContains(page, self.c.title)
+
     def test_family_observation_in_report_print_and_chart(self):
         self.client.force_login(self.family)
         url = reverse("observe", args=[self.pet.pk])

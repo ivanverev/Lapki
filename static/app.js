@@ -28,10 +28,29 @@ function restoreSubmissionId(field) {
   }
 }
 
+function setupCalendarFilters(data) {
+  const pet = document.querySelector("#id_pet");
+  const course = document.querySelector("#id_course");
+  const options = JSON.parse(data.textContent);
+  function updateCourses() {
+    const selected = course.value;
+    course.options.length = 1;
+    for (const option of options) {
+      if (!pet.value || String(option.pet) === pet.value) {
+        course.add(new Option(option.label, option.id, false, String(option.id) === selected));
+      }
+    }
+  }
+  pet.addEventListener("change", updateCourses);
+  window.addEventListener("pageshow", updateCourses);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("button[data-save]").forEach(protectSaveButton);
   const submissionId = document.querySelector('input[name="submission_id"]');
   if (submissionId) restoreSubmissionId(submissionId);
+  const courses = document.querySelector("#calendar-courses");
+  if (courses) setupCalendarFilters(courses);
   const visibility = document.querySelector("#visibility");
   if (visibility) {
     const labels = new Map();
