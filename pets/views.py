@@ -104,7 +104,9 @@ def edit_pet(request, pk=None):
                     animal.photo = previous.photo.name
                 else:
                     previous.delete_photo_after_commit()
-            form.save()
+            animal, saved = form.save_once(owner=request.user)
+        if not saved:
+            messages.info(request, "Карточка уже создана. Открыта первая сохранённая запись.")
         return redirect("pet", animal.pk)
     return render(
         request,
@@ -158,8 +160,11 @@ def observation(request, pk, entry=None):
     )
     form = ObservationForm(request.POST if request.method == "POST" else None, instance=note)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "Наблюдение сохранено.")
+        _, saved = form.save_once(pet=animal, author=request.user)
+        if saved:
+            messages.success(request, "Наблюдение сохранено.")
+        else:
+            messages.info(request, "Это наблюдение уже сохранено в дневнике.")
         return redirect("diary", pk)
     return render(
         request,

@@ -24,8 +24,11 @@ def course(request, pet_id=None, pk=None):
         )
     form = CourseForm(request.POST if request.method == "POST" else None, instance=item)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "Курс сохранён.")
+        item, saved = form.save_once(pet_id=item.pet_id)
+        if saved:
+            messages.success(request, "Курс сохранён.")
+        else:
+            messages.info(request, "Этот курс уже сохранён.")
         return redirect("pet", item.pet_id)
     return render(
         request,
@@ -59,8 +62,12 @@ def draft(request, course_id=None, pk=None):
     form = PrescriptionForm(data, instance=item)
     slots = Slots(data, initial=initial_slots(item), prefix="slots")
     if data is not None and valid_draft(form, slots):
-        form.save()
-        item.slots.all().delete()
+        item, saved = form.save_once(course=c)
+        if not saved:
+            messages.info(request, "Назначение уже сохранено. График остался без изменений.")
+            return redirect("rx", item.pk)
+        if pk:
+            item.slots.all().delete()
         PrescriptionSlot.objects.bulk_create(
             [PrescriptionSlot(prescription=item, weekday=d, local_time=t) for d, t in slots.pairs]
         )

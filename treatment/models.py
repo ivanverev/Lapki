@@ -11,6 +11,7 @@ DAYS = list(
 
 
 class Course(models.Model):
+    submission_id = models.UUIDField(null=True, editable=False)
     pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="courses")
     title = models.CharField("Название курса", max_length=120)
     start_date = models.DateField("Начало")
@@ -19,7 +20,8 @@ class Course(models.Model):
     class Meta:
         ordering = ["-start_date", "title", "pk"]
         constraints = [
-            models.CheckConstraint(condition=Q(end_date__gte=F("start_date")), name="course_dates")
+            models.UniqueConstraint(fields=["pet", "submission_id"], name="one_course_submission"),
+            models.CheckConstraint(condition=Q(end_date__gte=F("start_date")), name="course_dates"),
         ]
         verbose_name = "курс"
         verbose_name_plural = "Курсы"
@@ -29,6 +31,7 @@ class Course(models.Model):
 
 
 class Prescription(models.Model):
+    submission_id = models.UUIDField(null=True, editable=False)
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="prescriptions")
     medicine_name = models.CharField("Препарат", max_length=120)
     dose_text = models.CharField(
@@ -44,9 +47,12 @@ class Prescription(models.Model):
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(
+                fields=["course", "submission_id"], name="one_prescription_submission"
+            ),
             models.CheckConstraint(
                 condition=Q(end_date__gte=F("start_date")), name="prescription_dates"
-            )
+            ),
         ]
         verbose_name = "назначение"
         verbose_name_plural = "Назначения"

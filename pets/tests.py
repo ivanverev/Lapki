@@ -1,6 +1,7 @@
 from contextlib import closing
 from io import BytesIO
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -31,11 +32,16 @@ class PetPhotoTests(TestCase):
         self.assertContains(form, 'enctype="multipart/form-data"')
         self.assertContains(form, 'type="file" name="photo"')
 
-        response = self.client.post(
-            url, {"name": "Рыжик", "species": "cat", "photo": photo_upload((1600, 800))}
-        )
+        fields = {
+            "name": "Рыжик",
+            "species": "cat",
+            "submission_id": form.context["form"]["submission_id"].value(),
+        }
+        response = self.client.post(url, {**fields, "photo": photo_upload((1600, 800))})
+        repeated = self.client.post(url, {**fields, "photo": photo_upload()})
         pet = self.owner.pets.get(name="Рыжик")
         self.assertRedirects(response, reverse("pet", args=[pet.pk]))
+        self.assertRedirects(repeated, response.url)
         photo_url = reverse("pet_photo", args=[pet.pk])
         self.assertContains(self.client.get(response.url), f'src="{photo_url}"')
         self.assertContains(self.client.get(reverse("pets")), f'src="{photo_url}"')
@@ -57,7 +63,8 @@ class PetPhotoTests(TestCase):
     def test_rejects_non_image_upload(self):
         upload = SimpleUploadedFile("photo.jpg", b"plain text", content_type="image/jpeg")
         response = self.client.post(
-            reverse("new_pet"), {"name": "Рыжик", "species": "cat", "photo": upload}
+            reverse("new_pet"),
+            {"submission_id": uuid4(), "name": "Рыжик", "species": "cat", "photo": upload},
         )
         self.assertIn("photo", response.context["form"].errors)
         self.assertFalse(self.owner.pets.exists())
@@ -91,7 +98,8 @@ class PetPhotoTests(TestCase):
 
     def test_owner_confirms_pet_deletion_and_related_data_is_removed(self):
         self.client.post(
-            reverse("new_pet"), {"name": "Рыжик", "species": "cat", "photo": photo_upload()}
+            reverse("new_pet"),
+            {"submission_id": uuid4(), "name": "Рыжик", "species": "cat", "photo": photo_upload()},
         )
         pet = self.owner.pets.get(name="Рыжик")
         other = self.owner.pets.create(name="Туча", species="dog")
@@ -149,6 +157,54 @@ class DiaryTests(TestCase):
         self.pet.access.create(user=self.family)
         self.client.force_login(self.family)
 
+    def test_only_repeated_submissions_of_the_same_form_are_ignored(self):
+        url = reverse("observe", args=[self.pet.pk])
+        first = self.client.get(url)
+        second = self.client.get(url)
+        self.assertContains(first, 'type="hidden" name="submission_id"')
+        data = {
+            "submission_id": first.context["form"]["submission_id"].value(),
+            "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+            "note": "Прогулка",
+        }
+        for _ in range(2):
+            self.assertRedirects(self.client.post(url, data), reverse("diary", args=[self.pet.pk]))
+        self.assertEqual(self.pet.observations.count(), 1)
+
+        data["submission_id"] = second.context["form"]["submission_id"].value()
+        self.client.post(url, data)
+        self.assertEqual(self.pet.observations.count(), 2)
+
+    def test_invalid_submission_can_be_corrected_and_retried(self):
+        url = reverse("observe", args=[self.pet.pk])
+        data = {"observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"), "note": "Сон"}
+        for invalid in ("", "bad-id"):
+            result = self.client.post(url, {**data, "submission_id": invalid})
+            self.assertIn("submission_id", result.context["form"].errors)
+        data["submission_id"] = str(uuid4())
+        error = self.client.post(url, {**data, "note": ""})
+        self.assertEqual(error.context["form"]["submission_id"].value(), data["submission_id"])
+        self.assertFalse(self.pet.observations.exists())
+        self.client.post(url, data)
+        self.assertEqual(self.pet.observations.get().note, "Сон")
+
+    def test_same_submission_id_is_scoped_to_author_and_pet(self):
+        other = self.owner.pets.create(name="Мира", species="cat")
+        data = {
+            "submission_id": uuid4(),
+            "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+            "note": "Сон",
+        }
+        url = reverse("observe", args=[self.pet.pk])
+        self.client.post(url, data)
+        self.client.force_login(self.owner)
+        self.client.post(url, data)
+        self.client.post(reverse("observe", args=[other.pk]), data)
+        self.assertCountEqual(
+            self.pet.observations.values_list("author", flat=True), [self.family.pk, self.owner.pk]
+        )
+        self.assertEqual(other.observations.get().author, self.owner)
+
     def test_member_edits_own_note_and_cannot_change_pet_or_author(self):
         note = self.pet.observations.create(author=self.family, note="Первая запись")
         other = Pet.objects.create(name="Мира", species="cat", owner=self.owner)
@@ -177,7 +233,8 @@ class DiaryTests(TestCase):
 
     def test_pet_owner_is_always_current_user(self):
         response = self.client.post(
-            reverse("new_pet"), {"name": "Бублик", "species": "cat", "owner": self.owner.pk}
+            reverse("new_pet"),
+            {"submission_id": uuid4(), "name": "Бублик", "species": "cat", "owner": self.owner.pk},
         )
         pet = Pet.objects.get(name="Бублик")
         self.assertEqual(pet.owner, self.family)

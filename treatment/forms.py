@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
-from pets.forms import datetime_input
+from pets.forms import SaveOnceForm, datetime_input
 from pets.models import Pet
 
 from .models import DAYS, STATUS_LABELS, Course, Prescription
@@ -25,7 +25,7 @@ def ordered(data):
     return a, b
 
 
-class CourseForm(forms.ModelForm):
+class CourseForm(SaveOnceForm):
     class Meta:
         model = Course
         fields = ["title", "start_date", "end_date"]
@@ -58,7 +58,7 @@ class CourseForm(forms.ModelForm):
         return data
 
 
-class PrescriptionForm(forms.ModelForm):
+class PrescriptionForm(SaveOnceForm):
     class Meta:
         model = Prescription
         fields = ["medicine_name", "dose_text", "directions", "start_date", "end_date"]

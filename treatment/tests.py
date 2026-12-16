@@ -2,6 +2,7 @@ from datetime import date, time, timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
@@ -55,6 +56,7 @@ class FamilyTests(TestCase):
 
     def draft_data(self, **updates):
         return {
+            "submission_id": uuid4(),
             "medicine_name": "Новое",
             "dose_text": "по записи врача",
             "start_date": DAY,
@@ -85,6 +87,51 @@ class FamilyTests(TestCase):
         self.client.post(reverse("publish", args=[rx.pk]))
         self.assertEqual(rx.intakes.count(), 8)
         self.assertEqual(self.client.get(reverse("edit_rx", args=[rx.pk])).status_code, 404)
+
+    def test_duplicate_course_submission_keeps_one_course(self):
+        url = reverse("new_course", args=[self.pet.pk])
+        data = {
+            "submission_id": self.client.get(url).context["form"]["submission_id"].value(),
+            "title": "Новый курс",
+            "start_date": DAY,
+            "end_date": DAY,
+        }
+        for _ in range(2):
+            self.assertRedirects(self.client.post(url, data), reverse("pet", args=[self.pet.pk]))
+        self.assertEqual(self.pet.courses.filter(title="Новый курс").count(), 1)
+
+    def test_repeated_draft_submission_preserves_slots_and_later_edits(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        data = self.draft_data(
+            submission_id=self.client.get(url).context["form"]["submission_id"].value()
+        )
+        first = self.client.post(url, data)
+        rx = self.c.prescriptions.get(medicine_name="Новое")
+        original_slots = list(rx.slots.values_list("pk", flat=True))
+        self.assertRedirects(self.client.post(url, data), first.url)
+        self.assertEqual(list(rx.slots.values_list("pk", flat=True)), original_slots)
+
+        edit = reverse("edit_rx", args=[rx.pk])
+        self.assertRedirects(
+            self.client.post(edit, {**data, "slots-0-local_time": "12:00"}), first.url
+        )
+        schedule.publish(rx.pk)
+        self.assertRedirects(self.client.post(url, data), first.url)
+        self.assertEqual(self.c.prescriptions.filter(medicine_name="Новое").count(), 1)
+        self.assertEqual(rx.slots.filter(local_time=time(12)).count(), 7)
+        self.assertEqual(rx.intakes.count(), 8)
+
+    def test_failed_slots_save_rolls_back_draft_and_allows_retry(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        data = self.draft_data()
+        with (
+            patch.object(PrescriptionSlot.objects, "bulk_create", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.client.post(url, data)
+        self.assertFalse(self.c.prescriptions.filter(medicine_name="Новое").exists())
+        self.client.post(url, data)
+        self.assertEqual(self.c.prescriptions.get(medicine_name="Новое").slots.count(), 7)
 
     def test_bad_draft_dates_duplicates_and_empty_schedule(self):
         for changes, msg in [
@@ -221,12 +268,22 @@ class FamilyTests(TestCase):
             {"weight_kg": -1},
             {"observed_at": "2025-01-07T11:00", "note": "Будущее"},
         ):
-            r = self.client.post(url, {"observed_at": "2025-01-06T11:00", **fields})
+            r = self.client.post(
+                url, {"submission_id": uuid4(), "observed_at": "2025-01-06T11:00", **fields}
+            )
             self.assertTrue(r.context["form"].errors)
         self.client.post(
-            url, {"observed_at": "2025-01-06T11:00", "weight_kg": "4.25", "note": "Хорошо ест"}
+            url,
+            {
+                "submission_id": uuid4(),
+                "observed_at": "2025-01-06T11:00",
+                "weight_kg": "4.25",
+                "note": "Хорошо ест",
+            },
         )
-        self.client.post(url, {"observed_at": "2025-01-06T11:30", "note": "Спит"})
+        self.client.post(
+            url, {"submission_id": uuid4(), "observed_at": "2025-01-06T11:30", "note": "Спит"}
+        )
         self.client.force_login(self.owner)
         self.assertContains(self.client.get(reverse("pet", args=[self.pet.pk])), "4,25 кг")
         for name in ("report", "print_report"):

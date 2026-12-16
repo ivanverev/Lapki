@@ -26,7 +26,7 @@
         <button type="button" id="add-slot">{% icon 'plus' %} Добавить время</button>
       {% endif %}
       <div class="actions">
-        <button class="primary">{{ submit|default:"Сохранить" }}</button>
+        <button class="primary" type="submit" data-save>{{ submit|default:"Сохранить" }}</button>
         <a class="btn" href="{{ back }}">Отмена</a>
       </div>
     </form>

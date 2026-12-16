@@ -16,6 +16,7 @@ class PetQuerySet(models.QuerySet):
 
 
 class Pet(models.Model):
+    submission_id = models.UUIDField(null=True, editable=False)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pets"
     )
@@ -29,6 +30,9 @@ class Pet(models.Model):
 
     class Meta:
         ordering = ["name", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "submission_id"], name="one_pet_submission")
+        ]
         verbose_name = "питомец"
         verbose_name_plural = "Питомцы"
 
@@ -67,6 +71,7 @@ class Observation(models.Model):
         NORMAL = "normal", "Как обычно"
         HIGH = "high", "Выше обычного"
 
+    submission_id = models.UUIDField(null=True, editable=False)
     pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="observations")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     observed_at = models.DateTimeField("Дата и время", default=timezone.now)
@@ -88,9 +93,12 @@ class Observation(models.Model):
         verbose_name_plural = "Наблюдения"
         indexes = [models.Index(fields=["pet", "observed_at"])]
         constraints = [
+            models.UniqueConstraint(
+                fields=["pet", "author", "submission_id"], name="one_observation_submission"
+            ),
             models.CheckConstraint(
                 condition=Q(weight_kg__isnull=True) | Q(weight_kg__gt=0), name="positive_weight"
-            )
+            ),
         ]
 
     def __str__(self):

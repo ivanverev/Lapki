@@ -15,7 +15,31 @@ def datetime_input():
     return forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"})
 
 
-class PetForm(forms.ModelForm):
+class SaveOnceForm(forms.ModelForm):
+    submission_id = forms.UUIDField(
+        initial=uuid4,
+        widget=forms.HiddenInput,
+        error_messages={
+            "required": "Обновите страницу и отправьте форму ещё раз.",
+            "invalid": "Обновите страницу и отправьте форму ещё раз.",
+        },
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            del self.fields["submission_id"]
+
+    def save_once(self, **scope):
+        """Вернуть запись и признак того, что её сохранил именно этот запрос."""
+        if self.instance.pk:
+            return self.save(), True
+        return type(self.instance).objects.get_or_create(
+            **scope, submission_id=self.cleaned_data["submission_id"], defaults=self.cleaned_data
+        )
+
+
+class PetForm(SaveOnceForm):
     class Meta:
         model = Pet
         fields = ["name", "species", "breed", "photo"]
@@ -66,7 +90,7 @@ class ShareForm(forms.Form):
         return user
 
 
-class ObservationForm(forms.ModelForm):
+class ObservationForm(SaveOnceForm):
     class Meta:
         model = Observation
         fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]

@@ -1,5 +1,37 @@
 "use strict";
+
+function protectSaveButton(button) {
+  const label = button.textContent;
+  button.form.addEventListener("submit", event => {
+    if (event.defaultPrevented) return;
+    if (button.disabled) {
+      event.preventDefault();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Сохранение…";
+  });
+  window.addEventListener("pageshow", () => {
+    button.disabled = false;
+    button.textContent = label;
+  });
+}
+
+function restoreSubmissionId(field) {
+  // При возврате назад браузер может восстановить текст в заново загруженной форме.
+  // В истории сохраняем только идентификатор этой формы.
+  const previous = history.state?.submissionId;
+  if (previous && performance.getEntriesByType("navigation")[0]?.type === "back_forward") {
+    field.value = previous;
+  } else {
+    history.replaceState({ ...history.state, submissionId: field.value }, "");
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("button[data-save]").forEach(protectSaveButton);
+  const submissionId = document.querySelector('input[name="submission_id"]');
+  if (submissionId) restoreSubmissionId(submissionId);
   const visibility = document.querySelector("#visibility");
   if (visibility) {
     const labels = new Map();

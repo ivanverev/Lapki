@@ -13,7 +13,7 @@
       {% if form %}
         <form method="post" class="stack">
           {% csrf_token %}{{ form.as_div }}
-          <button class="primary">Сохранить отметку</button>
+          <button class="primary" type="submit" data-save>Сохранить отметку</button>
         </form>
       {% elif row.marked_by %}
         <p>Отметку добавил(а) {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</p>
