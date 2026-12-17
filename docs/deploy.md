@@ -1,30 +1,49 @@
-# Публикация на PythonAnywhere
+# Развёртывание «Лапок» на PythonAnywhere
 
-Локальная версия запускается по инструкции в [README](../README.md). Эти шаги относятся к последующей публикации. Общие настройки описаны в документации PythonAnywhere по [существующему Django-проекту](https://help.pythonanywhere.com/pages/DeployExistingDjangoProject/) и [статическим файлам](https://help.pythonanywhere.com/pages/DjangoStaticFiles/).
+Рабочая конфигурация: **Python 3.13**, проект в `~/lapki`, виртуальное окружение в `~/lapki-venv`. Команды выполняются в **Consoles → Bash**. Замените `USER` на логин PythonAnywhere, а `USER.pythonanywhere.com` на точный домен из вкладки **Web**, если он отличается.
 
-1. Опубликуйте проверенный репозиторий без локальной базы, паролей и файлов окружения. На хостинге клонируйте его в `/home/USER/lapki`. Замените USER и домен на свои. Подберите одну доступную версию Python для окружения и веб-приложения.
-2. В консоли хостинга создайте окружение и установите зависимости.
+## Первое развёртывание
+
+Клонируйте проверенную версию с GitHub. Локальную базу, фотографии и файл `.env` не переносите в публичный репозиторий.
 
 ```bash
+git clone https://github.com/ivanverev/Lapki.git ~/lapki
 cd ~/lapki
-python3 -m venv ~/.virtualenvs/lapki
-source ~/.virtualenvs/lapki/bin/activate
+python3.13 -m venv ~/lapki-venv
+source ~/lapki-venv/bin/activate
 python -m pip install -r requirements.txt
-python -c "import secrets; print(secrets.token_urlsafe(54))"
 ```
 
-3. Создайте приватный файл `~/lapki/.env`. Укажите `DJANGO_DEBUG=False`, `DJANGO_ALLOWED_HOSTS=USER.pythonanywhere.com` и `DJANGO_SECRET_KEY` с новым значением из предыдущей команды. Ограничьте доступ к файлу командой `chmod 600 .env`. Перед обновлением сохраните резервную копию БД и каталога `~/lapki/media/`, если в нём уже есть фотографии питомцев.
-4. Подготовьте БД и статику.
+Создайте `.env` на хостинге. Эта команда генерирует отдельный ключ, не выводит его в консоль и не перезаписывает существующий файл.
+
+```bash
+(
+  umask 077
+  set -o noclobber
+  printf 'DJANGO_SECRET_KEY=%s\nDJANGO_DEBUG=False\nDJANGO_ALLOWED_HOSTS=%s\n' \
+    "$(python -c 'import secrets; print(secrets.token_urlsafe(54))')" \
+    'USER.pythonanywhere.com' > .env
+)
+```
+
+Подготовьте схему БД и статические файлы. `seed_demo` создаёт учебные аккаунты и данные. Пароли появятся в консоли один раз: сохраните их приватно, не добавляйте в README. Для демонстрации доступ администратора не нужен.
 
 ```bash
 python manage.py check --deploy
-python manage.py migrate
+python manage.py migrate --noinput
 python manage.py collectstatic --noinput
-python manage.py createsuperuser
 python manage.py seed_demo
 ```
 
-5. В панели Web создайте приложение с ручной конфигурацией. Укажите окружение `/home/USER/.virtualenvs/lapki`. В WSGI-файле хостинга подключите точку входа проекта.
+В **Web → Add a new web app** выберите **Manual configuration → Python 3.13**. Укажите:
+
+| Поле | Значение |
+| --- | --- |
+| Source code | `/home/USER/lapki` |
+| Virtualenv | `/home/USER/lapki-venv` |
+| Static files | URL `/static/`, каталог `/home/USER/lapki/staticfiles/` |
+
+В **WSGI configuration file** подключите проект:
 
 ```python
 import sys
@@ -33,9 +52,52 @@ sys.path.insert(0, "/home/USER/lapki")
 from config.wsgi import application
 ```
 
-6. Настройте выдачу `/static/` из `/home/USER/lapki/staticfiles/`. Включите HTTPS и перезагрузите приложение. В режиме публикации Django перенаправляет на HTTPS и ставит защищённые cookie.
-7. В приватном окне проверьте регистрацию, вход, календарь, загрузку графиков, права второго аккаунта и печать. Убедитесь, что сайт открывается по HTTPS. Затем добавьте фактический адрес в README. Передавайте проверяющему только доступ к вымышленным данным. Пароль администратора остаётся у владельца.
+Оставьте каталог `media/` без публичного сопоставления. Фото питомцев выдаёт Django, проверяя права пользователя. Включите **Force HTTPS** и нажмите **Reload**. Откройте сайт в приватном окне и проверьте вход, календарь, фото и отчёт с графиком. Если страница не открывается, начните с **Web → Error log**.
 
-## Локальная проверка настроек публикации
+## Безопасное обновление
 
-В чистой копии проверены миграции, сборка статики и ответ Django на тестовый HTTPS-запрос при отключённой отладке. Реальный домен и конфигурацию хостинга ещё предстоит проверить. Команда `check --deploy` выдаёт два предупреждения HSTS, W005 и W021. Распространение HSTS на поддомены и предварительная загрузка политики оставлены выключенными. Перед их включением нужно проверить условия конкретного домена и его поддоменов.
+База SQLite (`~/lapki/db.sqlite3`), каталог `media/` и файл `.env` остаются на сервере между релизами. Не удаляйте каталог проекта ради обновления и не заменяйте серверную БД локальной. Если на сайте уже есть данные, делайте резервную копию в момент, когда никто не добавляет записи или фотографии.
+
+```bash
+cd ~/lapki
+source ~/lapki-venv/bin/activate
+git branch --show-current
+git status --short
+```
+
+Продолжайте только на ветке `main` с чистой рабочей копией. Сохраните локально на сервере резервную копию SQLite и фотографий; каталог резервной копии не должен быть доступен через сайт.
+
+```bash
+backup="$(mktemp -d "$HOME/lapki-backup.XXXXXXXX")"
+python - "$backup/db.sqlite3" <<'PY'
+import sqlite3
+import sys
+from contextlib import closing
+
+with closing(sqlite3.connect("file:db.sqlite3?mode=ro", uri=True)) as source:
+    with closing(sqlite3.connect(sys.argv[1])) as target:
+        source.backup(target)
+PY
+if [ -d media ]; then cp -a media "$backup/"; fi
+```
+
+Если все команды завершились без ошибок, обновите код и зависимости:
+
+```bash
+git pull --ff-only origin main && \
+python -m pip install -r requirements.txt && \
+python manage.py check --deploy && \
+python manage.py migrate --noinput && \
+python manage.py collectstatic --noinput && \
+git log -1 --oneline
+```
+
+При ошибке остановитесь и выясните причину до **Reload**. Команда `git pull --ff-only` не переписывает и не сливает расходящиеся ветки. После **Reload** повторите проверку по HTTPS и убедитесь, что сохранились данные и фотографии. Повторно запускать `seed_demo` для обновления не нужно.
+
+`check --deploy` может показать предупреждения HSTS **W005** и **W021**. Поддомены и предварительная загрузка HSTS намеренно не включены; эти настройки оценивают для конкретного домена.
+
+## Продление бесплатного сайта
+
+В панели PythonAnywhere откройте **Web**, выберите приложение и проверьте дату отключения. До этой даты нажмите **Run until 1 month from today**. Убедитесь, что дата изменилась, затем проверьте сайт по HTTPS. **Reload** перезапускает приложение, но не заменяет продление.
+
+Справка PythonAnywhere: [существующий Django-проект](https://help.pythonanywhere.com/pages/DeployExistingDjangoProject/), [настройка статики](https://help.pythonanywhere.com/pages/DjangoStaticFiles/), [бесплатный тариф](https://help.pythonanywhere.com/pages/FreeAccountsFeatures/). Локальный запуск описан в [README](../README.md).
