@@ -1,4 +1,6 @@
 from contextlib import closing
+from datetime import timedelta
+from decimal import Decimal
 from io import BytesIO
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -11,6 +13,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .models import Pet
+from .queries import visible_pets
 
 
 def photo_upload(size=(24, 16)):
@@ -149,6 +152,20 @@ class PetPhotoTests(TestCase):
         self.assertFalse(pet.photo)
 
 
+class PetEditingTests(TestCase):
+    def test_edit_unknown_pet_does_not_create_one(self):
+        owner = get_user_model().objects.create_user("owner")
+        self.client.force_login(owner)
+        url = reverse("edit_pet", args=[0])
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        response = self.client.post(
+            url, {"submission_id": uuid4(), "name": "New pet", "species": "cat"}
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(owner.pets.exists())
+
+
 class DiaryTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("owner")
@@ -156,6 +173,36 @@ class DiaryTests(TestCase):
         self.pet = Pet.objects.create(name="Туча", species="dog", owner=self.owner)
         self.pet.access.create(user=self.family)
         self.client.force_login(self.family)
+
+    def test_edit_unknown_observation_does_not_create_one(self):
+        url = reverse("edit_observation", args=[self.pet.pk, 0])
+        data = {
+            "submission_id": uuid4(),
+            "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+            "note": "New observation",
+        }
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.assertFalse(self.pet.observations.exists())
+
+    def test_latest_weight_ignores_notes_without_weight_and_breaks_ties(self):
+        now = timezone.now()
+        measured_at = now - timedelta(hours=1)
+        self.pet.observations.create(
+            author=self.owner, observed_at=measured_at, weight_kg=Decimal("3.000")
+        )
+        self.pet.observations.create(
+            author=self.owner, observed_at=measured_at, weight_kg=Decimal("4.000")
+        )
+        self.pet.observations.create(
+            author=self.owner,
+            observed_at=measured_at - timedelta(days=1),
+            weight_kg=Decimal("2.000"),
+        )
+        self.pet.observations.create(author=self.owner, observed_at=now, note="No weight")
+
+        self.assertEqual(visible_pets(self.family).get(pk=self.pet.pk).weight, Decimal("4.000"))
 
     def test_only_repeated_submissions_of_the_same_form_are_ignored(self):
         url = reverse("observe", args=[self.pet.pk])

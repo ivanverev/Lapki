@@ -89,7 +89,8 @@ def pet_photo(request, pk):
 
 
 def edit_pet(request, pk=None):
-    animal = get_object_or_404(request.user.pets, pk=pk) if pk else Pet(owner=request.user)
+    editing = pk is not None
+    animal = get_object_or_404(request.user.pets, pk=pk) if editing else Pet(owner=request.user)
     submitted = request.method == "POST"
     form = PetForm(
         request.POST if submitted else None,
@@ -98,7 +99,7 @@ def edit_pet(request, pk=None):
     )
     if submitted and form.is_valid():
         with transaction.atomic():
-            if pk:
+            if editing:
                 previous = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
                 if form.cleaned_data["photo"] is None:
                     animal.photo = previous.photo.name
@@ -114,8 +115,8 @@ def edit_pet(request, pk=None):
         {
             "section": "pets",
             "form": form,
-            "title": "Изменить карточку" if pk else "Добавить питомца",
-            "back": reverse("pet", args=[pk]) if pk else reverse("pets"),
+            "title": "Изменить карточку" if editing else "Добавить питомца",
+            "back": reverse("pet", args=[pk]) if editing else reverse("pets"),
         },
     )
 
@@ -153,13 +154,15 @@ def diary(request, pk):
 
 def observation(request, pk, entry=None):
     animal = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    editing = entry is not None
+    submitted = request.method == "POST"
     note = (
         get_object_or_404(animal.observations, pk=entry, author=request.user)
-        if entry
+        if editing
         else Observation(pet=animal, author=request.user)
     )
-    form = ObservationForm(request.POST if request.method == "POST" else None, instance=note)
-    if request.method == "POST" and form.is_valid():
+    form = ObservationForm(request.POST if submitted else None, instance=note)
+    if submitted and form.is_valid():
         _, saved = form.save_once(pet=animal, author=request.user)
         if saved:
             messages.success(request, "Наблюдение сохранено.")
@@ -171,7 +174,7 @@ def observation(request, pk, entry=None):
         "form.html",
         {
             "section": "diary",
-            "title": "Изменить наблюдение" if entry else "Новое наблюдение",
+            "title": "Изменить наблюдение" if editing else "Новое наблюдение",
             "subtitle": f"{animal.name} · Время Екатеринбурга",
             "form": form,
             "back": reverse("diary", args=[pk]),

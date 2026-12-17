@@ -16,6 +16,8 @@ def events(start, end, slots):
     by_day = defaultdict(list)
     for day, hour in sorted(slots):
         by_day[day].append(hour)
+    if not by_day:
+        return
     for i in range((end - start).days + 1):
         date = start + timedelta(days=i)
         for hour in by_day[date.weekday()]:
@@ -27,13 +29,28 @@ def slot_pairs(rx):
 
 
 def summary(rx):
+    start = rx.start_date
+    days = (rx.end_date - start).days
+    weekday = start.weekday()
     count = 0
     first = last = None
-    for at in events(rx.start_date, rx.end_date, slot_pairs(rx)):
-        count += 1
-        first = first or at
-        last = at
-    return {"count": count, "first": first, "last": last}
+    for day, hour in slot_pairs(rx):
+        offset = (day - weekday) % 7
+        if offset > days:
+            continue
+        repeats = (days - offset) // 7
+        count += repeats + 1
+        first_at = datetime.combine(start + timedelta(days=offset), hour)
+        last_at = datetime.combine(start + timedelta(days=offset + 7 * repeats), hour)
+        if first is None or first_at < first:
+            first = first_at
+        if last is None or last_at > last:
+            last = last_at
+    return {
+        "count": count,
+        "first": timezone.make_aware(first) if first is not None else None,
+        "last": timezone.make_aware(last) if last is not None else None,
+    }
 
 
 @transaction.atomic
@@ -44,14 +61,16 @@ def publish(pk):
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
         raise ValidationError("Проверьте даты курса и назначения.")
     pending = []
+    generated = False
     for at in events(rx.start_date, rx.end_date, slot_pairs(rx)):
+        generated = True
         pending.append(Intake(prescription=rx, planned_at=at))
         if len(pending) == 500:
             Intake.objects.bulk_create(pending)
             pending.clear()
     if pending:
         Intake.objects.bulk_create(pending)
-    if not rx.intakes.exists():
+    if not generated:
         raise ValidationError("В выбранные даты нет приёмов.")
     rx.published_at = timezone.now()
     rx.save(update_fields=["published_at"])

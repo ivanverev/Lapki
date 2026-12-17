@@ -5,6 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -26,6 +27,39 @@ User = get_user_model()
 DAY = date(2025, 1, 6)
 AT = schedule.midnight(DAY)
 NOW = AT + timedelta(hours=12)
+
+
+class ScheduleSummaryTests(SimpleTestCase):
+    def test_preview_matches_events_across_partial_weeks(self):
+        slots = [(0, time(9)), (2, time(15)), (2, time(8)), (4, time(10))]
+        for start_offset, end_offset in ((2, 9), (3, 3), (4, 4)):
+            with self.subTest(start_offset=start_offset, end_offset=end_offset):
+                start, end = (DAY + timedelta(days=d) for d in (start_offset, end_offset))
+                rx = Prescription(start_date=start, end_date=end)
+                planned = list(schedule.events(start, end, slots))
+                with patch.object(schedule, "slot_pairs", return_value=slots):
+                    self.assertEqual(
+                        schedule.summary(rx),
+                        {
+                            "count": len(planned),
+                            "first": planned[0] if planned else None,
+                            "last": planned[-1] if planned else None,
+                        },
+                    )
+
+    def test_preview_counts_long_weekly_schedule(self):
+        weeks = 400_000
+        end = DAY + timedelta(weeks=weeks)
+        rx = Prescription(start_date=DAY, end_date=end)
+        with patch.object(schedule, "slot_pairs", return_value=[(0, time(8)), (0, time(20))]):
+            self.assertEqual(
+                schedule.summary(rx),
+                {
+                    "count": 2 * (weeks + 1),
+                    "first": AT + timedelta(hours=8),
+                    "last": schedule.midnight(end) + timedelta(hours=20),
+                },
+            )
 
 
 class ReportCalculationTests(SimpleTestCase):
@@ -199,6 +233,15 @@ class FamilyTests(TestCase):
         ):
             self.publish()
         self.assertFalse(self.rx.intakes.exists())
+
+    def test_publication_requires_events_from_current_slots(self):
+        self.rx.slots.all().delete()
+        existing = Intake.objects.create(prescription=self.rx, planned_at=AT)
+        with self.assertRaisesMessage(ValidationError, "В выбранные даты нет приёмов."):
+            schedule.publish(self.rx.pk)
+        self.rx.refresh_from_db()
+        self.assertIsNone(self.rx.published_at)
+        self.assertQuerySetEqual(self.rx.intakes.all(), [existing])
 
     def test_unique_database_keys(self):
         row = self.publish()
