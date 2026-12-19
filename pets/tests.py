@@ -119,7 +119,12 @@ class PetPhotoTests(TestCase):
         ):
             self.client.post(
                 reverse("new_pet"),
-                {"submission_id": uuid4(), "name": "Рыжик", "species": "cat", "photo": photo_upload()},
+                {
+                    "submission_id": uuid4(),
+                    "name": "Рыжик",
+                    "species": "cat",
+                    "photo": photo_upload(),
+                },
             )
         self.assertFalse(self.owner.pets.exists())
         self.assertEqual(list(Path(settings.MEDIA_ROOT).rglob("*.webp")), [])
@@ -225,6 +230,17 @@ class DiaryTests(TestCase):
         self.pet = Pet.objects.create(name="Туча", species="dog", owner=self.owner)
         self.pet.access.create(user=self.family)
         self.client.force_login(self.family)
+
+    def test_observation_date_must_fit_the_report_period(self):
+        url = reverse("observe", args=[self.pet.pk])
+        data = {"submission_id": uuid4(), "note": "Прогулка"}
+        for value in ("0001-01-01T00:00", "0001-12-31T23:59"):
+            with self.subTest(value=value):
+                page = self.client.post(url, {**data, "observed_at": value})
+                self.assertIn("observed_at", page.context["form"].errors)
+        self.assertFalse(self.pet.observations.exists())
+        response = self.client.post(url, {**data, "observed_at": "0002-01-01T00:00"})
+        self.assertRedirects(response, reverse("diary", args=[self.pet.pk]))
 
     def test_edit_unknown_observation_does_not_create_one(self):
         url = reverse("edit_observation", args=[self.pet.pk, 0])
@@ -340,7 +356,6 @@ class DiaryTests(TestCase):
         self.assertRedirects(response, reverse("pet", args=[pet.pk]))
 
 
-
 class ObservationAdminTests(TestCase):
     def test_empty_and_future_observations_are_rejected(self):
         admin = get_user_model().objects.create_superuser("vet-admin")
@@ -361,10 +376,15 @@ class ObservationAdminTests(TestCase):
         self.assertIn("__all__", response.context["adminform"].form.errors)
         response = self.client.post(url, {**fields, "observed_at_0": future, "note": "Note"})
         self.assertIn("observed_at", response.context["adminform"].form.errors)
+        early = {**fields, "observed_at_0": "0001-01-01", "observed_at_1": "00:00", "note": "Note"}
+        response = self.client.post(url, early)
+        self.assertIn("observed_at", response.context["adminform"].form.errors)
         self.assertFalse(Observation.objects.exists())
         self.assertEqual(self.client.post(url, {**fields, "note": "Note"}).status_code, 302)
         entry = Observation.objects.get()
-        response = self.client.post(reverse("admin:pets_observation_change", args=[entry.pk]), fields)
+        response = self.client.post(
+            reverse("admin:pets_observation_change", args=[entry.pk]), fields
+        )
         self.assertIn("__all__", response.context["adminform"].form.errors)
         entry.refresh_from_db()
         self.assertEqual(entry.note, "Note")

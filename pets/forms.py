@@ -12,7 +12,15 @@ from .models import Observation, Pet
 
 
 def datetime_input():
-    return forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"})
+    return forms.DateTimeInput(
+        format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local", "min": "0002-01-01T00:00"}
+    )
+
+
+def validate_recorded_time(value):
+    # The first local hours of year 1 cannot be represented in UTC.
+    if value.year < 2:
+        raise forms.ValidationError("Выберите дату не раньше 01.01.0002.")
 
 
 class SaveOnceForm(forms.ModelForm):
@@ -93,6 +101,7 @@ class ShareForm(forms.Form):
 class ObservationValidationMixin:
     def clean_observed_at(self):
         value = self.cleaned_data["observed_at"]
+        validate_recorded_time(value)
         if value > timezone.now():
             raise forms.ValidationError("Укажите текущее или прошедшее время.")
         return value

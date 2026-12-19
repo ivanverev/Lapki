@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
-from pets.forms import SaveOnceForm, datetime_input
+from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
 
 from .models import DAYS, STATUS_LABELS, Course, Prescription
@@ -145,16 +145,17 @@ class MarkForm(forms.Form):
         label="Когда дали препарат",
         required=False,
         widget=datetime_input(),
+        validators=[validate_recorded_time],
         help_text="Для пропуска время не сохраняется.",
     )
 
-    def clean(self):
-        data = super().clean()
-        if data.get("status") == "skipped":
-            data["actual_at"] = None
-        elif not data.get("actual_at") or data["actual_at"] > timezone.now():
-            self.add_error("actual_at", "Укажите фактическое время, не позднее текущего.")
-        return data
+    def clean_actual_at(self):
+        if self.cleaned_data.get("status") != "taken":
+            return None
+        value = self.cleaned_data["actual_at"]
+        if not value or value > timezone.now():
+            raise ValidationError("Укажите фактическое время, не позднее текущего.")
+        return value
 
 
 class CalendarForm(forms.Form):

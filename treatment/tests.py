@@ -282,6 +282,17 @@ class FamilyTests(TestCase):
         self.client.post(reverse("intake", args=[self.rx.intakes.last().pk]), {"status": "skipped"})
         self.assertFalse(Intake.objects.exclude(status="planned").exists())
 
+    def test_invalid_actual_time_does_not_save_or_duplicate_errors(self):
+        row = self.publish()
+        url = reverse("intake", args=[row.pk])
+        for value in ("0001-01-01T00:00", "0001-10-10T12:00", "2025-02-29T10:00"):
+            with self.subTest(value=value):
+                page = self.client.post(url, {"status": "taken", "actual_at": value})
+                self.assertEqual(len(page.context["form"].errors["actual_at"]), 1)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "planned")
+        self.assertIsNone(row.actual_at)
+
     def test_close_preserves_past_and_cancels_only_future(self):
         row = self.publish()
         self.client.post(reverse("close", args=[self.rx.pk]))
