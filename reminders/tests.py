@@ -225,6 +225,28 @@ class LinkTests(ReminderTestCase):
 
 
 class DeliveryTests(ReminderTestCase):
+    def test_new_reminder_precedes_old_card_edits_in_a_limited_batch(self):
+        self.send()
+        schedule.mark(self.row.pk, self.family, "skipped")
+        self.clock.return_value += timedelta(hours=8)
+        delivery.dispatch(limit=1)
+        self.assertEqual(len(self.received()), 2)
+        self.assertIn("08:05", self.received()[-1]["text"])
+        self.assertFalse(self.received("editMessageText"))
+        delivery.dispatch(limit=1)
+        self.assertIn("Пропущен", self.received("editMessageText")[0]["text"])
+
+    def test_expired_delivery_does_not_use_the_last_slot_for_a_new_reminder(self):
+        self.connect()
+        delivery.enqueue(AT)
+        self.clock.return_value += timedelta(hours=8)
+        delivery.dispatch(limit=1)
+        self.assertEqual(len(self.received()), 1)
+        self.assertIn("08:05", self.received()[0]["text"])
+        delivery.dispatch(limit=1)
+        self.assertEqual(Reminder.objects.get(intake=self.row).state, Reminder.State.FINISHED)
+        self.assertEqual(len(self.received()), 1)
+
     def test_schedule_local_midnight_two_recipients_single_delivery(self):
         self.connect()
         self.connect(family=True)

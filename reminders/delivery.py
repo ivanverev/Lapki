@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Exists, F, OuterRef, Q
+from django.db.models import Case, Exists, F, OuterRef, Q, When
 from django.utils import timezone
 
 from pets.models import Pet
@@ -89,8 +89,15 @@ def ready(now, queryset=None):
     )
     if queryset is None:
         queryset = Reminder.objects.all()
+    # Card edits and expired jobs can wait. New messages have a short delivery window.
+    timely = Q(
+        state=Reminder.State.PENDING,
+        due_at__gte=now - GRACE,
+        intake__status="planned",
+        intake__prescription__closed_at=None,
+    )
     return queryset.filter(Q(state=Reminder.State.PENDING) | finished, next_try__lte=now).order_by(
-        "next_try", "pk"
+        Case(When(timely, then=0), default=1), "next_try", "pk"
     )
 
 
