@@ -1,0 +1,162 @@
+"""Database-backed delivery. Only the short claim step holds a database lock."""
+
+import logging
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Exists, F, OuterRef, Q
+from django.utils import timezone
+
+from pets.models import Pet
+from treatment.models import Intake
+
+from . import messages, telegram
+from .accounts import set_enabled
+from .models import BotUpdate, DispatchStatus, Pairing, Reminder
+
+logger = logging.getLogger(__name__)
+
+GRACE = timedelta(minutes=15)
+SNOOZE = timedelta(minutes=10)
+BUTTON_TTL = timedelta(hours=12)
+LEASE = timedelta(minutes=1)
+MAX_ATTEMPTS = 5
+
+
+def enqueue(now):
+    # Join through the pet once, so each row is one (intake, recipient) pair.
+    path = "prescription__course__pet__subscriptions"
+    scheduled = (
+        Intake.objects.filter(
+            status="planned",
+            planned_at__range=(now - GRACE, now),
+            prescription__published_at__lte=F("planned_at"),
+            prescription__closed_at=None,
+        )
+        .annotate(
+            recipient=F(path + "__pk"),
+            subscribed=F(path + "__started_at"),
+            enabled=F(path + "__account__enabled_since"),
+            active=F(path + "__account__user__is_active"),
+        )
+        .filter(active=True, subscribed__lte=F("planned_at"), enabled__lte=F("planned_at"))
+    )
+    known = Reminder.objects.filter(
+        subscription_id=OuterRef("recipient"), intake_id=OuterRef("pk"), repeat=False
+    )
+    candidates = scheduled.filter(~Exists(known)).values_list("pk", "recipient", "planned_at")
+    with transaction.atomic():
+        Reminder.objects.bulk_create(
+            [
+                Reminder(intake_id=pk, subscription_id=sub, due_at=at, next_try=at)
+                for pk, sub, at in candidates[:200]
+            ],
+            ignore_conflicts=True,
+        )
+
+
+def detailed():
+    return Reminder.objects.select_related(
+        "subscription__account__user", "intake__prescription__course__pet"
+    )
+
+
+def has_access(reminder):
+    sub = reminder.subscription
+    user = sub.account.user
+    return (
+        user.is_active
+        and sub.pet_id == reminder.intake.prescription.course.pet_id
+        and Pet.objects.visible(user).filter(pk=sub.pet_id).exists()
+    )
+
+
+def actionable(row, now):
+    return (
+        row.status == "planned"
+        and row.prescription.published_at
+        and not row.prescription.closed_at
+        and row.planned_at <= now < row.planned_at + BUTTON_TTL
+    )
+
+
+def ready(now, queryset=None):
+    finished = Q(state=Reminder.State.SENT) & (
+        ~Q(intake__status="planned")
+        | Q(intake__prescription__closed_at__isnull=False)
+        | Q(intake__planned_at__lte=now - BUTTON_TTL)
+    )
+    if queryset is None:
+        queryset = Reminder.objects.all()
+    return queryset.filter(Q(state=Reminder.State.PENDING) | finished, next_try__lte=now).order_by(
+        "next_try", "pk"
+    )
+
+
+@transaction.atomic
+def claim_delivery(pk, now):
+    item = ready(now, detailed()).select_for_update().filter(pk=pk).first()
+    if not item:
+        return None
+    account = item.subscription.account
+    if not has_access(item) or account.blocked:
+        Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
+        return None
+    if item.state == Reminder.State.PENDING and (
+        not account.enabled_since
+        or account.enabled_since > item.due_at
+        or item.due_at < now - GRACE
+        or not actionable(item.intake, now)
+    ):
+        Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
+        return None
+    item.next_try = now + LEASE
+    item.attempts += 1
+    item.save(update_fields=["next_try", "attempts"])
+    return item
+
+
+def deliver(pk):
+    item = claim_delivery(pk, timezone.now())
+    if not item:
+        return
+    account = item.subscription.account
+    # Guard the result as well as the claim in case a worker exceeded its lease.
+    claimed = Reminder.objects.filter(pk=pk, state=item.state, next_try=item.next_try)
+    try:
+        if item.state == Reminder.State.PENDING:
+            result = telegram.send(account.chat_id, *messages.card(item))
+            claimed.update(
+                state=Reminder.State.SENT,
+                sent_at=timezone.now(),
+                message_id=result["message_id"],
+                next_try=timezone.now(),
+                attempts=0,
+            )
+        else:
+            telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))
+            claimed.update(state=Reminder.State.FINISHED)
+    except telegram.TelegramError as error:
+        if error.status == 403:
+            set_enabled(account, False, blocked=True)
+        if error.status in (400, 401, 403, 404) or item.attempts >= MAX_ATTEMPTS:
+            claimed.update(state=Reminder.State.FAILED)
+        else:
+            delay = max(error.retry_after, 15 * 2 ** (item.attempts - 1))
+            claimed.update(next_try=timezone.now() + timedelta(seconds=delay))
+        logger.warning("Telegram reminder %s: %s", pk, error)
+
+
+def dispatch(limit=50):
+    now = timezone.now()
+    if not telegram.configured():
+        return
+    Pairing.objects.filter(expires_at__lte=now).delete()
+    BotUpdate.objects.filter(received_at__lt=now - timedelta(days=2)).delete()
+    enqueue(now)
+    for pk in list(ready(now).values_list("pk", flat=True)[:limit]):
+        deliver(pk)
+    DispatchStatus.objects.update_or_create(
+        bot=settings.TELEGRAM_BOT_USERNAME, defaults={"checked_at": timezone.now()}
+    )
