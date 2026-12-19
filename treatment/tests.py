@@ -245,6 +245,37 @@ class FamilyTests(TestCase):
         self.assertIsNone(self.rx.published_at)
         self.assertQuerySetEqual(self.rx.intakes.all(), [existing])
 
+    def test_draft_rejects_missing_and_ambiguous_local_times(self):
+        for day, hour in ((date(2011, 3, 27), "02:15"), (date(2014, 10, 26), "01:15")):
+            with self.subTest(day=day):
+                course = self.pet.courses.create(title="Архив", start_date=day, end_date=day)
+                url = reverse("new_rx", args=[course.pk])
+                fields = self.draft_data(start_date=day, end_date=day)
+                page = self.client.post(url, {**fields, "slots-0-local_time": hour})
+                self.assertContains(page, f"{day:%d.%m.%Y} {hour}")
+                self.assertFalse(course.prescriptions.exists())
+                self.assertEqual(self.client.post(url, fields).status_code, 302)
+
+    def test_clock_change_later_in_a_schedule_rolls_back_publication(self):
+        end = date(2011, 3, 27)
+        start = end - timedelta(days=100)
+        course = self.pet.courses.create(title="Архив", start_date=start, end_date=end)
+        rx = course.prescriptions.create(
+            medicine_name="Тест", dose_text="1", start_date=start, end_date=end
+        )
+        for weekday in range(7):
+            for hour in (2, 3, 4, 5, 6):
+                rx.slots.create(weekday=weekday, local_time=time(hour, 15))
+
+        page = self.client.post(reverse("publish", args=[rx.pk]), follow=True)
+        self.assertContains(page, "27.03.2011 02:15")
+        rx.refresh_from_db()
+        self.assertIsNone(rx.published_at)
+        self.assertFalse(rx.intakes.exists())
+        rx.slots.filter(local_time=time(2, 15)).delete()
+        schedule.publish(rx.pk)
+        self.assertEqual(rx.intakes.count(), 101 * 4)
+
     def test_unique_database_keys(self):
         row = self.publish()
         with self.assertRaises(IntegrityError), transaction.atomic():

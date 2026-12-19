@@ -23,7 +23,14 @@ def events(start, end, slots):
     for i in range((end - start).days + 1):
         date = start + timedelta(days=i)
         for hour in by_day[date.weekday()]:
-            yield timezone.make_aware(datetime.combine(date, hour))
+            at = timezone.make_aware(datetime.combine(date, hour))
+            # At a clock change this wall time can occur twice or not at all.
+            if at.utcoffset() != at.replace(fold=1).utcoffset():
+                raise ValidationError(
+                    f"Из-за перевода часов время {at:%d.%m.%Y %H:%M} пропущено или "
+                    "повторяется. Выберите другое время в черновике."
+                )
+            yield at
 
 
 def slot_pairs(rx):

@@ -129,7 +129,12 @@ def valid_draft(form, slots):
     if not slots.is_valid() or not ok:
         return False
     data = form.cleaned_data
-    if not next(events(data["start_date"], data["end_date"], slots.pairs), None):
+    try:
+        first = next(events(data["start_date"], data["end_date"], slots.pairs), None)
+    except ValidationError as error:
+        form.add_error(None, error)
+        return False
+    if first is None:
         form.add_error(None, "В период назначения нет выбранных дней недели.")
         return False
     return True
