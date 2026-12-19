@@ -157,32 +157,54 @@ def apply_action(chat_id, message_id, data):
     return Reply("", messages.card(item, action, repeat_at))
 
 
+def valid_id(value):
+    return type(value) is int and 0 <= value < 2**63
+
+
 def handle_update(update):
-    if not isinstance(update, dict) or type(update.get("update_id")) is not int:
+    if not isinstance(update, dict) or not valid_id(update.get("update_id")):
         return
     callback = update.get("callback_query")
-    event = callback or update.get("message") or {}
-    message = event.get("message", {}) if callback else event
-    sender = event.get("from", {})
-    chat = message.get("chat", {})
+    if callback is not None:
+        if (
+            not isinstance(callback, dict)
+            or not isinstance(callback.get("id"), str)
+            or not callback["id"]
+            or not isinstance(callback.get("data"), str)
+        ):
+            return
+        message = callback.get("message")
+        if not isinstance(message, dict) or not valid_id(message.get("message_id")):
+            return
+        sender = callback.get("from")
+    else:
+        message = update.get("message")
+        if not isinstance(message, dict) or not isinstance(message.get("text"), str):
+            return
+        if not message["text"].startswith("/"):
+            return
+        sender = message.get("from")
+    chat = message.get("chat")
+    if not isinstance(chat, dict) or not isinstance(sender, dict):
+        return
     chat_id = chat.get("id")
     if (
         chat.get("type") != "private"
-        or type(chat_id) is not int
-        or chat_id <= 0
+        or not valid_id(chat_id)
+        or not chat_id
+        or not valid_id(sender.get("id"))
         or sender.get("id") != chat_id
         or sender.get("is_bot")
+        or not isinstance(sender.get("username", ""), str)
     ):
-        return
-    if not callback and not message.get("text", "").startswith("/"):
         return
     # Commit the update ID together with the action. Network I/O stays outside the lock.
     with transaction.atomic():
         if not BotUpdate.objects.get_or_create(pk=update["update_id"])[1]:
             return
         if callback:
-            message_id = message.get("message_id")
-            reply = apply_action(chat_id, message_id, callback.get("data", ""))
+            message_id = message["message_id"]
+            reply = apply_action(chat_id, message_id, callback["data"])
         else:
             text, buttons = command_reply(chat_id, sender, message["text"])
     try:

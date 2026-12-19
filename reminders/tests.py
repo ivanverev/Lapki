@@ -382,6 +382,39 @@ class DeliveryTests(ReminderTestCase):
 
 
 class BotTests(ReminderTestCase):
+    def test_incomplete_callback_cannot_confirm_or_consume_the_update(self):
+        item = self.send()
+        bot.handle_update(callback(item, "skipped"))
+        incomplete = callback(item, "confirm_skipped", 2)
+        del incomplete["callback_query"]["id"]
+        bot.handle_update(incomplete)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        self.assertFalse(BotUpdate.objects.filter(pk=2).exists())
+        bot.handle_update(callback(item, "confirm_skipped", 2))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "skipped")
+
+    def test_unsupported_updates_are_ignored_before_saving_or_replying(self):
+        self.connect()
+        message = incoming("/stop")["message"]
+        for event in (
+            {"message": "unexpected"},
+            {"message": {**message, "chat": None}},
+            {"message": {**message, "from": None}},
+            {"message": {**message, "text": []}},
+            {"message": {**message, "text": "обычный текст"}},
+            {"callback_query": [1]},
+            {"callback_query": {"id": "1", "data": None, "message": message}},
+            {"callback_query": {"id": "2", "message": None}},
+            {"message": message, "update_id": 2**63},
+        ):
+            with self.subTest(event=event):
+                bot.handle_update({"update_id": 1, **event})
+        self.assertTrue(TelegramAccount.objects.exists())
+        self.assertFalse(BotUpdate.objects.exists())
+        self.api.assert_not_called()
+
     def test_failed_mark_can_be_retried_with_the_same_update(self):
         item = self.send()
         bot.handle_update(callback(item, "taken", 1))
