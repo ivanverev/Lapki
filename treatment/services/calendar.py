@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.db.models import Q
@@ -10,6 +10,9 @@ from pets.queries import visible_pets
 
 from ..models import Intake
 from .schedule import midnight
+
+MIN_DATE = date(2, 1, 1)
+MAX_DATE = date(9998, 12, 31)
 
 
 def accessible(user):
@@ -71,7 +74,14 @@ def calendar_data(user, filters, params):
         grid[timezone.localdate(row.planned_at)].append(row)
 
     def link(**changes):
+        if "date" in changes and not MIN_DATE <= changes["date"] <= MAX_DATE:
+            return None
         return "?" + urlencode({**params, **changes})
+
+    previous = (start - timedelta(days=1)).replace(day=1) if month else start - span
+    # The first supported week may start in the previous year.
+    if week and previous < MIN_DATE < start:
+        previous = MIN_DATE
 
     return {
         "month": month,
@@ -85,7 +95,7 @@ def calendar_data(user, filters, params):
         "start": start,
         "end": start + span - timedelta(days=1),
         "days": days,
-        "prev": link(date=(start - timedelta(days=1)).replace(day=1) if month else start - span),
+        "prev": link(date=previous),
         "following": link(date=start + span),
         "current": link(date=timezone.localdate()),
         "day_url": link(mode="day"),

@@ -22,9 +22,9 @@
       <h2>{% if month %}{{ start|date:"F Y"|capfirst }}{% else %}{{ start|date:"j E Y" }}{% if week %} – {{ end|date:"j E Y" }}{% endif %}{% endif %}</h2>
       <div class="actions">
         <a class="btn" href="{{ this_week }}">Текущая неделя</a>
-        <a class="btn" href="{{ prev }}" aria-label="Назад">{% icon 'chevron-left' %}</a>
+        {% if prev %}<a class="btn" href="{{ prev }}" aria-label="Назад">{% icon 'chevron-left' %}</a>{% endif %}
         <a class="btn" href="{{ current }}">Сегодня</a>
-        <a class="btn" href="{{ following }}" aria-label="Вперёд">{% icon 'chevron-right' %}</a>
+        {% if following %}<a class="btn" href="{{ following }}" aria-label="Вперёд">{% icon 'chevron-right' %}</a>{% endif %}
       </div>
     </header>
     <div class="actions space"

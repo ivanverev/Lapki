@@ -625,3 +625,22 @@ class FamilyTests(TestCase):
         self.assertEqual(following.context["form"].cleaned_data["pet"], self.pet)
         previous = self.client.get(url + following.context["prev"])
         self.assertEqual(previous.context["start"], DAY)
+
+    def test_calendar_navigation_stops_at_supported_dates(self):
+        url = reverse("calendar")
+        for mode in ("day", "week", "month"):
+            for day, blocked, allowed in (
+                ("0002-01-01", "prev", "following"),
+                ("9998-12-31", "following", "prev"),
+            ):
+                with self.subTest(mode=mode, day=day):
+                    page = self.client.get(url, {"mode": mode, "date": day, "pet": self.pet.pk})
+                    self.assertIsNone(page.context[blocked])
+                    self.assertNotContains(page, "date=0001-")
+                    self.assertNotContains(page, "date=9999-")
+                    adjacent = self.client.get(url + page.context[allowed])
+                    self.assertFalse(adjacent.context["form"].errors)
+                    back = self.client.get(url + adjacent.context[blocked])
+                    self.assertFalse(back.context["form"].errors)
+                    self.assertIn(date.fromisoformat(day), back.context["days"])
+                    self.assertEqual(back.context["form"].cleaned_data["pet"], self.pet)

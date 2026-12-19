@@ -9,16 +9,20 @@ from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
 
 from .models import DAYS, STATUS_LABELS, Course, Prescription
+from .services.calendar import MAX_DATE, MIN_DATE
 from .services.schedule import events, slot_pairs
 
 
 def date_input():
-    return forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
+    return forms.DateInput(
+        format="%Y-%m-%d",
+        attrs={"type": "date", "min": MIN_DATE.isoformat(), "max": MAX_DATE.isoformat()},
+    )
 
 
 def ordered(data):
     a, b = data.get("start_date"), data.get("end_date")
-    if a and b and (a > b or b.year == 9999 or a.year == 1):
+    if a and b and not MIN_DATE <= a <= b <= MAX_DATE:
         raise ValidationError(
             "Проверьте даты. Начало должно быть не позже окончания, допустимы годы 2–9998."
         )
@@ -194,7 +198,7 @@ class CalendarForm(forms.Form):
 
     def clean_date(self):
         d = self.cleaned_data["date"]
-        if not 2 <= d.year <= 9998:
+        if not MIN_DATE <= d <= MAX_DATE:
             raise ValidationError("Выберите дату с годом от 2 до 9998.")
         return d
 

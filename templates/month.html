@@ -1,8 +1,8 @@
 <header class="month-tools">
   <div class="actions">
     <a class="btn" href="{{ current }}">Сегодня</a>
-    <a class="step" href="{{ prev }}" aria-label="Предыдущий месяц">{% icon 'chevron-left' %}</a>
-    <a class="step" href="{{ following }}" aria-label="Следующий месяц">{% icon 'chevron-right' %}</a>
+    {% if prev %}<a class="step" href="{{ prev }}" aria-label="Предыдущий месяц">{% icon 'chevron-left' %}</a>{% endif %}
+    {% if following %}<a class="step" href="{{ following }}" aria-label="Следующий месяц">{% icon 'chevron-right' %}</a>{% endif %}
     <h1>{{ start|date:"F Y"|capfirst }}</h1>
   </div>
   <div class="actions">
@@ -19,7 +19,11 @@
   <b>Пн</b><b>Вт</b><b>Ср</b><b>Чт</b><b>Пт</b><b>Сб</b><b>Вс</b>
   {% for date,url,rows in cells %}
     <section class="month-day {% if date.month != start.month %}outside{% endif %}">
-      <a class="number" href="{{ url }}" aria-label="{{ date|date:'j E Y' }}" {% if date == now %}aria-current="date"{% endif %}>{{ date.day }}</a>
+      {% if url %}
+        <a class="number" href="{{ url }}" aria-label="{{ date|date:'j E Y' }}" {% if date == now %}aria-current="date"{% endif %}>{{ date.day }}</a>
+      {% else %}
+        <span class="number" aria-disabled="true">{{ date.day }}</span>
+      {% endif %}
       <div class="entries">
         {% for row in rows %}
           <a class="event appointment" data-status="{{ row.state }}" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
