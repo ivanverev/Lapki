@@ -810,6 +810,10 @@ input[type=radio] {
   margin: 28px 0 22px
 }
 
+.auth .helptext {
+  margin-bottom: 12px
+}
+
 .auth .photo {
   background: #c5ded1 url(vendor/welcome.jpg) center/cover
 }
