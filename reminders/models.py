@@ -1,0 +1,105 @@
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from pets.models import Pet, PetAccess
+from treatment.models import Intake
+
+
+class Pairing(models.Model):
+    """Short-lived request. Neither the start parameter nor the PIN is stored here."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+    chat_id = models.BigIntegerField(null=True)
+    username = models.CharField(max_length=64, blank=True)
+    code_hash = models.CharField(max_length=64, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "запрос подключения"
+        verbose_name_plural = "Запросы подключения"
+
+
+class TelegramAccount(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    chat_id = models.PositiveBigIntegerField(unique=True)
+    username = models.CharField(max_length=64, blank=True)
+    enabled_since = models.DateTimeField(default=timezone.now, null=True)
+    blocked = models.BooleanField(default=False)
+    last_test_at = models.DateTimeField(null=True)
+
+    class Meta:
+        verbose_name = "аккаунт Telegram"
+        verbose_name_plural = "Аккаунты Telegram"
+
+    def __str__(self):
+        return f"@{self.username}" if self.username else f"Telegram · {str(self.chat_id)[-4:]}"
+
+
+class Subscription(models.Model):
+    account = models.ForeignKey(
+        TelegramAccount, on_delete=models.CASCADE, related_name="subscriptions"
+    )
+    pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="subscriptions")
+    # Revoking family access also removes that member's subscription and buttons.
+    access = models.ForeignKey(PetAccess, on_delete=models.CASCADE, null=True)
+    started_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "pet"], name="one_telegram_subscription")
+        ]
+        verbose_name = "подписка"
+        verbose_name_plural = "Подписки на питомцев"
+
+
+class Reminder(models.Model):
+    class State(models.TextChoices):
+        PENDING = "pending", "В очереди"
+        SENT = "sent", "Отправлено"
+        FINISHED = "finished", "Завершено"
+        FAILED = "failed", "Ошибка"
+
+    subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE)
+    intake = models.ForeignKey(Intake, on_delete=models.CASCADE)
+    repeat = models.BooleanField(default=False)
+    due_at = models.DateTimeField()
+    next_try = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    state = models.CharField(max_length=10, choices=State, default=State.PENDING)
+    message_id = models.PositiveBigIntegerField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    pending_action = models.CharField(max_length=8, blank=True)
+    confirm_until = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subscription", "intake", "repeat"], name="one_telegram_reminder"
+            )
+        ]
+        indexes = [models.Index(fields=["state", "next_try"])]
+        verbose_name = "напоминание"
+        verbose_name_plural = "Напоминания"
+
+
+class BotUpdate(models.Model):
+    """Telegram can redeliver the same update after a timeout."""
+
+    id = models.BigIntegerField(primary_key=True)
+    received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "входящее событие"
+        verbose_name_plural = "Входящие события Telegram"
+
+
+class DispatchStatus(models.Model):
+    bot = models.CharField(max_length=32, primary_key=True)
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "проверка расписания"
+        verbose_name_plural = "Последний запуск рассылки"

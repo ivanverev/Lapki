@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "pets",
     "treatment",
+    "reminders",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
