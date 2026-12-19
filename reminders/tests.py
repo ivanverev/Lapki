@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
@@ -381,6 +382,42 @@ class DeliveryTests(ReminderTestCase):
 
 
 class BotTests(ReminderTestCase):
+    def test_failed_mark_can_be_retried_with_the_same_update(self):
+        item = self.send()
+        bot.handle_update(callback(item, "taken", 1))
+        update = callback(item, "confirm_taken", 2)
+        with (
+            patch.object(schedule, "mark", side_effect=OperationalError),
+            self.assertRaises(OperationalError),
+        ):
+            bot.handle_update(update)
+        self.assertFalse(BotUpdate.objects.filter(pk=2).exists())
+        bot.handle_update(update)
+        bot.handle_update(update)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "taken")
+        self.assertEqual(len(self.received("answerCallbackQuery")), 2)
+
+    def test_failed_command_retries_but_lost_reply_does_not_repeat_the_change(self):
+        account = self.connect()
+        update = incoming("/pause")
+        with (
+            patch.object(accounts, "set_enabled", side_effect=OperationalError),
+            self.assertRaises(OperationalError),
+        ):
+            bot.handle_update(update)
+        self.assertFalse(BotUpdate.objects.exists())
+        self.api.side_effect = telegram.TelegramError(503)
+        with self.assertLogs("reminders.bot", level="WARNING"):
+            bot.handle_update(update)
+        account.refresh_from_db()
+        self.assertIsNone(account.enabled_since)
+        accounts.set_enabled(account, True)
+        bot.handle_update(update)
+        account.refresh_from_db()
+        self.assertEqual(account.enabled_since, AT)
+        self.assertEqual(len(self.received()), 1)
+
     def test_confirm_requires_recent_matching_choice(self):
         item = self.send()
         bot.handle_update(callback(item, "confirm_taken", 1))

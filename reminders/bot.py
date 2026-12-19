@@ -25,10 +25,8 @@ def settings_button():
     return messages.site_button("Настроить в Лапках ↗", "reminders")
 
 
-def command(chat_id, sender, text):
+def command_reply(chat_id, sender, text):
     parts = text.strip().split(maxsplit=1)
-    if not parts:
-        return
     name = parts[0].split("@")[0].lower()
     account = (
         TelegramAccount.objects.select_related("user")
@@ -37,41 +35,32 @@ def command(chat_id, sender, text):
     )
     if name == "/start" and len(parts) == 2:
         if account:
-            telegram.send(chat_id, "Telegram уже подключён. Для отключения используйте /stop.")
-            return
+            return "Telegram уже подключён. Для отключения используйте /stop.", None
         code = accounts.claim(parts[1], chat_id, sender.get("username", ""))
         if code:
-            telegram.send(
-                chat_id,
+            instructions = (
                 f"🐾 <b>Подключение к Лапкам</b>\n\nВаш код · <code>{code}</code>\n"
                 "Вернитесь в ту вкладку Лапок, где создали ссылку, и введите там код. "
                 "Никому не передавайте код. "
-                "Если вы не начинали подключение, проигнорируйте сообщение.",
+                "Если вы не начинали подключение, проигнорируйте сообщение."
             )
-        else:
-            telegram.send(
-                chat_id,
-                "Ссылка недействительна или уже использована. " + CONNECT,
-                settings_button(),
-            )
-        return
+            return instructions, None
+        return "Ссылка недействительна или уже использована. " + CONNECT, settings_button()
     if not account:
-        telegram.send(chat_id, CONNECT, settings_button())
-        return
+        return CONNECT, settings_button()
     if name == "/stop":
         account.delete()
-        telegram.send(chat_id, "Telegram отвязан. Журнал приёмов на сайте сохранён.")
-    elif name in ("/pause", "/resume"):
+        return "Telegram отвязан. Журнал приёмов на сайте сохранён.", None
+    if name in ("/pause", "/resume"):
         enabled = name == "/resume"
         accounts.set_enabled(account, enabled)
-        telegram.send(
-            chat_id,
+        return (
             "Напоминания возобновлены."
             if enabled
             else "Напоминания на паузе. Для запуска — /resume.",
             settings_button(),
         )
-    elif name == "/today":
+    if name == "/today":
         day = timezone.localdate()
         rows = (
             accessible(account.user)
@@ -82,20 +71,17 @@ def command(chat_id, sender, text):
             )
             .exclude(status="cancelled")
         )
-        telegram.send(
-            chat_id,
+        return (
             messages.today_text(list(rows[:40]), day),
             messages.site_button("Сегодня в Лапках ↗", "today"),
         )
-    else:
-        status = "включены" if account.enabled_since else "на паузе"
-        pets = ", ".join(escape(p.name) for p in accounts.active_pets(account)[:20])
-        telegram.send(
-            chat_id,
-            f"🐾 <b>Лапки</b> · Напоминания {status}\n"
-            f"Питомцы · {pets or 'не выбраны'}\nВремя Екатеринбурга (UTC+5)\n\n{messages.HELP}",
-            settings_button(),
-        )
+    status = "включены" if account.enabled_since else "на паузе"
+    pets = ", ".join(escape(p.name) for p in accounts.active_pets(account)[:20])
+    summary = (
+        f"🐾 <b>Лапки</b> · Напоминания {status}\n"
+        f"Питомцы · {pets or 'не выбраны'}\nВремя Екатеринбурга (UTC+5)\n\n{messages.HELP}"
+    )
+    return summary, settings_button()
 
 
 @dataclass
@@ -105,7 +91,6 @@ class Reply:
     finished_id: int | None = None
 
 
-@transaction.atomic
 def apply_action(chat_id, message_id, data):
     match = re.fullmatch(
         r"([0-9]{1,18}):(taken|skipped|confirm_taken|confirm_skipped|back|later)", data
@@ -189,12 +174,19 @@ def handle_update(update):
         or sender.get("is_bot")
     ):
         return
-    if not BotUpdate.objects.get_or_create(pk=update["update_id"])[1]:
+    if not callback and not message.get("text", "").startswith("/"):
         return
-    try:
+    # Commit the update ID together with the action. Network I/O stays outside the lock.
+    with transaction.atomic():
+        if not BotUpdate.objects.get_or_create(pk=update["update_id"])[1]:
+            return
         if callback:
             message_id = message.get("message_id")
             reply = apply_action(chat_id, message_id, callback.get("data", ""))
+        else:
+            text, buttons = command_reply(chat_id, sender, message["text"])
+    try:
+        if callback:
             try:
                 telegram.call(
                     "answerCallbackQuery", callback_query_id=callback["id"], text=reply.answer
@@ -206,8 +198,8 @@ def handle_update(update):
                         Reminder.objects.filter(pk=reply.finished_id).update(
                             state=Reminder.State.FINISHED
                         )
-        elif message.get("text", "").startswith("/"):
-            command(chat_id, sender, message["text"])
+        else:
+            telegram.send(chat_id, text, buttons)
     except telegram.TelegramError as error:
         if error.status == 403:
             TelegramAccount.objects.filter(chat_id=chat_id).update(enabled_since=None, blocked=True)
