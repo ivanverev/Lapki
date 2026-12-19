@@ -6,9 +6,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{% block title %}{{ title|default:"Кабинет" }}{% endblock %} · Лапки</title>
     <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=auth1">
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=reminders1">
+    {% block styles %}{% endblock %}
     <script defer src="{% static 'app.js' %}?v=forms1"></script>
-    <script defer src="{% static 'navigation.js' %}?v=calendar-reset1"></script>
+    <script defer src="{% static 'navigation.js' %}?v=reminders1"></script>
     {% if charts %}<script defer
                            src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
   </head>
@@ -26,8 +27,12 @@
              {% if section == 'diary' %}aria-current="page"{% endif %}>{% icon 'book-open' %}Дневник</a>
           <a href="{% url 'reports' %}"
              {% if section == 'reports' %}aria-current="page"{% endif %}>{% icon 'chart-no-axes-column' %}Отчёты</a>
+          <a class="reminders-link" href="{% url 'reminders' %}"
+             {% if section == 'reminders' %}aria-current="page"{% endif %}>{% include "bell.html" with badge=True %}Напоминания</a>
         </nav>
         <div class="account">
+          <a class="reminders-link" href="{% url 'reminders' %}" aria-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}"
+             {% if section == 'reminders' %}aria-current="page"{% endif %}>{% include "bell.html" with badge=True %}</a>
           <span class="avatar">{{ user.username|first|upper }}</span><strong>{{ user.username }}</strong>
           <form method="post" action="{% url 'logout' %}">
             {% csrf_token %}
@@ -38,7 +43,7 @@
     {% endif %}
     <main>
       {% for m in messages %}
-        <div role="status" class="notice">{{ m }}</div>
+        <div role="status" class="notice{% if m.level_tag == 'error' %} skipped{% endif %}">{{ m }}</div>
       {% endfor %}
       {% block content %}{% endblock %}
       {% if user.is_authenticated %}

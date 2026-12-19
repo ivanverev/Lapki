@@ -32,6 +32,7 @@
           <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
         </div>
       {% else %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
+        {% if not rx.closed_at %}<a href="{% url 'reminders' %}">{% include "bell.html" %} Настроить напоминания в Telegram</a>{% endif %}
         {% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}. Прошедшие приёмы сохранены.</small>
         {% elif owner %}
           <details>

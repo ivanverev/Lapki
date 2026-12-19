@@ -1,0 +1,8 @@
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+  <path d="M5.5 10a6.5 6.5 0 0 1 13 0c0 3 .6 4.2 2 6.4a1 1 0 0 1-.9 1.6H4.4a1 1 0 0 1-.9-1.6c1.4-2.2 2-3.4 2-6.4ZM10 21a3 3 0 0 0 4 0M12 2v1.5"/>
+</svg>
+{% if badge and due_count %}
+  <span class="bell-count" title="Приёмы без отметки за сегодня">
+    <span class="visually-hidden">Без отметки </span>{% if due_count > 9 %}9+{% else %}{{ due_count }}{% endif %}
+  </span>
+{% endif %}

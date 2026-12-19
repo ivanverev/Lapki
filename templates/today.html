@@ -58,6 +58,8 @@
           {% icon 'chevron-right' %}</a>
         {% endfor %}
         <a class="shortcut"
+           href="{% url 'reminders' %}">{% include "bell.html" %} Напоминания в Telegram {% icon 'arrow-right' %}</a>
+        <a class="shortcut"
            href="{% url 'reports' %}">{% icon 'file-text' %} Отчёт для ветеринара {% icon 'arrow-right' %}</a>
       </section>
     </div>

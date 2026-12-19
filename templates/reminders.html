@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% load static %}
+{% block styles %}
+  <link rel="stylesheet" href="{% static 'reminders.css' %}?v=1">
+{% endblock %}
+{% block content %}
+  <header>
+    <div>
+      <p class="eyebrow">{% now "j E" %} · Екатеринбург</p>
+      <h1>Напоминания</h1>
+    </div>
+    <a class="btn" href="{% url 'calendar' %}">{% icon 'calendar-days' %} Календарь</a>
+  </header>
+  <div class="reminder-layout">
+    <div class="stack">
+      {% if not pair and due_count %}
+        <section class="panel flush">
+          <header>
+            <h2>Сегодня без отметки · {{ due_count }}</h2>
+            <a href="{% url 'today' %}">Весь день {% icon 'chevron-right' %}</a>
+          </header>
+          {% for row in due_today|slice:":3" %}{% include "event.html" %}{% endfor %}
+        </section>
+      {% endif %}
+      <section class="panel stack">
+        <div class="reminder-head">
+          <span class="tile">{% include "bell.html" %}</span>
+          <div>
+            <h2>{% if account %}{{ account }}{% else %}Telegram{% endif %}</h2>
+            {% if configured and account %}
+              <a href="{{ bot_url }}" target="_blank" rel="noopener noreferrer">Бот @{{ bot_username }}</a>
+            {% elif configured %}<small>@{{ bot_username }}</small>{% endif %}
+          </div>
+          {% if not configured %}
+            <span class="badge-state">Недоступен</span>
+          {% elif account.blocked %}
+            <span class="badge-state skipped">Нет связи</span>
+          {% elif account.enabled_since and not selected %}
+            <span class="badge-state due">Нет подписок</span>
+          {% elif account.enabled_since %}
+            <span class="badge-state taken">Включены</span>
+          {% elif account %}
+            <span class="badge-state due">На паузе</span>
+          {% elif pair %}
+            <span class="badge-state due">Ждём код</span>
+          {% else %}
+            <span class="badge-state">Не подключён</span>
+          {% endif %}
+        </div>
+        {% if not configured %}
+          <p>На этом сайте бот пока не настроен. Следить за приёмами и отмечать их можно в <a href="{% url 'calendar' %}">календаре</a>.</p>
+        {% elif account %}
+          {% if warning and selected %}<div class="notice due mb-0" role="status">{{ warning }}</div>{% endif %}
+          {% if account.blocked %}
+            <p>Telegram не принимает сообщения. Разблокируйте бота, напишите /start и возобновите напоминания.</p>
+          {% elif account.enabled_since and not selected %}
+            <p>Telegram подключён. Выберите питомцев, чтобы получать напоминания.</p>
+          {% elif account.enabled_since %}
+            <p>В назначенное время бот напишет вам в личный чат. Если кто-то из семьи уже отметил приём, напоминание не придёт.</p>
+          {% else %}
+            <p>Новые напоминания приостановлены. После возобновления бот напишет о следующих приёмах.</p>
+          {% endif %}
+          <form method="post" class="actions">
+            {% csrf_token %}
+            {% if account.enabled_since %}
+              <button name="action" value="pause">{% icon 'clock' %} На паузу</button>
+            {% else %}
+              <button class="primary" name="action" value="resume">Возобновить</button>
+            {% endif %}
+            <button name="action" value="test">Проверить связь</button>
+          </form>
+        {% elif pair %}
+          <div class="setup-step">
+            <span>1</span>
+            <div>
+              <h3>Откройте бота и нажмите «Запустить»</h3>
+              <p>Ссылка и код действуют до {{ pair.expires_at|date:"H:i" }} по Екатеринбургу. Не пересылайте их другим людям.</p>
+              {% if not pair.chat_id %}
+                <a class="btn primary" href="{{ start_url }}" target="_blank" rel="noopener noreferrer">
+                  Открыть Telegram {% icon 'arrow-up-right' %}
+                </a>
+              {% endif %}
+            </div>
+          </div>
+          <form method="post" class="stack">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="confirm">
+            <div class="setup-step">
+              <span>2</span>
+              <div>
+                <label for="pair-code">Введите код из чата</label>
+                <input id="pair-code" type="text" name="code" required inputmode="numeric"
+                       pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+              </div>
+            </div>
+            {% include "subscriptions.html" %}
+            <button class="primary" data-save>Подтвердить подключение</button>
+          </form>
+          <form method="post" class="actions">
+            {% csrf_token %}
+            <button name="action" value="connect">Новая ссылка</button>
+            <button class="plain" name="action" value="cancel">Отмена</button>
+          </form>
+        {% else %}
+          <p>Бот напишет в момент приёма по графику. В чате можно отметить результат или попросить напомнить ещё раз через 10 минут.</p>
+          <form method="post">
+            {% csrf_token %}
+            <button class="primary" name="action" value="connect">Подключить Telegram {% icon 'arrow-right' %}</button>
+          </form>
+          <small>Связь нужно подтвердить кодом из чата. Пароль от сайта боту не нужен.</small>
+        {% endif %}
+      </section>
+      {% if account and configured %}
+        <form class="panel stack" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="save">
+          {% include "subscriptions.html" %}
+          {% if pets %}<div><button class="primary" data-save>Сохранить выбор</button></div>{% endif %}
+        </form>
+      {% endif %}
+      {% if account %}
+        <details class="panel">
+          <summary class="danger">Отключить Telegram</summary>
+          <p>Бот перестанет присылать напоминания. Выбор питомцев удалится. Все отметки останутся в журнале.</p>
+          <form method="post">{% csrf_token %}<button class="danger" name="action" value="disconnect">Подтвердить отключение</button></form>
+        </details>
+      {% endif %}
+    </div>
+    <div class="stack">
+      {% if configured and account %}
+        <section class="panel following">
+          <h2>Ближайшие напоминания</h2>
+          {% for row in upcoming %}
+            <a class="line" href="{% url 'intake' row.pk %}?back={% url 'reminders' %}">
+              <time>{{ row.planned_at|date:"H:i" }}<small>{{ row.planned_at|date:"d.m" }}</small></time>
+              <span><strong>{{ row.prescription.course.pet }}</strong><small>{{ row.prescription }}</small></span>
+              {% icon 'chevron-right' %}
+            </a>
+          {% empty %}
+            <p class="muted">{% if not account.enabled_since %}Напоминания на паузе.{% elif not selected %}Выберите питомцев, чтобы получать сообщения.{% else %}У выбранных питомцев пока нет предстоящих приёмов.{% endif %}</p>
+          {% endfor %}
+        </section>
+      {% else %}
+        <section class="panel chat-preview">
+          <h2>Пример сообщения</h2>
+          <div class="chat-bubble">
+            <strong>Приём по графику</strong>
+            <div>🐾 <b>Луна</b> · {% now "d.m" %}, 08:00 (Екатеринбург)</div>
+            <div class="mt-3">💊 <b>Препарат А</b></div>
+            <div>Доза · 1 мерная порция</div>
+          </div>
+          <div class="chat-buttons" aria-hidden="true">
+            <span>✅ Выполнен</span><span>Пропущен</span>
+            <span>⏰ Напомнить через 10 минут</span>
+          </div>
+        </section>
+      {% endif %}
+      <section class="panel reminder-tips">
+        <h2>Как это работает</h2>
+        <p>{% icon 'clock' %}<span>Время берётся из календаря. Повтор через 10 минут не меняет график.</span></p>
+        <p>{% icon 'users' %}<span>У каждого свои напоминания. Семья видит общую отметку после подтверждения.</span></p>
+        <p>{% icon 'circle-check' %}<span>В чате можно отметить выполнение сейчас. Чтобы указать другое время, откройте приём на сайте.</span></p>
+      </section>
+    </div>
+  </div>
+{% endblock %}

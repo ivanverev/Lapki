@@ -70,7 +70,7 @@
       }
       return;
     }
-    if (!saved || location.hash) return;
+    if (!saved || location.hash || view === "reminders") return;
     const restore = () => window.scrollTo({ top: saved.y, behavior: "instant" });
     restore();
     document.fonts.ready.then(restore);

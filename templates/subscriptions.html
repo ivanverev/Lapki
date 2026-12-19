@@ -1,0 +1,15 @@
+<fieldset class="subscription-list">
+  <legend>Напоминания по питомцам</legend>
+  {% if pets %}
+    <p class="muted">Выберите питомцев. В Telegram будут видны кличка, время, препарат, доза и указания из назначения.</p>
+    {% for pet in pets %}
+      <label class="pet-line">
+        {% include "pets/avatar.html" %}
+        <span>{{ pet.name }}<small>{% if pet.owner_id == user.pk %}Мой питомец{% else %}Семейный доступ{% endif %}</small></span>
+        <input type="checkbox" name="pet" value="{{ pet.pk }}" {% if pet.pk in selected %}checked{% endif %}>
+      </label>
+    {% endfor %}
+  {% else %}
+    <p>Питомцев пока нет. После подключения <a href="{% url 'new_pet' %}">добавьте питомца</a> и выберите его здесь.</p>
+  {% endif %}
+</fieldset>

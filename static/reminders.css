@@ -1,0 +1,210 @@
+.reminder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(345px, 1fr);
+  align-items: start;
+  gap: 20px;
+  max-width: 1180px
+}
+
+.reminder-layout p {
+  margin-bottom: 0
+}
+
+.reminder-layout summary {
+  font-weight: 750
+}
+
+.reminder-layout details p {
+  margin: 14px 0
+}
+
+.reminder-head,
+.setup-step,
+.reminder-tips p {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start
+}
+
+.reminder-head {
+  align-items: center;
+  flex-wrap: wrap
+}
+
+.reminder-head>div {
+  flex: 1 1 165px
+}
+
+.reminder-head h2 {
+  margin-bottom: 3px
+}
+
+.reminder-head a,
+.reminder-tips p,
+.setup-step p,
+.subscription-list p {
+  font-size: 14px
+}
+
+.reminder-head a {
+  font-weight: 600
+}
+
+.reminder-tips p {
+  margin-top: 16px
+}
+
+.reminder-tips .icon {
+  color: var(--green)
+}
+
+.setup-step {
+  border-top: 1px solid var(--line);
+  padding-top: 18px
+}
+
+.setup-step>span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  background: var(--mint);
+  color: var(--green);
+  font-weight: 800;
+  border-radius: 50%
+}
+
+.setup-step p {
+  margin: 6px 0 14px;
+  color: var(--muted)
+}
+
+.setup-step h3,
+.setup-step label {
+  font-size: 16px;
+  line-height: 1.65;
+  font-weight: 800
+}
+
+#pair-code {
+  max-width: 210px;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: .3em;
+  padding-left: 18px;
+  font-variant-numeric: tabular-nums
+}
+
+.subscription-list legend {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -.025em
+}
+
+.subscription-list p,
+.following h2 {
+  margin-bottom: 14px
+}
+
+.subscription-list label {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer
+}
+
+.subscription-list label:last-child,
+.following .line:last-child {
+  padding-bottom: 0
+}
+
+.subscription-list .pet-photo {
+  width: 44px;
+  height: 44px
+}
+
+.subscription-list input {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  margin-left: auto;
+  accent-color: var(--green)
+}
+
+.following time {
+  flex: none;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums
+}
+
+.following small {
+  display: block
+}
+
+.following .icon {
+  margin-left: auto
+}
+
+.chat-preview {
+  background: #e4f2ee
+}
+
+.chat-bubble {
+  margin-top: 18px;
+  background: white;
+  padding: 16px 18px;
+  font-size: 14px;
+  border-radius: 16px 16px 16px 4px
+}
+
+.chat-bubble strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 3px
+}
+
+.chat-buttons {
+  margin-top: 5px;
+  display: grid;
+  gap: 5px;
+  grid-template-columns: 1fr 1fr
+}
+
+.chat-buttons span {
+  text-align: center;
+  padding: 10px 4px;
+  background: #cce5dd;
+  color: #155347;
+  font-size: 13px;
+  font-weight: 750;
+  border-radius: 8px
+}
+
+.chat-buttons span:last-child {
+  grid-column: span 2
+}
+
+@media(max-width: 1080px) {
+  .reminder-layout {
+    grid-template-columns: 1fr;
+    max-width: 700px
+  }
+}
+
+@media(max-width: 480px) {
+  .reminder-layout,
+  .reminder-layout .stack {
+    gap: 14px
+  }
+
+  .reminder-head h2,
+  .reminder-layout h2 {
+    font-size: 18px
+  }
+
+  .reminder-layout button.primary,
+  .setup-step .btn {
+    width: 100%
+  }
+}
