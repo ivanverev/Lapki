@@ -71,8 +71,9 @@ def pet(request, pk):
 
 
 @require_POST
+@transaction.atomic
 def revoke(request, pk, member):
-    animal = get_object_or_404(request.user.pets, pk=pk)
+    animal = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
     get_object_or_404(animal.access, pk=member).delete()
     messages.success(request, "Доступ отозван. История записей сохранена.")
     return redirect("pet", pk)
@@ -153,6 +154,14 @@ def diary(request, pk):
 
 
 def observation(request, pk, entry=None):
+    if request.method == "POST":
+        with transaction.atomic():
+            get_object_or_404(Pet.objects.select_for_update().only("pk"), pk=pk)
+            return _observation(request, pk, entry)
+    return _observation(request, pk, entry)
+
+
+def _observation(request, pk, entry):
     animal = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
     editing = entry is not None
     submitted = request.method == "POST"

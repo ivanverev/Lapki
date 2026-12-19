@@ -54,7 +54,7 @@ def intake(request, pk):
             if mark(row.pk, request.user, **form.cleaned_data):
                 messages.success(request, "Отметка сохранена.")
                 return redirect(back)
-            row.refresh_from_db()
+            row = get_object_or_404(accessible(request.user), pk=pk)
             form = None
     if request.method == "POST" and row.marked_by_id:
         messages.info(request, "Этот приём уже отмечен. Сохранён первый результат.")

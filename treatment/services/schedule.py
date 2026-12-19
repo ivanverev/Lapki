@@ -5,6 +5,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from pets.models import Pet
+
 from ..models import Intake, Prescription
 
 
@@ -86,6 +88,7 @@ def close(pk):
     rx.intakes.filter(status="planned", planned_at__gt=rx.closed_at).update(status="cancelled")
 
 
+@transaction.atomic
 def mark(pk, user, status, actual_at=None):
     now = timezone.now()
     if (
@@ -94,6 +97,14 @@ def mark(pk, user, status, actual_at=None):
         or (actual_at and actual_at > now)
     ):
         raise ValidationError("Проверьте результат и фактическое время.")
-    return Intake.objects.filter(pk=pk, status="planned", planned_at__lte=now).update(
-        status=status, actual_at=actual_at, marked_by=user, marked_at=now
+    pet_id = (
+        Intake.objects.filter(pk=pk).values_list("prescription__course__pet_id", flat=True).first()
     )
+    if pet_id is None or not Pet.objects.select_for_update().filter(pk=pet_id).first():
+        return 0
+    return Intake.objects.filter(
+        pk=pk,
+        prescription__course__pet__in=Pet.objects.visible(user),
+        status="planned",
+        planned_at__lte=now,
+    ).update(status=status, actual_at=actual_at, marked_by=user, marked_at=now)
