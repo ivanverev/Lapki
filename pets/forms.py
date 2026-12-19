@@ -108,7 +108,11 @@ class ObservationValidationMixin:
 
     def clean(self):
         data = super().clean()
-        if not any(data.get(key) for key in ("weight_kg", "appetite", "activity", "note")):
+        if (
+            not self.errors
+            and data.get("weight_kg") is None
+            and not any(data.get(key) for key in ("appetite", "activity", "note"))
+        ):
             raise forms.ValidationError(
                 "Заполните хотя бы один показатель или добавьте комментарий."
             )
@@ -119,10 +123,16 @@ class ObservationForm(ObservationValidationMixin, SaveOnceForm):
     class Meta:
         model = Observation
         fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]
-        widgets = {"observed_at": datetime_input(), "note": forms.Textarea(attrs={"rows": 3})}
+        localized_fields = ["weight_kg"]
+        widgets = {
+            "observed_at": datetime_input(),
+            "weight_kg": forms.TextInput(attrs={"inputmode": "decimal"}),
+            "note": forms.Textarea(attrs={"rows": 3}),
+        }
 
 
 class ObservationAdminForm(ObservationValidationMixin, forms.ModelForm):
     class Meta:
         model = Observation
         fields = "__all__"
+        localized_fields = ["weight_kg"]

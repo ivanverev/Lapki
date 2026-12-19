@@ -272,6 +272,37 @@ class DiaryTests(TestCase):
 
         self.assertEqual(visible_pets(self.family).get(pk=self.pet.pk).weight, Decimal("4.000"))
 
+    def test_weight_accepts_a_comma_or_a_point_on_create_and_edit(self):
+        create = reverse("observe", args=[self.pet.pk])
+        data = {
+            "submission_id": uuid4(),
+            "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+            "weight_kg": "4,025",
+        }
+        self.assertContains(self.client.get(create), 'inputmode="decimal"')
+        self.assertEqual(self.client.post(create, data).status_code, 302)
+        entry = self.pet.observations.get()
+        self.assertEqual(entry.weight_kg, Decimal("4.025"))
+        edit = reverse("edit_observation", args=[self.pet.pk, entry.pk])
+        self.assertContains(self.client.get(edit), 'value="4,025"')
+        page = self.client.post(edit, {**data, "weight_kg": "0.001"}, follow=True)
+        self.assertContains(page, "0,001 кг")
+        entry.refresh_from_db()
+        self.assertEqual(entry.weight_kg, Decimal("0.001"))
+
+    def test_invalid_weight_only_reports_the_field_error(self):
+        url = reverse("observe", args=[self.pet.pk])
+        for weight in ("0", "-1", "4,0001", "1,2.3", "NaN"):
+            with self.subTest(weight=weight):
+                data = {
+                    "submission_id": uuid4(),
+                    "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
+                    "weight_kg": weight,
+                }
+                page = self.client.post(url, data)
+                self.assertEqual(set(page.context["form"].errors), {"weight_kg"})
+        self.assertFalse(self.pet.observations.exists())
+
     def test_only_repeated_submissions_of_the_same_form_are_ignored(self):
         url = reverse("observe", args=[self.pet.pk])
         first = self.client.get(url)
@@ -357,6 +388,22 @@ class DiaryTests(TestCase):
 
 
 class ObservationAdminTests(TestCase):
+    def test_admin_accepts_localized_weight(self):
+        admin = get_user_model().objects.create_superuser("vet-admin")
+        self.client.force_login(admin)
+        pet = admin.pets.create(name="Луна", species="cat")
+        fields = {
+            "pet": pet.pk,
+            "author": admin.pk,
+            "observed_at_0": str(timezone.localdate() - timedelta(days=1)),
+            "observed_at_1": "12:00",
+            "weight_kg": "4,1",
+            "_save": "Save",
+        }
+        response = self.client.post(reverse("admin:pets_observation_add"), fields)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(pet.observations.get().weight_kg, Decimal("4.1"))
+
     def test_empty_and_future_observations_are_rejected(self):
         admin = get_user_model().objects.create_superuser("vet-admin")
         self.client.force_login(admin)
