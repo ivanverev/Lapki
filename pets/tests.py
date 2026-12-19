@@ -223,6 +223,36 @@ class PetEditingTests(TestCase):
         self.assertFalse(owner.pets.exists())
 
 
+class SectionNavigationTests(TestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_user("owner")
+        self.member = get_user_model().objects.create_user("member")
+        self.pet = self.owner.pets.create(name="Ириска", species="cat")
+        self.pet.access.create(user=self.member)
+        self.client.force_login(self.member)
+
+    def test_return_to_accessible_pet_and_preserve_report_filters(self):
+        self.member.pets.create(name="Бублик", species="dog")
+        today = timezone.localdate()
+        course = self.pet.courses.create(title="Курс", start_date=today, end_date=today)
+        filters = {"start_date": today, "end_date": today, "course": course.pk}
+        for section, view in (("pets", "pet"), ("diaries", "diary"), ("reports", "report")):
+            with self.subTest(section=section):
+                page = self.client.get(reverse(section), {"resume": self.pet.pk, **filters})
+                query = filters if view == "report" else None
+                self.assertRedirects(page, reverse(view, args=[self.pet.pk], query=query))
+
+    def test_stale_menu_links_fall_back_without_exposing_revoked_data(self):
+        self.pet.access.all().delete()
+        for section, view in (("pets", "pet"), ("diaries", "diary"), ("reports", "report")):
+            with self.subTest(section=section):
+                page = self.client.get(reverse(section), {"resume": self.pet.pk}, follow=True)
+                self.assertNotContains(page, self.pet.name)
+                self.assertEqual(
+                    self.client.get(reverse(view, args=[self.pet.pk])).status_code, 404
+                )
+
+
 class DiaryTests(TestCase):
     def setUp(self):
         self.owner = get_user_model().objects.create_user("owner")

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="{% static 'app.css' %}?v=reminders1">
     {% block styles %}{% endblock %}
     <script defer src="{% static 'app.js' %}?v=forms1"></script>
-    <script defer src="{% static 'navigation.js' %}?v=reminders1"></script>
+    <script defer src="{% static 'navigation.js' %}?v=resume2"></script>
     {% if charts %}<script defer
                            src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
   </head>
@@ -17,7 +17,7 @@
     {% if user.is_authenticated %}
       <aside class="sidebar no-print">
         <a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
-        <nav aria-label="Разделы">
+        <nav aria-label="Разделы" data-pet="{{ pet.pk|default:'' }}">
           <a href="/" {% if section == 'today' %}aria-current="page"{% endif %}>{% icon 'house' %}Сегодня</a>
           <a href="{% url 'calendar' %}"
              {% if section == 'calendar' %}aria-current="page"{% endif %}>{% icon 'calendar-days' %}Календарь</a>

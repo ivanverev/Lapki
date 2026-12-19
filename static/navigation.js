@@ -20,15 +20,27 @@
   const nav = document.querySelector("nav");
   const active = nav?.querySelector('[aria-current="page"]');
   const landing = ["today", "calendar", "pets", "pet", "diaries", "diary", "reports", "report"];
-  if (active && landing.includes(view)) state.sections[active.pathname] = page;
+  function rememberSection() {
+    if (!active || !landing.includes(view)) return;
+    const root = active.pathname;
+    if (nav.dataset.pet) {
+      // Resolve the previous pet against current access when the link is opened.
+      const query = new URLSearchParams(location.search);
+      query.set("resume", nav.dataset.pet);
+      state.sections[root] = root + "?" + query;
+    } else {
+      state.sections[root] = view === "calendar" ? page : root;
+    }
+  }
+  rememberSection();
 
   // Clicking the active section still opens its index (for example all pets).
   const defaults = new Map([...nav.querySelectorAll("a")].map(a => [a, a.pathname]));
   function updateLinks() {
     for (const [link, root] of defaults) {
-      const target = state.sections[root];
-      link.href = link !== active && target && new URL(target, location.origin).origin === location.origin
-        ? target : root;
+      const target = new URL(state.sections[root] || root, location.origin);
+      link.href = link !== active && target.origin === location.origin && target.pathname === root
+        ? target.href : root;
     }
   }
   updateLinks();
@@ -65,7 +77,7 @@
       const latest = JSON.parse(sessionStorage.getItem(key));
       if (latest?.user === user) {
         state = latest;
-        if (active && landing.includes(view)) state.sections[active.pathname] = page;
+        rememberSection();
         updateLinks();
       }
       return;
@@ -91,7 +103,8 @@
     const { deletePet, petPath } = deletePetForm.dataset;
     for (const [section, target] of Object.entries(state.sections)) {
       const url = new URL(target, location.origin);
-      if (url.pathname.startsWith(petPath) || url.searchParams.get("pet") === deletePet) {
+      if (url.pathname.startsWith(petPath) || url.searchParams.get("pet") === deletePet ||
+          url.searchParams.get("resume") === deletePet) {
         delete state.sections[section];
       }
     }

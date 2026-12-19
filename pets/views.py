@@ -37,6 +37,17 @@ def pets(request, section="pets"):
         "diary": ("Дневник", "diary"),
         "reports": ("Отчёты", "report"),
     }[section]
+    # A pet saved in this tab can have been deleted or unshared since the last visit.
+    resume = request.GET.get("resume")
+    if resume:
+        selected = next((pet for pet in animals if str(pet.pk) == resume), None)
+        if selected:
+            filters = {}
+            if target == "report":
+                for key in ("start_date", "end_date", "course"):
+                    if key in request.GET:
+                        filters[key] = request.GET[key]
+            return redirect(reverse(target, args=[selected.pk], query=filters))
     if section != "pets" and len(animals) == 1:
         return redirect(target, animals[0].pk)
     return render(
