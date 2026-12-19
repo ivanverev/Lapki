@@ -1,7 +1,9 @@
 from datetime import date, time, timedelta
 from decimal import Decimal
+from html import escape
 from io import StringIO
 from unittest.mock import patch
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -338,6 +340,24 @@ class FamilyTests(TestCase):
         self.assertEqual(week.context["form"].cleaned_data["date"], selected)
         self.assertEqual(week.context["form"].cleaned_data["pet"], self.pet)
         self.assertEqual(current.context["start"], DAY)
+
+    def test_report_pet_switch_preserves_period_without_old_course(self):
+        other = self.owner.pets.create(name="Туча", species="dog")
+        start, end = DAY - timedelta(days=5), DAY - timedelta(days=2)
+        params = {"start_date": start.isoformat(), "end_date": end.isoformat()}
+        response = self.client.get(
+            reverse("report", args=[self.pet.pk]), {**params, "course": self.c.pk}
+        )
+        self.assertEqual(response.context["course"], self.c)
+        switch = reverse("report", args=[other.pk]) + "?" + urlencode(params)
+        self.assertContains(response, f'href="{escape(switch)}"')
+        switched = self.client.get(switch)
+        printed = self.client.get(switched.context["other_url"])
+        for page in (switched, printed):
+            self.assertEqual(page.context["pet"], other)
+            self.assertEqual((page.context["start"], page.context["end"]), (start, end))
+            self.assertIsNone(page.context["course"])
+        self.assertTrue(printed.context["printing"])
 
     def test_day_calendar_status_and_order(self):
         self.publish()

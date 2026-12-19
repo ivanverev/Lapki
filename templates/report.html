@@ -11,7 +11,7 @@
 {% endif %}
 </header>
 {% if not printing or not start %}
-  {% include "pets/switch.html" with target="report" %}
+  {% include "pets/switch.html" with target="report" query=switch_query %}
   <form class="panel filters space no-print" method="get">
     {{ form.as_div }}
     <button class="primary">Сформировать</button>

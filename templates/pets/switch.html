@@ -1,6 +1,6 @@
 {% if animals|length > 1 %}
   <div class="actions space no-print">
     {% for animal in animals %}<a class="btn {% if animal == pet %}selected{% endif %}"
-                                  href="{% url target animal.pk %}">{{ animal }}</a>{% endfor %}
+                                  href="{% url target animal.pk %}{% if query and animal != pet %}?{{ query }}{% elif query and animal == pet and request.GET %}?{{ request.GET.urlencode }}{% endif %}">{{ animal }}</a>{% endfor %}
   </div>
 {% endif %}

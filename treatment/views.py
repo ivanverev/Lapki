@@ -1,4 +1,5 @@
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
@@ -79,6 +80,7 @@ def report(request, pk, printing=False):
         "animals": visible_pets(request.user),
         "printing": printing,
         "form": form,
+        "switch_query": urlencode({k: params[k] for k in ("start_date", "end_date")}),
         "other_url": reverse("report" if printing else "print_report", args=[pk])
         + "?"
         + params.urlencode(),
