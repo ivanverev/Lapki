@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from .forms import ObservationAdminForm
 from .models import Observation, Pet, PetAccess
 
 
@@ -18,5 +19,6 @@ class AccessAdmin(admin.ModelAdmin):
 
 @admin.register(Observation)
 class ObservationAdmin(admin.ModelAdmin):
+    form = ObservationAdminForm
     list_display = ("pet", "author", "observed_at", "weight_kg", "appetite", "activity")
     search_fields = ("pet__name", "author__username", "note")

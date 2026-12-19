@@ -16,7 +16,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .forms import PetForm
-from .models import Pet
+from .models import Observation, Pet
 from .queries import visible_pets
 
 
@@ -338,3 +338,33 @@ class DiaryTests(TestCase):
         pet = Pet.objects.get(name="Бублик")
         self.assertEqual(pet.owner, self.family)
         self.assertRedirects(response, reverse("pet", args=[pet.pk]))
+
+
+
+class ObservationAdminTests(TestCase):
+    def test_empty_and_future_observations_are_rejected(self):
+        admin = get_user_model().objects.create_superuser("vet-admin")
+        self.client.force_login(admin)
+        pet = admin.pets.create(name="Ириска", species="cat")
+        past = str(timezone.localdate() - timedelta(days=1))
+        future = str(timezone.localdate() + timedelta(days=1))
+        fields = {
+            "pet": pet.pk,
+            "author": admin.pk,
+            "observed_at_0": past,
+            "observed_at_1": "12:00:00",
+            "note": "",
+            "_save": "Save",
+        }
+        url = reverse("admin:pets_observation_add")
+        response = self.client.post(url, fields)
+        self.assertIn("__all__", response.context["adminform"].form.errors)
+        response = self.client.post(url, {**fields, "observed_at_0": future, "note": "Note"})
+        self.assertIn("observed_at", response.context["adminform"].form.errors)
+        self.assertFalse(Observation.objects.exists())
+        self.assertEqual(self.client.post(url, {**fields, "note": "Note"}).status_code, 302)
+        entry = Observation.objects.get()
+        response = self.client.post(reverse("admin:pets_observation_change", args=[entry.pk]), fields)
+        self.assertIn("__all__", response.context["adminform"].form.errors)
+        entry.refresh_from_db()
+        self.assertEqual(entry.note, "Note")

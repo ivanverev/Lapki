@@ -90,12 +90,7 @@ class ShareForm(forms.Form):
         return user
 
 
-class ObservationForm(SaveOnceForm):
-    class Meta:
-        model = Observation
-        fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]
-        widgets = {"observed_at": datetime_input(), "note": forms.Textarea(attrs={"rows": 3})}
-
+class ObservationValidationMixin:
     def clean_observed_at(self):
         value = self.cleaned_data["observed_at"]
         if value > timezone.now():
@@ -109,3 +104,16 @@ class ObservationForm(SaveOnceForm):
                 "Заполните хотя бы один показатель или добавьте комментарий."
             )
         return data
+
+
+class ObservationForm(ObservationValidationMixin, SaveOnceForm):
+    class Meta:
+        model = Observation
+        fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]
+        widgets = {"observed_at": datetime_input(), "note": forms.Textarea(attrs={"rows": 3})}
+
+
+class ObservationAdminForm(ObservationValidationMixin, forms.ModelForm):
+    class Meta:
+        model = Observation
+        fields = "__all__"
