@@ -1,0 +1,573 @@
+import json
+import re
+from datetime import date, time, timedelta
+from io import BytesIO, StringIO
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
+
+from pets.models import Pet, PetAccess
+from treatment.models import Course, Prescription, PrescriptionSlot
+from treatment.services import schedule
+
+from . import accounts, bot, delivery, telegram
+from .models import BotUpdate, Pairing, Reminder, Subscription, TelegramAccount
+
+DAY = date(2026, 12, 21)
+AT = schedule.midnight(DAY) + timedelta(minutes=5)
+SETTINGS = {
+    "TELEGRAM_BOT_TOKEN": "dummy-token",
+    "TELEGRAM_BOT_USERNAME": "LapkiTestBot",
+    "LAPKI_SITE_URL": "https://example.org",
+    "TELEGRAM_WEBHOOK_SECRET": "w" * 36,
+    "TELEGRAM_DISPATCH_SECRET": "d" * 36,
+    "PASSWORD_HASHERS": ["django.contrib.auth.hashers.MD5PasswordHasher"],
+}
+
+
+def incoming(text, chat=1001, number=1, kind="private"):
+    return {
+        "update_id": number,
+        "message": {
+            "from": {"id": chat, "username": "lapki_user"},
+            "chat": {"type": kind, "id": chat},
+            "text": text,
+        },
+    }
+
+
+def callback(item, action, number=1, chat=None):
+    chat = chat or item.subscription.account.chat_id
+    return {
+        "update_id": number,
+        "callback_query": {
+            "id": str(number),
+            "data": f"{item.pk}:{action}",
+            "from": {"id": chat},
+            "message": {"chat": {"id": chat, "type": "private"}, "message_id": item.message_id},
+        },
+    }
+
+
+@override_settings(**SETTINGS)
+class ReminderTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner, cls.family, cls.other = [
+            get_user_model().objects.create_user(name) for name in ("owner", "family", "other")
+        ]
+        cls.pet = Pet.objects.create(owner=cls.owner, name="Луна & Марс", species="cat")
+        cls.access = PetAccess.objects.create(user=cls.family, pet=cls.pet)
+        cls.other_pet = Pet.objects.create(owner=cls.other, name="Друг", species="dog")
+        cls.course = Course.objects.create(
+            pet=cls.pet, title="Проверка", start_date=DAY, end_date=DAY
+        )
+        cls.rx = Prescription.objects.create(
+            course=cls.course,
+            start_date=DAY,
+            end_date=DAY,
+            medicine_name="Тест <А>",
+            dose_text="1 порция",
+            directions="Только по назначению <врача>.",
+        )
+        for hour in (0, 8):
+            PrescriptionSlot.objects.create(
+                prescription=cls.rx, weekday=DAY.weekday(), local_time=time(hour, 5)
+            )
+        with patch("django.utils.timezone.now", return_value=AT - timedelta(hours=2)):
+            schedule.publish(cls.rx.pk)
+        cls.row = cls.rx.intakes.first()
+
+    def setUp(self):
+        clock = patch("django.utils.timezone.now", return_value=AT)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+        api = patch("reminders.telegram.call", return_value={"message_id": 88})
+        self.api = api.start()
+        self.addCleanup(api.stop)
+        self.client.force_login(self.owner)
+        self.url = reverse("reminders")
+
+    def connect(self, family=False):
+        before = AT - timedelta(hours=1)
+        account = TelegramAccount.objects.create(
+            user=self.family if family else self.owner,
+            chat_id=2002 if family else 1001,
+            enabled_since=before,
+        )
+        accounts.set_subscriptions(account, [self.pet.pk])
+        account.subscriptions.update(started_at=before)
+        return account
+
+    def send(self):
+        self.connect()
+        delivery.dispatch()
+        return Reminder.objects.get()
+
+    def received(self, method="sendMessage"):
+        return [call.kwargs for call in self.api.call_args_list if call.args[0] == method]
+
+
+class LinkTests(ReminderTestCase):
+    def test_badge_works_without_telegram_and_respects_access(self):
+        page = self.client.get(self.url)
+        self.assertContains(page, "Сегодня без отметки · 1")
+        self.assertContains(page, "Луна &amp; Марс")
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(self.url), "Сегодня без отметки")
+        self.client.force_login(self.family)
+        self.assertContains(self.client.get(self.url), "Сегодня без отметки · 1")
+        schedule.mark(self.row.pk, self.owner, "taken", AT)
+        self.assertNotContains(self.client.get(self.url), "Сегодня без отметки")
+
+    def begin(self):
+        page = self.client.post(self.url, {"action": "connect"}, follow=True)
+        self.assertContains(page, "Подтвердить подключение")
+        self.assertNotContains(page, "dummy-token")
+        self.assertNotContains(page, "Друг")
+        self.assertIn("no-store", page.headers["Cache-Control"])
+        return re.search(r"https://t.me/LapkiTestBot\?start=([\w-]+)", page.content.decode())[1]
+
+    def test_pairing_requires_private_start_and_code_in_same_site_account(self):
+        token = self.begin()
+        self.assertNotEqual(token, Pairing.objects.get().token_hash)
+        bot.handle_update(incoming(f"/start {token}", kind="group"))
+        self.api.assert_not_called()
+        bot.handle_update(incoming(f"/start {token}", number=2))
+        code = re.search(r"<code>([0-9]{6})</code>", self.received()[0]["text"])[1]
+        self.assertFalse(TelegramAccount.objects.exists())
+        self.assertIsNone(accounts.claim(token, 3003, ""))
+        self.assertTrue(accounts.confirm(self.other, token, code, []))
+        data = {"action": "confirm", "code": code, "pet": [self.pet.pk]}
+        page = self.client.post(self.url, data, follow=True)
+        self.assertContains(page, "@lapki_user")
+        self.assertContains(page, "08:05")
+        self.assertNotContains(page, token)
+        self.assertFalse(Pairing.objects.exists())
+        account = TelegramAccount.objects.get(user=self.owner)
+        self.assertEqual(account.chat_id, 1001)
+        self.assertEqual(account.subscriptions.get().pet, self.pet)
+        self.assertIsNone(accounts.claim(accounts.start_pairing(self.other), 1001, ""))
+        self.client.post(self.url, {"action": "disconnect"})
+        self.assertFalse(TelegramAccount.objects.exists())
+        self.assertTrue(self.rx.intakes.exists())
+
+    def test_expired_rotated_and_cancelled_links(self):
+        token, rotated = self.begin(), self.begin()
+        self.assertIsNone(accounts.claim(token, 1001, ""))
+        self.clock.return_value += timedelta(minutes=10)
+        self.assertIsNone(accounts.claim(rotated, 1001, ""))
+        current = self.begin()
+        self.client.post(self.url, {"action": "cancel"})
+        self.assertIsNone(accounts.claim(current, 1001, ""))
+
+    def test_pin_attempt_limit_and_expiry(self):
+        token = self.begin()
+        code = accounts.claim(token, 1001, "")
+        for _ in range(5):
+            self.assertTrue(accounts.confirm(self.owner, token, "wrong", []))
+        self.assertFalse(Pairing.objects.exists())
+        self.assertTrue(accounts.confirm(self.owner, token, code, []))
+        token = self.begin()
+        code = accounts.claim(token, 1001, "")
+        self.clock.return_value += timedelta(minutes=11)
+        self.assertTrue(accounts.confirm(self.owner, token, code, []))
+
+    def test_login_csrf_and_pet_scope(self):
+        self.assertRedirects(Client().get(self.url), "/login/?next=/reminders/")
+        protected = Client(enforce_csrf_checks=True)
+        protected.force_login(self.owner)
+        self.assertEqual(protected.post(self.url, {"action": "connect"}).status_code, 403)
+        account = self.connect()
+        self.client.post(self.url, {"action": "save", "pet": [self.other_pet.pk]})
+        self.assertEqual(account.subscriptions.get().pet, self.pet)
+        self.client.post(self.url, {"action": "save"})
+        self.assertFalse(account.subscriptions.exists())
+
+    @override_settings(TELEGRAM_BOT_TOKEN="")
+    def test_site_without_credentials(self):
+        response = self.client.post(self.url, {"action": "connect"}, follow=True)
+        self.assertContains(response, "бот пока не настроен")
+        self.assertFalse(Pairing.objects.exists())
+        self.assertNotContains(response, "https://t.me/")
+        self.api.assert_not_called()
+
+    def test_test_message_has_cooldown_and_no_intake_data(self):
+        self.connect()
+        for _ in range(2):
+            self.client.post(self.url, {"action": "test"})
+        self.assertEqual(len(self.received()), 1)
+        self.assertNotIn("Луна", self.received()[0]["text"])
+        self.assertFalse(Reminder.objects.exists())
+
+    def test_wrong_code_preserves_opt_out(self):
+        token = self.begin()
+        accounts.claim(token, 1001, "")
+        page = self.client.post(self.url, {"action": "confirm", "code": "invalid"}, follow=True)
+        self.assertContains(page, "Код не подошёл")
+        self.assertNotContains(page, "checked")
+
+    def test_site_warns_if_scheduler_offline_even_after_successful_test(self):
+        self.connect()
+        delivery.dispatch()
+        self.assertNotContains(self.client.get(self.url), "не запускалась")
+        self.clock.return_value += timedelta(minutes=4)
+        self.client.post(self.url, {"action": "test"})
+        self.assertContains(self.client.get(self.url), "Рассылка не запускалась")
+        delivery.dispatch()
+        self.assertNotContains(self.client.get(self.url), "не запускалась")
+
+
+class DeliveryTests(ReminderTestCase):
+    def test_schedule_local_midnight_two_recipients_single_delivery(self):
+        self.connect()
+        self.connect(family=True)
+        self.clock.return_value -= timedelta(seconds=1)
+        delivery.dispatch()
+        self.api.assert_not_called()
+        self.clock.return_value = AT
+        call_command("telegram_bot", once=True)
+        delivery.dispatch()
+        self.assertCountEqual([c["chat_id"] for c in self.received()], [1001, 2002])
+        self.assertEqual(Reminder.objects.filter(state="sent").count(), 2)
+        card = self.received()[0]
+        self.assertIn("21.12, 00:05", card["text"])
+        self.assertIn("Луна &amp; Марс", card["text"])
+        self.assertIn("Тест &lt;А&gt;", card["text"])
+        self.assertIn("1 порция", card["text"])
+        self.assertIn("&lt;врача&gt;", card["text"])
+        buttons = card["reply_markup"]["inline_keyboard"]
+        self.assertEqual(buttons[-1][0]["url"], f"https://example.org/intakes/{self.row.pk}/")
+        self.assertLessEqual(len(buttons[0][0]["callback_data"].encode()), 64)
+
+    def test_overlapping_workers_do_not_double_send(self):
+        self.connect()
+        delivery.enqueue(AT)
+        pk = Reminder.objects.get().pk
+        self.assertIsNotNone(delivery.claim_delivery(pk, AT))
+        delivery.dispatch()
+        self.api.assert_not_called()
+        self.clock.return_value += timedelta(minutes=1)
+        delivery.dispatch()
+        delivery.deliver(pk)
+        self.assertEqual(len(self.received()), 1)
+        self.assertFalse(self.received("editMessageText"))
+        self.assertEqual(Reminder.objects.get().state, "sent")
+
+    def test_marked_closed_and_cancelled_are_not_sent(self):
+        self.connect()
+        delivery.enqueue(AT)
+        self.assertTrue(schedule.mark(self.row.pk, self.owner, "taken", AT))
+        schedule.close(self.rx.pk)
+        delivery.dispatch()
+        self.clock.return_value += timedelta(hours=8)
+        delivery.dispatch()
+        self.api.assert_not_called()
+
+    def test_no_backfill_on_late_start_or_resume(self):
+        account = self.connect()
+        self.clock.return_value += timedelta(minutes=16)
+        delivery.dispatch()
+        accounts.set_enabled(account, False)
+        self.clock.return_value = AT + timedelta(hours=8)
+        delivery.dispatch()
+        self.clock.return_value += timedelta(seconds=1)
+        accounts.set_enabled(account, True)
+        delivery.dispatch()
+        self.api.assert_not_called()
+
+    def test_telegram_rate_limit_and_retry(self):
+        self.connect()
+        self.api.side_effect = telegram.TelegramError(429, 60)
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().next_try, AT + timedelta(minutes=1))
+        self.api.side_effect = None
+        self.clock.return_value += timedelta(seconds=59)
+        delivery.dispatch()
+        self.assertEqual(self.api.call_count, 1)
+        self.clock.return_value += timedelta(seconds=1)
+        delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().state, "sent")
+        self.assertEqual(self.api.call_count, 2)
+
+    def test_blocked_bot_pauses_delivery_and_does_not_stop_others(self):
+        first = self.connect()
+        self.connect(family=True)
+        self.api.side_effect = [telegram.TelegramError(403), {"message_id": 15}]
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        first.refresh_from_db()
+        self.assertTrue(first.blocked)
+        self.assertIsNone(first.enabled_since)
+        self.assertEqual(Reminder.objects.filter(state="sent").count(), 1)
+
+    def test_snooze_once_and_only_for_me(self):
+        self.connect()
+        self.connect(family=True)
+        delivery.dispatch()
+        item = Reminder.objects.get(subscription__account__chat_id=1001)
+        for n in (1, 2):
+            bot.handle_update(callback(item, "later", n))
+        self.assertEqual(Reminder.objects.filter(repeat=True).count(), 1)
+        self.clock.return_value += timedelta(minutes=9)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 2)
+        self.clock.return_value += timedelta(minutes=1)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 3)
+        self.assertEqual(self.received()[-1]["chat_id"], 1001)
+        self.assertNotIn("через 10", str(self.received()[-1]["reply_markup"]))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.planned_at, AT)
+        self.assertEqual(self.row.status, "planned")
+
+    def test_site_mark_cancels_repeat_and_updates_card(self):
+        item = self.send()
+        bot.handle_update(callback(item, "later"))
+        self.client.post(reverse("intake", args=[self.row.pk]), {"status": "skipped"})
+        self.clock.return_value += timedelta(minutes=10)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        self.assertIn("Пропущен", self.received("editMessageText")[-1]["text"])
+        self.assertIn("owner", self.received("editMessageText")[-1]["text"])
+
+    def test_snoozed_card_can_still_be_marked_without_site(self):
+        item = self.send()
+        bot.handle_update(callback(item, "later"))
+        prompt = self.received("editMessageText")[-1]
+        self.assertIn("Повтор в 00:15", prompt["text"])
+        self.assertIn("Выполнен", str(prompt["reply_markup"]))
+        self.assertNotIn("через 10", str(prompt["reply_markup"]))
+        bot.handle_update(callback(item, "taken", 2))
+        bot.handle_update(callback(item, "confirm_taken", 3))
+        self.clock.return_value += timedelta(minutes=10)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        self.assertEqual(len(self.received("editMessageText")), 3)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "taken")
+
+    def test_deleting_pet_revokes_pending_messages_and_buttons(self):
+        item = self.send()
+        bot.handle_update(callback(item, "later"))
+        self.pet.delete()
+        self.assertFalse(Reminder.objects.exists())
+        bot.handle_update(callback(item, "taken", 2))
+        self.assertEqual(self.received("answerCallbackQuery")[-1]["text"], bot.UNAVAILABLE)
+        self.clock.return_value += timedelta(minutes=10)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_revocation_removes_subscription_pending_repeat_and_access(self):
+        self.connect(family=True)
+        delivery.dispatch()
+        item = Reminder.objects.get()
+        bot.handle_update(callback(item, "later"))
+        self.access.delete()
+        self.assertFalse(Subscription.objects.exists())
+        self.assertFalse(Reminder.objects.exists())
+        bot.handle_update(callback(item, "confirm_taken", 2))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        self.assertEqual(self.received("answerCallbackQuery")[-1]["text"], bot.UNAVAILABLE)
+        bot.handle_update(incoming("/today", 2002, 3))
+        self.assertNotIn("Луна", self.received()[-1]["text"])
+
+
+class BotTests(ReminderTestCase):
+    def test_confirm_requires_recent_matching_choice(self):
+        item = self.send()
+        bot.handle_update(callback(item, "confirm_taken", 1))
+        bot.handle_update(callback(item, "taken", 2))
+        bot.handle_update(callback(item, "confirm_skipped", 3))
+        bot.handle_update(callback(item, "back", 4))
+        bot.handle_update(callback(item, "confirm_taken", 5))
+        bot.handle_update(callback(item, "taken", 6))
+        self.clock.return_value += timedelta(minutes=6)
+        bot.handle_update(callback(item, "confirm_taken", 7))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+
+    def test_confirm_taken_from_bot_and_sync_other_chat(self):
+        self.connect()
+        self.connect(family=True)
+        delivery.dispatch()
+        item = Reminder.objects.get(subscription__account__chat_id=2002)
+        bot.handle_update(callback(item, "taken"))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        self.assertIn("Записать выполнение", self.received("editMessageText")[0]["text"])
+        bot.handle_update(callback(item, "back", 2))
+        self.clock.return_value += timedelta(minutes=2)
+        bot.handle_update(callback(item, "taken", 3))
+        bot.handle_update(callback(item, "confirm_taken", 4))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.actual_at, self.clock.return_value)
+        self.assertEqual(self.row.marked_by, self.family)
+        self.assertEqual(self.row.status, "taken")
+        delivery.dispatch()
+        edited = self.received("editMessageText")
+        self.assertTrue(any("Выполнен" in m["text"] and m["chat_id"] == 1001 for m in edited))
+        self.assertEqual(len(self.received("answerCallbackQuery")), 4)
+        self.assertContains(self.client.get(reverse("intake", args=[self.row.pk])), "family")
+
+    def test_skip_and_replayed_update_do_not_overwrite(self):
+        item = self.send()
+        bot.handle_update(callback(item, "skipped"))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        payload = callback(item, "confirm_skipped", 2)
+        bot.handle_update(payload)
+        bot.handle_update(payload)
+        bot.handle_update(callback(item, "confirm_taken", 3))
+        self.assertEqual(len(self.received("answerCallbackQuery")), 3)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "skipped")
+        self.assertIsNone(self.row.actual_at)
+        self.assertFalse(schedule.mark(self.row.pk, self.family, "taken", AT))
+
+    def test_rejects_foreign_chat_wrong_message_sender_and_inactive_user(self):
+        item = self.send()
+        bot.handle_update(callback(item, "confirm_taken", chat=4321))
+        wrong = callback(item, "confirm_skipped", 2)
+        wrong["callback_query"]["message"]["message_id"] += 1
+        bot.handle_update(wrong)
+        wrong = callback(item, "confirm_skipped", 3)
+        wrong["callback_query"]["from"]["id"] = 4321
+        bot.handle_update(wrong)
+        self.owner.is_active = False
+        self.owner.save()
+        bot.handle_update(callback(item, "confirm_taken", 4))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        self.assertFalse(self.received("editMessageText"))
+
+    def test_old_buttons_do_not_change_journal(self):
+        item = self.send()
+        self.clock.return_value += timedelta(hours=12)
+        bot.handle_update(callback(item, "confirm_taken"))
+        self.assertIn("Проверьте журнал", self.received("editMessageText")[-1]["text"])
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+
+    def test_closed_buttons_do_not_change_journal(self):
+        item = self.send()
+        bot.handle_update(callback(item, "skipped"))
+        schedule.close(self.rx.pk)
+        bot.handle_update(callback(item, "confirm_skipped", 2))
+        self.assertIn("закрыто", self.received("editMessageText")[-1]["text"])
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+
+    def test_bot_commands_and_site_share_settings(self):
+        account = self.connect()
+        bot.handle_update(incoming("/today"))
+        self.assertIn("Луна &amp; Марс", self.received()[-1]["text"])
+        self.assertIn("08:05", self.received()[-1]["text"])
+        bot.handle_update(incoming("/pause", number=2))
+        self.assertContains(self.client.get(self.url), "На паузе")
+        self.client.post(self.url, {"action": "resume"})
+        account.refresh_from_db()
+        self.assertEqual(account.enabled_since, AT)
+        self.client.post(self.url, {"action": "pause"})
+        bot.handle_update(incoming("/resume", number=3))
+        self.assertContains(self.client.get(self.url), "Включены")
+        bot.handle_update(incoming("/stop", number=4))
+        self.assertFalse(TelegramAccount.objects.exists())
+        self.assertFalse(Subscription.objects.exists())
+
+    def test_webhook_and_dispatch_have_separate_secrets_and_require_post(self):
+        self.connect()
+        client = Client(enforce_csrf_checks=True)
+        webhook = reverse("telegram_webhook")
+        dispatch = reverse("telegram_dispatch")
+        for path in (webhook, dispatch):
+            self.assertEqual(client.get(path).status_code, 405)
+            self.assertEqual(client.post(path).status_code, 403)
+        header = {"HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN": SETTINGS["TELEGRAM_WEBHOOK_SECRET"]}
+        self.assertEqual(client.post(dispatch, **header).status_code, 403)
+        self.assertEqual(
+            client.post(webhook, "oops", "application/json", **header).status_code, 400
+        )
+        for _ in range(2):
+            self.assertEqual(
+                client.post(webhook, incoming("/today"), "application/json", **header).status_code,
+                204,
+            )
+        self.assertEqual(BotUpdate.objects.count(), 1)
+        self.assertEqual(len(self.received()), 1)
+        result = client.post(dispatch, HTTP_X_LAPKI_KEY=SETTINGS["TELEGRAM_DISPATCH_SECRET"])
+        self.assertEqual(result.status_code, 204)
+        self.assertEqual(len(self.received()), 2)
+
+    @override_settings(TELEGRAM_DISPATCH_SECRET="", TELEGRAM_WEBHOOK_SECRET="")
+    def test_empty_secrets_never_allow_public_access(self):
+        for url in ("telegram_webhook", "telegram_dispatch"):
+            self.assertEqual(self.client.post(reverse(url)).status_code, 403)
+
+    def test_configure_webhook_and_register_commands(self):
+        self.api.return_value = {"username": "LapkiTestBot"}
+        call_command("telegram_bot", set_webhook=True, stdout=StringIO())
+        self.assertTrue(self.received("setMyCommands"))
+        self.assertEqual(
+            self.received("setWebhook")[0]["url"], "https://example.org/telegram/webhook/"
+        )
+        self.assertEqual(self.received("setWebhook")[0]["secret_token"], "w" * 36)
+
+    def test_poll_acknowledges_after_processing_and_dispatches_without_visitors(self):
+        self.connect()
+
+        def telegram_response(method, **kwargs):
+            if method == "getMe":
+                return {"username": "LapkiTestBot"}
+            if method == "getUpdates":
+                if "offset" not in kwargs:
+                    return [incoming("/settings", number=22)]
+                self.assertEqual(kwargs["offset"], 23)
+                raise KeyboardInterrupt
+            return {"message_id": 88}
+
+        self.api.side_effect = telegram_response
+        call_command("telegram_bot", stdout=StringIO())
+        self.assertEqual(len(self.received()), 2)
+        self.assertEqual(Reminder.objects.get().state, "sent")
+        self.assertTrue(BotUpdate.objects.filter(pk=22).exists())
+
+    @override_settings(TELEGRAM_BOT_TOKEN="")
+    def test_missing_credentials_stop_worker(self):
+        with self.assertRaises(CommandError):
+            call_command("telegram_bot")
+        self.api.assert_not_called()
+
+
+@override_settings(**SETTINGS)
+class ApiTests(SimpleTestCase):
+    @patch("reminders.telegram.build_opener")
+    def test_send_uses_post_and_json(self, opener):
+        request = opener.return_value.open
+        request.return_value = BytesIO(b'{"ok":true,"result":{"message_id":123}}')
+        self.assertEqual(telegram.send(101, "Проверка"), {"message_id": 123})
+        sent = request.call_args.args[0]
+        self.assertEqual(sent.get_method(), "POST")
+        self.assertTrue(sent.full_url.endswith("/sendMessage"))
+        self.assertEqual(json.loads(sent.data)["text"], "Проверка")
+
+    @patch("reminders.telegram.build_opener")
+    def test_transport_failure_and_429_do_not_expose_bot_token(self, opener):
+        request = opener.return_value.open
+        request.side_effect = URLError("dummy-token")
+        with self.assertRaises(telegram.TelegramError) as failure:
+            telegram.call("getMe")
+        self.assertNotIn("dummy-token", str(failure.exception))
+        body = BytesIO(b'{"ok":false,"error_code":429,"parameters":{"retry_after":42}}')
+        request.side_effect = HTTPError("dummy-token", 429, "err", {}, body)
+        with self.assertRaises(telegram.TelegramError) as failure:
+            telegram.call("getMe")
+        self.assertEqual(failure.exception.retry_after, 42)
+        self.assertNotIn("dummy-token", str(failure.exception))
