@@ -4,8 +4,6 @@ env/
 .env
 .env.*
 local_settings.py
-Доступ к демо.txt
-.qa/
 !.env.example
 __pycache__/
 *.py[cod]
@@ -21,9 +19,19 @@ staticfiles/
 .pytest_cache/
 .coverage
 .DS_Store
-
 .ruff_cache/
+
+# Local launchers, private notes and backups
+*.cmd
+.qa/
+/Кэш/
+/Резервные копии/
+Доступ к демо.txt
 /docs/ulearn/
+/docs/deploy.md
+/docs/telegram.md
 /введение.md
 /План проекта.md
 /Задачи проекта.md
+/Критерии проекта.md
+/Подготовка к защите.txt
