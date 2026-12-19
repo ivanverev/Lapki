@@ -12,7 +12,7 @@
 </header>
 <details class="month-filters" {% if form.cleaned_data.pet or form.cleaned_data.course or form.cleaned_data.status %}open{% endif %}>
   <summary>{% icon 'list-filter' %} Дата и фильтры</summary>
-  <form class="filters">{{ form.as_div }}<button class="primary">Показать</button><a href="{% url 'calendar' %}">Сбросить</a></form>
+  <form class="filters">{{ form.as_div }}<button class="primary">Показать</button><a href="{% url 'calendar' %}" data-calendar-reset>Сбросить</a></form>
   <div id="visibility" class="actions" aria-label="Видимые статусы"></div>
 </details>
 <div class="month-grid" style="--weeks:{{ weeks }}">

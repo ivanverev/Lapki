@@ -328,6 +328,17 @@ class FamilyTests(TestCase):
         self.assertIsNone(data["delta"])
         self.assertIsNone(data["delay"])
 
+    def test_current_month_week_switch_preserves_selected_date_and_filter(self):
+        url = reverse("calendar")
+        selected = DAY + timedelta(days=10)
+        month = self.client.get(url, {"mode": "month", "date": selected, "pet": self.pet.pk})
+        week = self.client.get(url + month.context["week_url"])
+        current = self.client.get(url + month.context["this_week"])
+        self.assertEqual(week.context["start"], DAY + timedelta(days=7))
+        self.assertEqual(week.context["form"].cleaned_data["date"], selected)
+        self.assertEqual(week.context["form"].cleaned_data["pet"], self.pet)
+        self.assertEqual(current.context["start"], DAY)
+
     def test_day_calendar_status_and_order(self):
         self.publish()
         for status, hour in (("due", "08:00"), ("upcoming", "20:00")):

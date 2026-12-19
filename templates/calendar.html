@@ -15,7 +15,7 @@
   <form class="panel filters space" method="get">
     {{ form.as_div }}
     <button class="primary">Показать</button>
-    <a class="btn" href="{% url 'calendar' %}">Сбросить</a>
+    <a class="btn" href="{% url 'calendar' %}" data-calendar-reset>Сбросить</a>
   </form>
   {% if days %}
     <header>

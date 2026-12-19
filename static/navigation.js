@@ -44,6 +44,7 @@
     }
   });
 
+  let resetPage = null;
   function save() {
     delete state.pages[page];
     state.pages[page] = {
@@ -51,12 +52,14 @@
       open: Boolean(filters?.open),
       hidden: buttons().filter(b => b.getAttribute("aria-pressed") === "false").map(b => b.textContent)
     };
+    if (resetPage !== null && state.pages[resetPage]) state.pages[resetPage].hidden = [];
     const pages = Object.keys(state.pages);
     if (pages.length > 100) delete state.pages[pages[0]];
     try { sessionStorage.setItem(key, JSON.stringify(state)); } catch {}
   }
   window.addEventListener("pagehide", save);
   window.addEventListener("pageshow", event => {
+    resetPage = null;
     if (event.persisted) {
       // A cached document may have older links than the pages visited since.
       const latest = JSON.parse(sessionStorage.getItem(key));
@@ -74,7 +77,13 @@
   });
   // Capture the position before navigating, including ordinary links back from a detail view.
   document.addEventListener("click", event => {
-    if (event.target.closest("a[href]")) save();
+    const link = event.target.closest("a[href]");
+    if (!link) return;
+    if (link.hasAttribute("data-calendar-reset") && !event.defaultPrevented &&
+        event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      resetPage = link.pathname + link.search;
+    }
+    save();
   }, true);
 
   const deletePetForm = document.querySelector("form[data-delete-pet]");

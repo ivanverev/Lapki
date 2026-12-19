@@ -51,8 +51,6 @@ def calendar_data(user, filters, params):
     if month:
         start = focus.replace(day=1)
         span = timedelta(days=monthrange(start.year, start.month)[1])
-        if start == today_date.replace(day=1):
-            focus = today_date
     first = start - timedelta(days=start.weekday()) if month else start
     stop = start + span
     if month:
