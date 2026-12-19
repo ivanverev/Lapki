@@ -1,7 +1,10 @@
+import json
 from collections import defaultdict
 from datetime import datetime, time, timedelta
+from hashlib import sha256
 
 from django.core.exceptions import ValidationError
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.utils import timezone
 
@@ -34,7 +37,22 @@ def events(start, end, slots):
 
 
 def slot_pairs(rx):
-    return list(rx.slots.values_list("weekday", "local_time"))
+    return [(slot.weekday, slot.local_time) for slot in rx.slots.all()]
+
+
+def preview_version(rx):
+    """Identify the exact prescription and times shown to the owner."""
+    data = (
+        rx.pk,
+        rx.course_id,
+        rx.medicine_name,
+        rx.dose_text,
+        rx.directions,
+        rx.start_date,
+        rx.end_date,
+        slot_pairs(rx),
+    )
+    return sha256(json.dumps(data, cls=DjangoJSONEncoder).encode()).hexdigest()
 
 
 def summary(rx):
@@ -63,10 +81,17 @@ def summary(rx):
 
 
 @transaction.atomic
-def publish(pk):
-    rx = Prescription.objects.select_for_update().select_related("course").get(pk=pk)
+def publish(pk, *, expected_version=None):
+    rx = (
+        Prescription.objects.select_for_update()
+        .select_related("course")
+        .prefetch_related("slots")
+        .get(pk=pk)
+    )
     if rx.published_at:
         return
+    if expected_version is not None and expected_version != preview_version(rx):
+        raise ValidationError("График не опубликован. Проверьте назначение ещё раз и подтвердите.")
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
         raise ValidationError("Проверьте даты курса и назначения.")
     pending = []

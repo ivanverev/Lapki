@@ -131,6 +131,12 @@ class FamilyTests(TestCase):
         schedule.publish(self.rx.pk)
         return self.rx.intakes.first()
 
+    def preview_data(self, rx):
+        page = self.client.get(reverse("rx", args=[rx.pk]))
+        version = page.context["preview_version"]
+        self.assertContains(page, f'name="preview_version" value="{version}"')
+        return {"preview_version": version}
+
     def draft_data(self, **updates):
         return {
             "submission_id": uuid4(),
@@ -161,7 +167,7 @@ class FamilyTests(TestCase):
         rx = Prescription.objects.get(medicine_name="Новое")
         self.assertEqual(rx.slots.count(), 7)
         self.assertFalse(rx.intakes.exists())
-        self.client.post(reverse("publish", args=[rx.pk]))
+        self.client.post(reverse("publish", args=[rx.pk]), self.preview_data(rx))
         self.assertEqual(rx.intakes.count(), 8)
         self.assertEqual(self.client.get(reverse("edit_rx", args=[rx.pk])).status_code, 404)
 
@@ -228,6 +234,30 @@ class FamilyTests(TestCase):
                 self.assertContains(r, msg)
         self.assertEqual(Prescription.objects.count(), 1)
 
+    def test_publication_requires_the_current_preview(self):
+        url = reverse("publish", args=[self.rx.pk])
+        edit = reverse("edit_rx", args=[self.rx.pk])
+        fields = self.draft_data(**{"slots-INITIAL_FORMS": 1})
+        self.assertEqual(self.client.post(edit, fields).status_code, 302)
+        first = self.preview_data(self.rx)
+        fields["dose_text"] = "Другая доза"
+        self.assertEqual(self.client.post(edit, fields).status_code, 302)
+        second = self.preview_data(self.rx)
+        self.assertNotEqual(first, second)
+        self.assertEqual(
+            self.client.post(edit, {**fields, "slots-0-local_time": "12:00"}).status_code, 302
+        )
+        for stale in ({}, first, second):
+            page = self.client.post(url, stale, follow=True)
+            self.assertContains(page, "Проверьте назначение ещё раз")
+            self.assertContains(page, "Другая доза")
+            self.assertFalse(self.rx.intakes.exists())
+        current = self.preview_data(self.rx)
+        for _ in range(2):
+            self.assertRedirects(self.client.post(url, current), reverse("rx", args=[self.rx.pk]))
+        self.assertEqual(self.rx.intakes.count(), 8)
+        self.assertEqual(self.rx.intakes.first().planned_at, AT + timedelta(hours=12))
+
     def test_publication_rolls_back_if_final_save_fails(self):
         with (
             patch.object(Prescription, "save", side_effect=RuntimeError),
@@ -267,7 +297,9 @@ class FamilyTests(TestCase):
             for hour in (2, 3, 4, 5, 6):
                 rx.slots.create(weekday=weekday, local_time=time(hour, 15))
 
-        page = self.client.post(reverse("publish", args=[rx.pk]), follow=True)
+        page = self.client.post(
+            reverse("publish", args=[rx.pk]), self.preview_data(rx), follow=True
+        )
         self.assertContains(page, "27.03.2011 02:15")
         rx.refresh_from_db()
         self.assertIsNone(rx.published_at)

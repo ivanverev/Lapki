@@ -27,6 +27,7 @@
         <div class="actions">
           <form method="post" action="{% url 'publish' rx.pk %}">
             {% csrf_token %}
+            <input type="hidden" name="preview_version" value="{{ preview_version }}">
             <button class="primary">Опубликовать график</button>
           </form>
           <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>

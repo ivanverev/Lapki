@@ -90,7 +90,7 @@ def draft(request, course_id=None, pk=None):
 
 def rx(request, pk):
     item = get_object_or_404(
-        Prescription.objects.select_related("course__pet"),
+        Prescription.objects.select_related("course__pet").prefetch_related("slots"),
         pk=pk,
         course__pet__in=Pet.objects.visible(request.user),
     )
@@ -108,16 +108,18 @@ def rx(request, pk):
             "owner": owner,
             "lines": lines,
             "preview": schedule.summary(item),
+            "preview_version": schedule.preview_version(item) if not item.published_at else None,
         },
     )
 
 
 @require_POST
+@transaction.atomic
 def change(request, pk, action):
     get_object_or_404(Prescription, pk=pk, course__pet__owner=request.user)
     try:
         if action == "publish":
-            schedule.publish(pk)
+            schedule.publish(pk, expected_version=request.POST.get("preview_version", ""))
             messages.success(request, "График опубликован в календаре.")
         else:
             schedule.close(pk)
