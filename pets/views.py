@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
@@ -13,6 +15,8 @@ from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
 from .models import Observation, Pet
 from .queries import visible_pets
+
+logger = logging.getLogger(__name__)
 
 
 @login_not_required
@@ -99,14 +103,7 @@ def edit_pet(request, pk=None):
         instance=animal,
     )
     if submitted and form.is_valid():
-        with transaction.atomic():
-            if editing:
-                previous = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
-                if form.cleaned_data["photo"] is None:
-                    animal.photo = previous.photo.name
-                else:
-                    previous.delete_photo_after_commit()
-            animal, saved = form.save_once(owner=request.user)
+        animal, saved = save_pet(form, request.user)
         if not saved:
             messages.info(request, "Карточка уже создана. Открыта первая сохранённая запись.")
         return redirect("pet", animal.pk)
@@ -120,6 +117,46 @@ def edit_pet(request, pk=None):
             "back": reverse("pet", args=[pk]) if editing else reverse("pets"),
         },
     )
+
+
+def save_pet(form, owner):
+    animal = form.instance
+    upload = form.cleaned_data["photo"]
+    new_photo = None
+    try:
+        with transaction.atomic():
+            if animal.pk:
+                previous = get_object_or_404(owner.pets.select_for_update(), pk=animal.pk)
+                if upload is None:
+                    animal.photo = previous.photo.name
+                else:
+                    field = animal.photo
+                    field.save(upload.name, upload, save=False)
+                    new_photo = (field.storage, field.name)
+                    previous.delete_photo_after_commit()
+                return form.save_once(owner=owner)
+
+            # Claim the idempotent submission before writing a file to storage.
+            form.cleaned_data["photo"] = ""
+            saved_animal, saved = form.save_once(owner=owner)
+            if saved and upload is not None:
+                field = saved_animal.photo
+                field.save(upload.name, upload, save=False)
+                new_photo = (field.storage, field.name)
+                saved_animal.save(update_fields=["photo"])
+            return saved_animal, saved
+    except Exception:
+        discard_pet_photo(new_photo)
+        raise
+
+
+def discard_pet_photo(photo):
+    if photo is not None:
+        storage, name = photo
+        try:
+            storage.delete(name)
+        except Exception:
+            logger.exception("Could not remove unreferenced pet photo %s", name)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])

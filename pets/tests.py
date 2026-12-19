@@ -2,9 +2,12 @@ from contextlib import closing
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -12,6 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from .forms import PetForm
 from .models import Pet
 from .queries import visible_pets
 
@@ -98,6 +102,54 @@ class PetPhotoTests(TestCase):
         self.assertNotEqual(pet.photo.name, original.name)
         self.assertFalse(original.storage.exists(original.name))
         self.assertTrue(pet.photo.storage.exists(pet.photo.name))
+
+    def test_photo_removed_if_creation_rolls_back(self):
+        save = Pet.save
+
+        def fail_after_photo_save(instance, *args, **kwargs):
+            result = save(instance, *args, **kwargs)
+            if kwargs.get("update_fields") == ["photo"]:
+                self.assertTrue(instance.photo.storage.exists(instance.photo.name))
+                raise RuntimeError("Simulated database failure")
+            return result
+
+        with (
+            patch.object(Pet, "save", fail_after_photo_save),
+            self.assertRaisesMessage(RuntimeError, "Simulated database failure"),
+        ):
+            self.client.post(
+                reverse("new_pet"),
+                {"submission_id": uuid4(), "name": "Рыжик", "species": "cat", "photo": photo_upload()},
+            )
+        self.assertFalse(self.owner.pets.exists())
+        self.assertEqual(list(Path(settings.MEDIA_ROOT).rglob("*.webp")), [])
+
+    def test_replacement_rollback_preserves_only_the_original_photo(self):
+        self.client.post(
+            reverse("new_pet"),
+            {"submission_id": uuid4(), "name": "Рыжик", "species": "cat", "photo": photo_upload()},
+        )
+        pet = self.owner.pets.get()
+        original_path = Path(pet.photo.path)
+        save_once = PetForm.save_once
+
+        def fail_after_save(form, **scope):
+            saved, _ = save_once(form, **scope)
+            self.assertTrue(saved.photo.storage.exists(saved.photo.name))
+            raise RuntimeError("Simulated database failure")
+
+        with (
+            patch.object(PetForm, "save_once", fail_after_save),
+            self.assertRaisesMessage(RuntimeError, "Simulated database failure"),
+        ):
+            self.client.post(
+                reverse("edit_pet", args=[pet.pk]),
+                {"name": "Новое имя", "species": "cat", "photo": photo_upload()},
+            )
+        pet.refresh_from_db()
+        self.assertEqual(pet.name, "Рыжик")
+        self.assertEqual(list(Path(settings.MEDIA_ROOT).rglob("*.webp")), [original_path])
+        self.assertEqual(Path(pet.photo.path), original_path)
 
     def test_owner_confirms_pet_deletion_and_related_data_is_removed(self):
         self.client.post(
