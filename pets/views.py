@@ -1,7 +1,7 @@
 import logging
 
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db import transaction
@@ -25,8 +25,16 @@ def register(request):
         return redirect("today")
     form = UserCreationForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
-        login(request, form.save())
-        return redirect("today")
+        # Hash first, then recheck the username under SQLite's IMMEDIATE write lock.
+        user = form.save(commit=False)
+        with transaction.atomic():
+            if get_user_model().objects.filter(username__iexact=user.username).exists():
+                form.add_error("username", user.unique_error_message(type(user), ["username"]))
+            else:
+                user.save()
+        if user.pk:
+            login(request, user)
+            return redirect("today")
     return render(request, "auth.html", {"form": form, "signup": True})
 
 

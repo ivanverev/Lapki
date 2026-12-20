@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import UserCreationForm
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
@@ -221,6 +222,29 @@ class PetEditingTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
         self.assertFalse(owner.pets.exists())
+
+
+class RegistrationTests(TestCase):
+    def test_concurrent_signup_keeps_the_first_account_and_shows_a_form_error(self):
+        save = UserCreationForm.save
+
+        def register_other_user(form, *args, **kwargs):
+            get_user_model().objects.create_user(form.instance.username.lower())
+            return save(form, *args, **kwargs)
+
+        password = "Test-" + uuid4().hex
+        for username in ("first", "SECOND"):
+            with self.subTest(username=username):
+                with patch.object(UserCreationForm, "save", register_other_user):
+                    page = self.client.post(
+                        reverse("register"),
+                        {"username": username, "password1": password, "password2": password},
+                    )
+                self.assertEqual(page.status_code, 200)
+                self.assertIn("username", page.context["form"].errors)
+                self.assertNotIn("_auth_user_id", self.client.session)
+                original = get_user_model().objects.get(username__iexact=username)
+                self.assertFalse(original.has_usable_password())
 
 
 class SectionNavigationTests(TestCase):
