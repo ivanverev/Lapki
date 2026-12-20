@@ -365,6 +365,39 @@ class DeliveryTests(ReminderTestCase):
         delivery.dispatch()
         self.assertEqual(Reminder.objects.filter(state="sent").count(), 2)
 
+    def test_rate_limit_beyond_delivery_window_warns_the_user(self):
+        self.connect()
+        self.api.side_effect = telegram.TelegramError(429, 901)
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.FAILED)
+        self.assertContains(self.client.get(self.url), "не удалось отправить напоминание")
+        self.clock.return_value += timedelta(minutes=16)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_missed_retry_after_outage_is_reported_as_failed(self):
+        self.connect()
+        self.api.side_effect = telegram.TelegramError(503)
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.PENDING)
+        self.clock.return_value += delivery.GRACE + timedelta(seconds=1)
+        delivery.dispatch()
+        self.assertContains(self.client.get(self.url), "не удалось отправить напоминание")
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.FAILED)
+        self.assertEqual(len(self.received()), 1)
+
+    def test_retry_at_the_exact_delivery_deadline_is_still_allowed(self):
+        self.connect()
+        self.api.side_effect = [telegram.TelegramError(429, 900), {"message_id": 121}]
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.clock.return_value += delivery.GRACE
+        delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.SENT)
+        self.assertNotContains(self.client.get(self.url), "не удалось отправить напоминание")
+
     def test_blocked_bot_pauses_delivery_and_does_not_stop_others(self):
         first = self.connect()
         self.connect(family=True)

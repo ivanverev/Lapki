@@ -113,10 +113,14 @@ def claim_delivery(pk, now):
     if item.state == Reminder.State.PENDING and (
         not account.enabled_since
         or account.enabled_since > item.due_at
-        or item.due_at < now - GRACE
         or not actionable(item.intake, now)
     ):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
+        return None
+    if item.state == Reminder.State.PENDING and item.due_at < now - GRACE:
+        # A failed send followed by an outage must still appear in the site's warning.
+        state = Reminder.State.FAILED if item.attempts else Reminder.State.FINISHED
+        Reminder.objects.filter(pk=pk).update(state=state)
         return None
     item.next_try = now + LEASE
     item.attempts += 1
@@ -145,14 +149,20 @@ def deliver(pk):
             telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))
             claimed.update(state=Reminder.State.FINISHED)
     except telegram.TelegramError as error:
+        logger.warning("Telegram reminder %s: %s", pk, error)
         if error.status == 403:
             set_enabled(account, False, blocked=True)
         if error.status in (400, 401, 403, 404) or item.attempts >= MAX_ATTEMPTS:
             claimed.update(state=Reminder.State.FAILED)
+            return
+        delay = max(error.retry_after, 15 * 2 ** (item.attempts - 1))
+        retry_at = timezone.now() + timedelta(seconds=delay)
+        if item.state == Reminder.State.PENDING and (
+            retry_at > item.due_at + GRACE or not actionable(item.intake, retry_at)
+        ):
+            claimed.update(state=Reminder.State.FAILED)
         else:
-            delay = max(error.retry_after, 15 * 2 ** (item.attempts - 1))
-            claimed.update(next_try=timezone.now() + timedelta(seconds=delay))
-        logger.warning("Telegram reminder %s: %s", pk, error)
+            claimed.update(next_try=retry_at)
 
 
 def dispatch(limit=50):
