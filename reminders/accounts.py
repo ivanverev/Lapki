@@ -91,6 +91,9 @@ def confirm(user, token, code, pet_ids):
 
 @transaction.atomic
 def set_subscriptions(account, pet_ids):
+    # The chat can be disconnected between reading the form and saving its selection.
+    if not TelegramAccount.objects.select_for_update().filter(pk=account.pk).exists():
+        return False
     pets = Pet.objects.visible(account.user).filter(pk__in=pet_ids)
     existing = account.subscriptions.all()
     existing.exclude(pet__in=pets).delete()
@@ -102,6 +105,7 @@ def set_subscriptions(account, pet_ids):
             if access is None:
                 continue
         Subscription.objects.get_or_create(account=account, pet=pet, defaults={"access": access})
+    return True
 
 
 def set_enabled(account, enabled, *, blocked=False):

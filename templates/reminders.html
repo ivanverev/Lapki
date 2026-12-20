@@ -62,6 +62,7 @@
           {% endif %}
           <form method="post" class="actions">
             {% csrf_token %}
+            <input type="hidden" name="account_id" value="{{ account.pk }}">
             {% if account.enabled_since %}
               <button name="action" value="pause">{% icon 'clock' %} На паузу</button>
             {% else %}
@@ -113,6 +114,7 @@
       {% if account and configured %}
         <form class="panel stack" method="post">
           {% csrf_token %}
+          <input type="hidden" name="account_id" value="{{ account.pk }}">
           <input type="hidden" name="action" value="save">
           {% include "subscriptions.html" %}
           {% if pets %}<div><button class="primary" data-save>Сохранить выбор</button></div>{% endif %}
@@ -122,7 +124,11 @@
         <details class="panel">
           <summary class="danger">Отключить Telegram</summary>
           <p>Бот перестанет присылать напоминания. Выбор питомцев удалится. Все отметки останутся в журнале.</p>
-          <form method="post">{% csrf_token %}<button class="danger" name="action" value="disconnect">Подтвердить отключение</button></form>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="account_id" value="{{ account.pk }}">
+            <button class="danger" name="action" value="disconnect">Подтвердить отключение</button>
+          </form>
         </details>
       {% endif %}
     </div>

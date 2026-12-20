@@ -16,6 +16,7 @@ from .models import DispatchStatus, Pairing, Reminder, TelegramAccount
 
 SESSION_KEY = "telegram_start"
 SELECTION_KEY = "telegram_selected_pets"
+ACCOUNT_CHANGED = "Подключение Telegram изменилось. Проверьте текущие настройки."
 
 
 def test_message(request, account):
@@ -43,6 +44,10 @@ def test_message(request, account):
 
 def change(request, account, pets, token):
     action = request.POST.get("action")
+    previous = request.POST.get("account_id")
+    if previous is not None and (not account or previous != str(account.pk)):
+        messages.error(request, ACCOUNT_CHANGED)
+        return
     if action == "disconnect" and account:
         account.delete()
         messages.success(request, "Telegram отключён. История приёмов сохранена.")
@@ -75,8 +80,10 @@ def change(request, account, pets, token):
             request.session.pop(SELECTION_KEY, None)
             messages.success(request, "Telegram подключён. Проверьте настройки напоминаний.")
         elif action == "save" and account:
-            accounts.set_subscriptions(account, selected)
-            messages.success(request, "Выбор питомцев сохранён.")
+            if accounts.set_subscriptions(account, selected):
+                messages.success(request, "Выбор питомцев сохранён.")
+            else:
+                messages.error(request, ACCOUNT_CHANGED)
     elif action in ("pause", "resume") and account:
         accounts.set_enabled(account, action == "resume")
         messages.success(

@@ -190,6 +190,39 @@ class LinkTests(ReminderTestCase):
         self.client.post(self.url, {"action": "save"})
         self.assertFalse(account.subscriptions.exists())
 
+    def test_disconnect_during_save_does_not_restore_subscriptions(self):
+        account = self.connect()
+        save = accounts.set_subscriptions
+
+        def disconnected(current, selected):
+            TelegramAccount.objects.filter(pk=current.pk).delete()
+            return save(current, selected)
+
+        data = {"action": "save", "account_id": account.pk, "pet": [self.pet.pk]}
+        with patch.object(accounts, "set_subscriptions", side_effect=disconnected):
+            page = self.client.post(self.url, data, follow=True)
+        self.assertContains(page, "Подключение Telegram изменилось")
+        self.assertFalse(Subscription.objects.exists())
+        self.assertFalse(TelegramAccount.objects.exists())
+
+    def test_old_settings_page_cannot_change_a_reconnected_chat(self):
+        account = self.connect()
+        page = self.client.get(self.url)
+        self.assertContains(page, f'name="account_id" value="{account.pk}"', count=3)
+        previous = account.pk
+        account.delete()
+        current = self.connect()
+        for action in ("save", "pause", "test", "disconnect"):
+            with self.subTest(action=action):
+                page = self.client.post(
+                    self.url, {"action": action, "account_id": previous}, follow=True
+                )
+                self.assertContains(page, "Подключение Telegram изменилось")
+                current.refresh_from_db()
+                self.assertIsNotNone(current.enabled_since)
+                self.assertEqual(current.subscriptions.get().pet, self.pet)
+        self.api.assert_not_called()
+
     @override_settings(TELEGRAM_BOT_TOKEN="")
     def test_site_without_credentials(self):
         response = self.client.post(self.url, {"action": "connect"}, follow=True)
