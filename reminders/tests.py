@@ -352,6 +352,19 @@ class DeliveryTests(ReminderTestCase):
         self.assertEqual(Reminder.objects.get().state, "sent")
         self.assertEqual(self.api.call_count, 2)
 
+    def test_incomplete_response_does_not_stop_delivery_to_other_chats(self):
+        self.connect()
+        self.connect(family=True)
+        self.api.side_effect = [{}, {"message_id": 15}]
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.assertEqual(Reminder.objects.get(state="sent").message_id, 15)
+        self.assertGreater(Reminder.objects.get(state="pending").next_try, AT)
+        self.api.side_effect = None
+        self.clock.return_value += timedelta(seconds=15)
+        delivery.dispatch()
+        self.assertEqual(Reminder.objects.filter(state="sent").count(), 2)
+
     def test_blocked_bot_pauses_delivery_and_does_not_stop_others(self):
         first = self.connect()
         self.connect(family=True)
@@ -653,7 +666,7 @@ class BotTests(ReminderTestCase):
                 return {"username": "LapkiTestBot"}
             if method == "getUpdates":
                 if "offset" not in kwargs:
-                    return [incoming("/settings", number=22)]
+                    return [None, {}, incoming("/settings", number=22)]
                 self.assertEqual(kwargs["offset"], 23)
                 raise KeyboardInterrupt
             return {"message_id": 88}
@@ -664,6 +677,13 @@ class BotTests(ReminderTestCase):
         self.assertEqual(Reminder.objects.get().state, "sent")
         self.assertTrue(BotUpdate.objects.filter(pk=22).exists())
 
+    def test_bad_bot_information_stops_startup_with_a_command_error(self):
+        for replies in ([{}], [{"username": "LapkiTestBot"}, True, None]):
+            with self.subTest(replies=replies):
+                self.api.side_effect = replies
+                with self.assertRaises(CommandError):
+                    call_command("telegram_bot", stdout=StringIO())
+
     @override_settings(TELEGRAM_BOT_TOKEN="")
     def test_missing_credentials_stop_worker(self):
         with self.assertRaises(CommandError):
@@ -673,6 +693,21 @@ class BotTests(ReminderTestCase):
 
 @override_settings(**SETTINGS)
 class ApiTests(SimpleTestCase):
+    @patch("reminders.telegram.build_opener")
+    def test_incomplete_error_responses_raise_a_transport_error(self, opener):
+        request = opener.return_value.open
+        for response in (
+            {"ok": False, "error_code": 429, "parameters": None},
+            {"ok": False, "description": None, "parameters": {"retry_after": "unknown"}},
+            {"ok": False, "error_code": "bad response", "parameters": {"retry_after": -1}},
+        ):
+            with self.subTest(response=response):
+                request.return_value = BytesIO(json.dumps(response).encode())
+                with self.assertRaises(telegram.TelegramError) as failure:
+                    telegram.call("editMessageText")
+                self.assertIsInstance(failure.exception.status, int)
+                self.assertEqual(failure.exception.retry_after, 0)
+
     @patch("reminders.telegram.build_opener")
     def test_send_uses_post_and_json(self, opener):
         request = opener.return_value.open

@@ -28,6 +28,8 @@ class Command(BaseCommand):
             return
         try:
             me = telegram.call("getMe")
+            if not isinstance(me, dict) or not isinstance(me.get("username"), str):
+                raise telegram.TelegramError()
             if me["username"].lower() != settings.TELEGRAM_BOT_USERNAME.lower():
                 raise CommandError("Имя бота не соответствует токену. Проверьте .env.")
             if options["delete_webhook"]:
@@ -44,7 +46,10 @@ class Command(BaseCommand):
             if options["set_webhook"]:
                 self.webhook()
                 return
-            if telegram.call("getWebhookInfo").get("url"):
+            webhook = telegram.call("getWebhookInfo")
+            if not isinstance(webhook, dict):
+                raise telegram.TelegramError()
+            if webhook.get("url"):
                 raise CommandError("Для бота уже настроен webhook. Опрос не запущен.")
             self.stdout.write(
                 f"@{me['username']} · Опрос и отправка запущены. Для остановки Ctrl+C."
@@ -85,7 +90,13 @@ class Command(BaseCommand):
                     allowed_updates=UPDATES,
                     **({"offset": offset} if offset is not None else {}),
                 )
+                if not isinstance(updates, list):
+                    raise telegram.TelegramError()
                 for update in updates:
+                    if not isinstance(update, dict) or not telegram.valid_id(
+                        update.get("update_id")
+                    ):
+                        continue
                     bot.handle_update(update)
                     offset = update["update_id"] + 1
             except telegram.TelegramError as error:

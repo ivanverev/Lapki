@@ -34,6 +34,10 @@ def valid_secret(value):
     return bool(re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", value))
 
 
+def valid_id(value):
+    return type(value) is int and 0 <= value < 2**63
+
+
 def site_url(view, *args):
     base = settings.LAPKI_SITE_URL
     parts = urlsplit(base)
@@ -65,18 +69,26 @@ def call(method, *, request_timeout=8, **params):
         raise TelegramError(status) from None
     if not isinstance(data, dict):
         raise TelegramError(status)
-    if not data.get("ok") or "result" not in data:
-        if method == "editMessageText" and "message is not modified" in data.get("description", ""):
+    if data.get("ok") is not True or "result" not in data:
+        description = data.get("description")
+        if (
+            method == "editMessageText"
+            and isinstance(description, str)
+            and "message is not modified" in description
+        ):
             return True
-        raise TelegramError(
-            data.get("error_code", status), data.get("parameters", {}).get("retry_after", 0)
-        )
+        code = data.get("error_code")
+        parameters = data.get("parameters")
+        retry = parameters.get("retry_after") if isinstance(parameters, dict) else None
+        if type(retry) is not int or not 0 <= retry < 2**31:
+            retry = 0
+        raise TelegramError(code if type(code) is int else status, retry)
     return data["result"]
 
 
 def send(chat_id, text, buttons=None):
     params = {"reply_markup": {"inline_keyboard": buttons}} if buttons else {}
-    return call(
+    result = call(
         "sendMessage",
         chat_id=chat_id,
         text=text,
@@ -84,6 +96,9 @@ def send(chat_id, text, buttons=None):
         link_preview_options={"is_disabled": True},
         **params,
     )
+    if not isinstance(result, dict) or not valid_id(result.get("message_id")):
+        raise TelegramError()
+    return result
 
 
 def edit(chat_id, message_id, text, buttons=None):

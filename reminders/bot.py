@@ -157,12 +157,8 @@ def apply_action(chat_id, message_id, data):
     return Reply("", messages.card(item, action, repeat_at))
 
 
-def valid_id(value):
-    return type(value) is int and 0 <= value < 2**63
-
-
 def handle_update(update):
-    if not isinstance(update, dict) or not valid_id(update.get("update_id")):
+    if not isinstance(update, dict) or not telegram.valid_id(update.get("update_id")):
         return
     callback = update.get("callback_query")
     if callback is not None:
@@ -174,7 +170,7 @@ def handle_update(update):
         ):
             return
         message = callback.get("message")
-        if not isinstance(message, dict) or not valid_id(message.get("message_id")):
+        if not isinstance(message, dict) or not telegram.valid_id(message.get("message_id")):
             return
         sender = callback.get("from")
     else:
@@ -190,9 +186,9 @@ def handle_update(update):
     chat_id = chat.get("id")
     if (
         chat.get("type") != "private"
-        or not valid_id(chat_id)
+        or not telegram.valid_id(chat_id)
         or not chat_id
-        or not valid_id(sender.get("id"))
+        or not telegram.valid_id(sender.get("id"))
         or sender.get("id") != chat_id
         or sender.get("is_bot")
         or not isinstance(sender.get("username", ""), str)
