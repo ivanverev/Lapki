@@ -9,6 +9,7 @@ from html import escape
 from django.db import transaction
 from django.utils import timezone
 
+from treatment.models import Intake
 from treatment.services import schedule
 from treatment.services.calendar import accessible
 
@@ -28,11 +29,7 @@ def settings_button():
 def command_reply(chat_id, sender, text):
     parts = text.strip().split(maxsplit=1)
     name = parts[0].split("@")[0].lower()
-    account = (
-        TelegramAccount.objects.select_related("user")
-        .filter(chat_id=chat_id, user__is_active=True)
-        .first()
-    )
+    account = TelegramAccount.objects.filter(chat_id=chat_id, user__is_active=True).first()
     if name == "/start" and len(parts) == 2:
         if account:
             return "Telegram уже подключён. Для отключения используйте /stop.", None
@@ -63,20 +60,28 @@ def command_reply(chat_id, sender, text):
     if name == "/today":
         day = timezone.localdate()
         rows = (
-            accessible(account.user)
-            .filter(
+            Intake.objects.filter(
                 prescription__course__pet__in=accounts.active_pets(account),
                 planned_at__gte=schedule.midnight(day),
                 planned_at__lt=schedule.midnight(day + timedelta(days=1)),
             )
             .exclude(status="cancelled")
+            .select_related("prescription__course__pet")
+            .only(
+                "status",
+                "planned_at",
+                "prescription__course__pet__name",
+                "prescription__medicine_name",
+                "prescription__dose_text",
+            )
         )
         return (
-            messages.today_text(list(rows[:40]), day),
+            messages.today_text(rows[:40].iterator(chunk_size=10), day),
             messages.site_button("Сегодня в Лапках ↗", "today"),
         )
     status = "включены" if account.enabled_since else "на паузе"
-    pets = ", ".join(escape(p.name) for p in accounts.active_pets(account)[:20])
+    names = accounts.active_pets(account).values_list("name", flat=True)[:20]
+    pets = ", ".join(escape(name) for name in names)
     summary = (
         f"🐾 <b>Лапки</b> · Напоминания {status}\n"
         f"Питомцы · {pets or 'не выбраны'}\nВремя Екатеринбурга (UTC+5)\n\n{messages.HELP}"

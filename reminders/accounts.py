@@ -120,4 +120,4 @@ def set_enabled(account, enabled, *, blocked=False):
 
 
 def active_pets(account):
-    return Pet.objects.visible(account.user).filter(subscriptions__account=account)
+    return Pet.objects.visible(account.user_id).filter(subscriptions__account=account)

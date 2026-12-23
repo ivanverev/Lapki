@@ -13,7 +13,7 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from pets.models import Pet, PetAccess
-from treatment.models import Course, Prescription, PrescriptionSlot
+from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
 
 from . import accounts, bot, delivery, telegram
@@ -483,6 +483,30 @@ class DeliveryTests(ReminderTestCase):
 
 
 class BotTests(ReminderTestCase):
+    def test_today_limits_long_schedule_without_per_intake_queries(self):
+        self.connect(family=True)
+        Intake.objects.bulk_create(
+            [
+                Intake(prescription=self.rx, planned_at=AT + timedelta(minutes=i))
+                for i in range(1, 41)
+            ]
+        )
+        with self.assertNumQueries(2):
+            text, _ = bot.command_reply(2002, {}, "/today")
+        self.assertIn("00:05 · Луна &amp; Марс", text)
+        self.assertIn("Остальные приёмы смотрите на сайте.", text)
+        self.assertNotIn("08:05", text)
+        self.assertLessEqual(len(text), 4096)
+
+    def test_today_and_settings_exclude_unselected_pets(self):
+        account = self.connect()
+        accounts.set_subscriptions(account, [])
+        today, _ = bot.command_reply(1001, {}, "/today")
+        settings, _ = bot.command_reply(1001, {}, "/settings")
+        self.assertIn("на сегодня нет приёмов", today)
+        self.assertIn("не выбраны", settings)
+        self.assertNotIn("Луна", today + settings)
+
     def test_incomplete_callback_cannot_confirm_or_consume_the_update(self):
         item = self.send()
         bot.handle_update(callback(item, "skipped"))

@@ -79,16 +79,18 @@ def receipt(row):
 
 def today_text(rows, day):
     lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · Екатеринбург"]
-    if not rows:
-        lines.append("У выбранных питомцев на сегодня нет приёмов.")
+    length = len(lines[0])
     for row in rows:
         rx = row.prescription
         line = (
             f"<b>{timezone.localtime(row.planned_at):%H:%M} · {escape(rx.course.pet.name)}</b>\n"
             f"{escape(rx.medicine_name)} · {escape(rx.dose_text)} · {row.label}"
         )
-        if len(lines) > 39 or sum(map(len, lines)) + len(line) > 3700:
+        length += len(line)
+        if len(lines) > 39 or length > 3700:
             lines.append("Остальные приёмы смотрите на сайте.")
             break
         lines.append(line)
+    if len(lines) == 1:
+        lines.append("У выбранных питомцев на сегодня нет приёмов.")
     return "\n\n".join(lines)
