@@ -45,6 +45,10 @@ def enqueue(now):
         subscription_id=OuterRef("recipient"), intake_id=OuterRef("pk"), repeat=False
     )
     candidates = scheduled.filter(~Exists(known)).values_list("pk", "recipient", "planned_at")
+    # SQLite starts write transactions with BEGIN IMMEDIATE. Stay read-only when idle,
+    # then recheck inside the transaction in case a subscription has been removed.
+    if not candidates.exists():
+        return
     with transaction.atomic():
         Reminder.objects.bulk_create(
             [
@@ -172,15 +176,17 @@ def deliver(pk):
             claimed.update(next_try=retry_at)
 
 
-def dispatch(limit=50):
+def dispatch(limit=50, *, maintenance=True):
     now = timezone.now()
     if not telegram.configured():
         return
-    Pairing.objects.filter(expires_at__lte=now).delete()
-    BotUpdate.objects.filter(received_at__lt=now - timedelta(days=2)).delete()
     enqueue(now)
     for pk in list(ready(now).values_list("pk", flat=True)[:limit]):
         deliver(pk)
-    DispatchStatus.objects.update_or_create(
-        bot=settings.TELEGRAM_BOT_USERNAME, defaults={"checked_at": timezone.now()}
-    )
+    if maintenance:
+        with transaction.atomic():
+            Pairing.objects.filter(expires_at__lte=now).delete()
+            BotUpdate.objects.filter(received_at__lt=now - timedelta(days=2)).delete()
+            DispatchStatus.objects.update_or_create(
+                bot=settings.TELEGRAM_BOT_USERNAME, defaults={"checked_at": timezone.now()}
+            )

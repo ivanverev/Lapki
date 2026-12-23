@@ -17,7 +17,7 @@ from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
 
 from . import accounts, bot, delivery, messages, telegram
-from .models import BotUpdate, Pairing, Reminder, Subscription, TelegramAccount
+from .models import BotUpdate, DispatchStatus, Pairing, Reminder, Subscription, TelegramAccount
 
 DAY = date(2026, 12, 21)
 AT = schedule.midnight(DAY) + timedelta(minutes=5)
@@ -258,6 +258,14 @@ class LinkTests(ReminderTestCase):
 
 
 class DeliveryTests(ReminderTestCase):
+    def test_idle_poll_only_reads_queue_between_maintenance_runs(self):
+        self.send()
+        self.clock.return_value += timedelta(seconds=10)
+        with self.assertNumQueries(2):
+            delivery.dispatch(maintenance=False)
+        self.assertEqual(DispatchStatus.objects.get().checked_at, AT)
+        self.assertEqual(len(self.received()), 1)
+
     def test_family_access_and_receipt_are_loaded_in_one_query(self):
         self.connect(family=True)
         delivery.dispatch()
@@ -753,6 +761,38 @@ class BotTests(ReminderTestCase):
         self.assertEqual(len(self.received()), 2)
         self.assertEqual(Reminder.objects.get().state, "sent")
         self.assertTrue(BotUpdate.objects.filter(pk=22).exists())
+
+    @patch("reminders.management.commands.telegram_bot.time")
+    def test_poll_dispatches_between_minute_cleanups(self, timer):
+        self.connect()
+        self.clock.return_value = AT - timedelta(seconds=10)
+        timer.monotonic.return_value = 0
+        accounts.start_pairing(self.other)
+        Pairing.objects.update(expires_at=AT)
+        BotUpdate.objects.create(pk=7)
+        BotUpdate.objects.update(received_at=AT - timedelta(days=2))
+
+        def telegram_response(method, **kwargs):
+            if method == "getMe":
+                return {"username": "LapkiTestBot"}
+            if method == "getUpdates":
+                elapsed = timer.monotonic.return_value
+                if elapsed == 60:
+                    raise KeyboardInterrupt
+                if elapsed == 10:
+                    self.assertEqual(len(self.received()), 1)
+                    self.assertTrue(Pairing.objects.exists())
+                timer.monotonic.return_value += 10
+                self.clock.return_value += timedelta(seconds=10)
+                return []
+            return {"message_id": 88}
+
+        self.api.side_effect = telegram_response
+        call_command("telegram_bot", stdout=StringIO())
+        self.assertEqual(len(self.received()), 1)
+        self.assertFalse(Pairing.objects.exists())
+        self.assertFalse(BotUpdate.objects.exists())
+        self.assertEqual(DispatchStatus.objects.get().checked_at, self.clock.return_value)
 
     def test_bad_bot_information_stops_startup_with_a_command_error(self):
         for replies in ([{}], [{"username": "LapkiTestBot"}, True, None]):

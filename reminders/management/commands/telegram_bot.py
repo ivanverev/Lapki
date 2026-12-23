@@ -2,11 +2,13 @@ import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.db import OperationalError, close_old_connections
+from django.db import OperationalError, close_old_connections, reset_queries
 
 from reminders import bot, delivery, messages, telegram
 
 UPDATES = ["message", "callback_query"]
+DISPATCH_INTERVAL = 10
+MAINTENANCE_INTERVAL = 60
 
 
 class Command(BaseCommand):
@@ -77,12 +79,21 @@ class Command(BaseCommand):
     def poll(self):
         offset = None
         next_dispatch = 0
+        next_maintenance = 0
         while True:
             close_old_connections()
+            if settings.DEBUG:
+                # Polling has no HTTP request boundary to clear Django's SQL log.
+                reset_queries()
             try:
-                if time.monotonic() >= next_dispatch:
-                    delivery.dispatch()
-                    next_dispatch = time.monotonic() + 10
+                now = time.monotonic()
+                if now >= next_dispatch:
+                    maintenance = now >= next_maintenance
+                    delivery.dispatch(maintenance=maintenance)
+                    now = time.monotonic()
+                    next_dispatch = now + DISPATCH_INTERVAL
+                    if maintenance:
+                        next_maintenance = now + MAINTENANCE_INTERVAL
                 updates = telegram.call(
                     "getUpdates",
                     request_timeout=16,
