@@ -726,6 +726,27 @@ class BotTests(ReminderTestCase):
 
 @override_settings(**SETTINGS)
 class ApiTests(SimpleTestCase):
+    def setUp(self):
+        telegram._opener.cache_clear()
+        self.addCleanup(telegram._opener.cache_clear)
+
+    @patch("reminders.telegram.build_opener")
+    def test_api_reuses_opener_with_separate_requests_and_timeouts(self, opener):
+        request = opener.return_value.open
+        request.side_effect = [
+            BytesIO(b'{"ok":true,"result":[]}'),
+            BytesIO(b'{"ok":true,"result":{"message_id":123}}'),
+        ]
+        self.assertEqual(telegram.call("getUpdates", request_timeout=16, offset=10), [])
+        telegram.send(101, "Проверка")
+        opener.assert_called_once_with(telegram.NoRedirect)
+        poll, send = request.call_args_list
+        self.assertEqual(poll.kwargs["timeout"], 16)
+        self.assertEqual(send.kwargs["timeout"], 8)
+        self.assertEqual(json.loads(poll.args[0].data), {"offset": 10})
+        self.assertIn("Проверка".encode(), send.args[0].data)
+        self.assertNotIn("offset", json.loads(send.args[0].data))
+
     @patch("reminders.telegram.build_opener")
     def test_incomplete_error_responses_raise_a_transport_error(self, opener):
         request = opener.return_value.open

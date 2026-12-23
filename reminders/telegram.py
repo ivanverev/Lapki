@@ -2,6 +2,7 @@
 
 import json
 import re
+from functools import cache
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -21,6 +22,12 @@ class TelegramError(Exception):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
+
+
+@cache
+def _opener():
+    # Reuse the HTTPS handler and its TLS context, never requests or responses.
+    return build_opener(NoRedirect)
 
 
 def configured():
@@ -53,13 +60,13 @@ def call(method, *, request_timeout=8, **params):
         raise TelegramError(401)
     request = Request(
         f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/{method}",
-        data=json.dumps(params).encode(),
+        data=json.dumps(params, ensure_ascii=False, separators=(",", ":")).encode(),
         headers={"Content-Type": "application/json"},
     )
     status = 0
     try:
         try:
-            response = build_opener(NoRedirect).open(request, timeout=request_timeout)
+            response = _opener().open(request, timeout=request_timeout)
         except HTTPError as exc:
             status = exc.code
             response = exc
