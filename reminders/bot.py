@@ -96,6 +96,19 @@ class Reply:
     finished_id: int | None = None
 
 
+def current_card(item, action=None):
+    repeat_at = None
+    if not item.repeat:
+        repeat_at = (
+            Reminder.objects.filter(
+                subscription_id=item.subscription_id, intake_id=item.intake_id, repeat=True
+            )
+            .values_list("due_at", flat=True)
+            .first()
+        )
+    return messages.card(item, action, repeat_at)
+
+
 def apply_action(chat_id, message_id, data):
     match = re.fullmatch(
         r"([0-9]{1,18}):(taken|skipped|confirm_taken|confirm_skipped|back|later)", data
@@ -122,28 +135,21 @@ def apply_action(chat_id, message_id, data):
     account = item.subscription.account
     if not delivery.actionable(row, now):
         return Reply("Проверьте итог в сообщении.", messages.receipt(row), item.pk)
-    repeat_at = None
-    if not item.repeat:
-        repeat_at = (
-            Reminder.objects.filter(
-                subscription_id=item.subscription_id, intake_id=row.pk, repeat=True
-            )
-            .values_list("due_at", flat=True)
-            .first()
-        )
     if action.startswith("confirm_"):
         status = action.removeprefix("confirm_")
         if status != item.pending_action or not item.confirm_until or now >= item.confirm_until:
-            return Reply("Выберите результат ещё раз.", messages.card(item, repeat_at=repeat_at))
+            return Reply("Выберите результат ещё раз.", current_card(item))
         saved = schedule.mark(row.pk, account.user, status, now if status == "taken" else None)
         current = accessible(account.user).filter(pk=row.pk).first()
         if not current:
             return Reply(UNAVAILABLE)
         answer = "Отметка сохранена." if saved else "Приём уже отмечен."
         return Reply(answer, messages.receipt(current), item.pk)
-    item.pending_action = action if action in ("taken", "skipped") else ""
-    item.confirm_until = now + timedelta(minutes=5) if item.pending_action else None
-    item.save(update_fields=["pending_action", "confirm_until"])
+    choice = action if action in ("taken", "skipped") else ""
+    if choice or item.pending_action:
+        item.pending_action = choice
+        item.confirm_until = now + timedelta(minutes=5) if choice else None
+        item.save(update_fields=["pending_action", "confirm_until"])
     if action == "later":
         if (
             item.repeat
@@ -159,7 +165,7 @@ def apply_action(chat_id, message_id, data):
             defaults={"due_at": at, "next_try": at},
         )
         return Reply("Повтор запланирован.", messages.card(item, repeat_at=repeat.due_at))
-    return Reply("", messages.card(item, action, repeat_at))
+    return Reply("", current_card(item, action))
 
 
 def handle_update(update):
