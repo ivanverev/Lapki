@@ -8,7 +8,6 @@ from django.db import transaction
 from django.db.models import Case, Exists, F, OuterRef, Q, When
 from django.utils import timezone
 
-from pets.models import Pet
 from treatment.models import Intake
 
 from . import messages, telegram
@@ -58,18 +57,23 @@ def enqueue(now):
 
 def detailed():
     return Reminder.objects.select_related(
-        "subscription__account__user", "intake__prescription__course__pet"
+        "subscription__account__user",
+        "subscription__access",
+        "intake__prescription__course__pet",
+        "intake__marked_by",
     )
 
 
 def has_access(reminder):
     sub = reminder.subscription
     user = sub.account.user
-    return (
-        user.is_active
-        and sub.pet_id == reminder.intake.prescription.course.pet_id
-        and Pet.objects.visible(user).filter(pk=sub.pet_id).exists()
-    )
+    pet = reminder.intake.prescription.course.pet
+    if not user.is_active or sub.pet_id != pet.pk:
+        return False
+    if user.pk == pet.owner_id:
+        return True
+    access = sub.access
+    return access is not None and access.pet_id == pet.pk and access.user_id == user.pk
 
 
 def actionable(row, now):
@@ -81,14 +85,16 @@ def actionable(row, now):
     )
 
 
-def ready(now, queryset=None):
+def due_filter(now):
     finished = Q(state=Reminder.State.SENT) & (
         ~Q(intake__status="planned")
         | Q(intake__prescription__closed_at__isnull=False)
         | Q(intake__planned_at__lte=now - BUTTON_TTL)
     )
-    if queryset is None:
-        queryset = Reminder.objects.all()
+    return Q(next_try__lte=now) & (Q(state=Reminder.State.PENDING) | finished)
+
+
+def ready(now):
     # Card edits and expired jobs can wait. New messages have a short delivery window.
     timely = Q(
         state=Reminder.State.PENDING,
@@ -96,14 +102,14 @@ def ready(now, queryset=None):
         intake__status="planned",
         intake__prescription__closed_at=None,
     )
-    return queryset.filter(Q(state=Reminder.State.PENDING) | finished, next_try__lte=now).order_by(
+    return Reminder.objects.filter(due_filter(now)).order_by(
         Case(When(timely, then=0), default=1), "next_try", "pk"
     )
 
 
 @transaction.atomic
 def claim_delivery(pk, now):
-    item = ready(now, detailed()).select_for_update().filter(pk=pk).first()
+    item = detailed().select_for_update().filter(due_filter(now), pk=pk).first()
     if not item:
         return None
     account = item.subscription.account
@@ -138,11 +144,12 @@ def deliver(pk):
     try:
         if item.state == Reminder.State.PENDING:
             result = telegram.send(account.chat_id, *messages.card(item))
+            sent_at = timezone.now()
             claimed.update(
                 state=Reminder.State.SENT,
-                sent_at=timezone.now(),
+                sent_at=sent_at,
                 message_id=result["message_id"],
-                next_try=timezone.now(),
+                next_try=sent_at,
                 attempts=0,
             )
         else:

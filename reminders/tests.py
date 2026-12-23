@@ -16,7 +16,7 @@ from pets.models import Pet, PetAccess
 from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
 
-from . import accounts, bot, delivery, telegram
+from . import accounts, bot, delivery, messages, telegram
 from .models import BotUpdate, Pairing, Reminder, Subscription, TelegramAccount
 
 DAY = date(2026, 12, 21)
@@ -258,6 +258,26 @@ class LinkTests(ReminderTestCase):
 
 
 class DeliveryTests(ReminderTestCase):
+    def test_family_access_and_receipt_are_loaded_in_one_query(self):
+        self.connect(family=True)
+        delivery.dispatch()
+        schedule.mark(self.row.pk, self.owner, "skipped")
+        with self.assertNumQueries(1):
+            item = delivery.detailed().get()
+            self.assertTrue(delivery.has_access(item))
+            self.assertIn("owner", messages.receipt(item.intake)[0])
+
+    def test_family_access_must_match_both_pet_and_recipient(self):
+        self.connect(family=True)
+        delivery.enqueue(AT)
+        for change in ({"user": self.other}, {"pet": self.other_pet, "user": self.family}):
+            with self.subTest(change=change):
+                PetAccess.objects.filter(pk=self.access.pk).update(**change)
+                self.assertFalse(delivery.has_access(delivery.detailed().get()))
+        delivery.dispatch()
+        self.api.assert_not_called()
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.FINISHED)
+
     def test_new_reminder_precedes_old_card_edits_in_a_limited_batch(self):
         self.send()
         schedule.mark(self.row.pk, self.family, "skipped")
