@@ -743,16 +743,21 @@ class BotTests(ReminderTestCase):
         )
         self.assertEqual(self.received("setWebhook")[0]["secret_token"], "w" * 36)
 
-    def test_poll_acknowledges_after_processing_and_dispatches_without_visitors(self):
+    @patch("reminders.management.commands.telegram_bot.time")
+    def test_poll_acknowledges_after_processing_and_dispatches_without_visitors(self, timer):
         self.connect()
+        timer.monotonic.return_value = 0
 
         def telegram_response(method, **kwargs):
             if method == "getMe":
                 return {"username": "LapkiTestBot"}
             if method == "getUpdates":
                 if "offset" not in kwargs:
+                    self.assertEqual(kwargs["timeout"], 10)
+                    timer.monotonic.return_value = 9.2
                     return [None, {}, incoming("/settings", number=22)]
                 self.assertEqual(kwargs["offset"], 23)
+                self.assertEqual(kwargs["timeout"], 1)
                 raise KeyboardInterrupt
             return {"message_id": 88}
 

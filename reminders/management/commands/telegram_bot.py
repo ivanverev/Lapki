@@ -1,4 +1,5 @@
 import time
+from math import ceil
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -94,10 +95,12 @@ class Command(BaseCommand):
                     next_dispatch = now + DISPATCH_INTERVAL
                     if maintenance:
                         next_maintenance = now + MAINTENANCE_INTERVAL
+                # A command arriving just before dispatch must not restart a full wait.
+                timeout = ceil(next_dispatch - now)
                 updates = telegram.call(
                     "getUpdates",
-                    request_timeout=16,
-                    timeout=10,
+                    request_timeout=timeout + 6,
+                    timeout=timeout,
                     allowed_updates=UPDATES,
                     **({"offset": offset} if offset is not None else {}),
                 )
