@@ -45,6 +45,17 @@ function setupCalendarFilters(data) {
   window.addEventListener("pageshow", updateCourses);
 }
 
+function chartPalette(traces, dark) {
+  const styles = getComputedStyle(document.documentElement);
+  const color = name => styles.getPropertyValue("--" + name).trim();
+  const light = { taken: "#278474", skipped: "#c05e4a", due: "#eab24d", green: "#197965" };
+  return {
+    text: dark ? color("muted") : "#45635b",
+    grid: dark ? color("line") : "#e3ebe7",
+    series: traces.map(({ uid = "green" }) => dark ? color(uid) : light[uid])
+  };
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("button[data-save]").forEach(protectSaveButton);
   const submissionId = document.querySelector('input[name="submission_id"]');
@@ -151,7 +162,11 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const [id, traces] of Object.entries(JSON.parse(data.textContent))) {
     const el = document.getElementById(id);
     const bars = id === "statuses";
-    const layout = {
+    const palette = () => chartPalette(traces, document.documentElement.dataset.bsTheme === "dark");
+    const layout = colors => ({
+      paper_bgcolor: "transparent",
+      plot_bgcolor: "transparent",
+      colorway: colors.series,
       margin: {
         l: 42,
         r: 15,
@@ -160,7 +175,7 @@ document.addEventListener("DOMContentLoaded", () => {
       },
       font: {
         family: "Manrope, sans-serif",
-        color: "#45635b",
+        color: colors.text,
         size: 11
       },
       barmode: "stack",
@@ -184,7 +199,8 @@ document.addEventListener("DOMContentLoaded", () => {
       },
       yaxis: {
         rangemode: bars ? "tozero" : "normal",
-        gridcolor: "#e3ebe7",
+        gridcolor: colors.grid,
+        zerolinecolor: colors.grid,
         automargin: true,
         ...(bars ? {
           tickmode: "auto",
@@ -193,27 +209,36 @@ document.addEventListener("DOMContentLoaded", () => {
           dtick: Math.max(1, Math.ceil(Math.max(...traces.flatMap(t => t.y)) / 4))
         } : {})
       }
-    };
-    const ready = Plotly.newPlot(el, traces, layout, {
+    });
+    const ready = Plotly.newPlot(el, traces, layout(palette()), {
       responsive: true,
       displayModeBar: false,
       scrollZoom: false
     });
-    if (el.closest(".charts")) {
-      printCharts.push(ready.then(() => Plotly.toImage(el, {
-          format: "svg",
-          width: 415,
-          height: 255
-        }))
-        .then(async src => {
-          const image = new Image();
-          image.alt = el.previousElementSibling.textContent;
-          image.className = "print-chart";
-          image.src = src;
-          await image.decode();
-          el.after(image);
-        }));
-    }
+    document.addEventListener("themechange", () => {
+      const next = palette();
+      Plotly.relayout(el, {
+        colorway: next.series,
+        "font.color": next.text,
+        "yaxis.gridcolor": next.grid,
+        "yaxis.zerolinecolor": next.grid
+      });
+    });
+    // Export a light, fixed-size SVG for printing, independent of the screen theme.
+    const figure = { data: traces, layout: layout(chartPalette(traces, false)) };
+    printCharts.push(ready.then(() => Plotly.toImage(figure, {
+        format: "svg",
+        width: el.closest(".charts") ? 415 : 720,
+        height: 255
+      }))
+      .then(async src => {
+        const image = new Image();
+        image.alt = el.previousElementSibling.textContent;
+        image.className = "print-chart";
+        image.src = src;
+        await image.decode();
+        el.after(image);
+      }));
     el.on("plotly_click", e => {
       const p = e.points[0];
       const day = p.data.x[p.pointNumber].slice(0, 10);

@@ -147,12 +147,12 @@
 }
 
 .chat-preview {
-  background: #e4f2ee
+  background: var(--accent-bg)
 }
 
 .chat-bubble {
   margin-top: 18px;
-  background: white;
+  background: var(--surface);
   padding: 16px 18px;
   font-size: 14px;
   border-radius: 16px 16px 16px 4px
@@ -174,8 +174,8 @@
 .chat-buttons span {
   text-align: center;
   padding: 10px 4px;
-  background: #cce5dd;
-  color: #155347;
+  background: var(--track);
+  color: var(--accent-text);
   font-size: 13px;
   font-weight: 750;
   border-radius: 8px
@@ -183,7 +183,7 @@
 
 .chat-buttons span:first-child {
   background: var(--green);
-  color: white
+  color: var(--on-green)
 }
 
 .chat-buttons span:nth-child(n+3) {

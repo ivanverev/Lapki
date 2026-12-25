@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from pets.models import Observation, Pet, PetAccess
@@ -568,6 +568,19 @@ class FamilyTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_theme_picker_on_guest_and_account_pages_but_not_in_print(self):
+        printing = self.client.get(reverse("print_report", args=[self.pet.pk]))
+        self.assertTemplateNotUsed(printing, "theme.html")
+        self.assertNotContains(printing, "theme.js")
+        guest = Client()
+        for name, client in (("today", self.client), ("login", guest), ("register", guest)):
+            with self.subTest(page=name):
+                page = client.get(reverse(name))
+                self.assertTemplateUsed(page, "theme.html", count=1)
+                self.assertContains(page, "theme.js", count=1)
+                for mode in ("light", "dark", "system"):
+                    self.assertContains(page, f'name="theme" value="{mode}"', count=1)
+
     def test_authentication_registration_and_post_logout(self):
         self.client.logout()
         self.assertRedirects(self.client.get("/"), "/login/?next=/")
@@ -593,6 +606,7 @@ class FamilyTests(TestCase):
         self.assertEqual(data["delta"], Decimal("0.100"))
         self.assertEqual(data["missed_courses"].count(), 1)
         bars = data["charts"]["statuses"]
+        self.assertEqual([trace["uid"] for trace in bars], ["taken", "skipped", "due"])
         self.assertEqual([sum(trace["y"]) for trace in bars], [9, 2, 1])
         self.assertEqual(
             bars[0]["x"], [(DAY - timedelta(days=i)).isoformat() for i in (3, 2, 1, 0)]

@@ -1,0 +1,22 @@
+<div class="theme-picker no-print" role="radiogroup" aria-label="Тема оформления" hidden>
+  <span>Тема</span>
+  <div class="theme-options">
+    <label title="Светлая тема">
+      <input type="radio" name="theme" value="light" autocomplete="off" class="visually-hidden" aria-label="Светлая тема">
+      {% icon 'sun' %}
+    </label>
+    <label title="Тёмная тема">
+      <input type="radio" name="theme" value="dark" autocomplete="off" class="visually-hidden" aria-label="Тёмная тема">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/>
+      </svg>
+    </label>
+    <label title="Как в системе">
+      <input type="radio" name="theme" value="system" autocomplete="off" class="visually-hidden" aria-label="Как в системе">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="13" rx="2"/>
+        <path d="M12 17v3M8 20h8"/>
+      </svg>
+    </label>
+  </div>
+</div>

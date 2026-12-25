@@ -6,10 +6,11 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{% block title %}{{ title|default:"Кабинет" }}{% endblock %} · Лапки</title>
     <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
+    {% if not printing %}<script src="{% static 'theme.js' %}?v=1"></script>{% endif %}
     <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=reminders1">
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=theme1">
     {% block styles %}{% endblock %}
-    <script defer src="{% static 'app.js' %}?v=forms1"></script>
+    <script defer src="{% static 'app.js' %}?v=theme1"></script>
     <script defer src="{% static 'navigation.js' %}?v=resume2"></script>
     {% if charts %}<script defer
                            src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
@@ -17,7 +18,10 @@
   <body data-user="{{ user.pk|default:'' }}" data-view="{{ request.resolver_match.url_name }}" class="{% if not user.is_authenticated %}guest{% endif %} {% if printing %}printing{% endif %}">
     {% if user.is_authenticated %}
       <aside class="sidebar no-print">
-        <a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
+        <a class="brand" href="/">
+          <b>{% icon 'paw-print' %}</b>
+          <span>Лапки<small>{{ user.username }}</small></span>
+        </a>
         <nav aria-label="Разделы" data-pet="{{ pet.pk|default:'' }}">
           <a href="/" {% if section == 'today' %}aria-current="page"{% endif %}>{% icon 'house' %}Сегодня</a>
           <a href="{% url 'calendar' %}"
@@ -31,6 +35,7 @@
           <a class="reminders-link" href="{% url 'reminders' %}"
              {% if section == 'reminders' %}aria-current="page"{% endif %}>{% include "bell.html" with badge=True %}Напоминания</a>
         </nav>
+        {% if not printing %}{% include "theme.html" %}{% endif %}
         <div class="account">
           <a class="reminders-link" href="{% url 'reminders' %}" aria-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}"
              {% if section == 'reminders' %}aria-current="page"{% endif %}>{% include "bell.html" with badge=True %}</a>

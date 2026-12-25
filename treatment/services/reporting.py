@@ -123,13 +123,13 @@ def build_charts(daily, notes):
         charts["statuses"] = [
             {
                 "type": "bar",
+                "uid": key,
                 "name": STATUS_LABELS[key],
                 "x": [day["day"].isoformat() for day in daily],
                 "y": [day[key] for day in daily],
-                "marker": {"color": color},
                 "hovertemplate": "%{x|%d.%m} · %{y}<extra>%{fullData.name}</extra>",
             }
-            for key, color in [("taken", "#278474"), ("skipped", "#c05e4a"), ("due", "#eab24d")]
+            for key in ("taken", "skipped", "due")
         ]
     return charts
 
