@@ -181,7 +181,12 @@
   border-radius: 8px
 }
 
-.chat-buttons span:last-child {
+.chat-buttons span:first-child {
+  background: var(--green);
+  color: white
+}
+
+.chat-buttons span:nth-child(n+3) {
   grid-column: span 2
 }
 

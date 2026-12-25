@@ -4,7 +4,6 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import timedelta
-from html import escape
 
 from django.db import transaction
 from django.utils import timezone
@@ -18,75 +17,64 @@ from .models import BotUpdate, Reminder, TelegramAccount
 
 logger = logging.getLogger(__name__)
 
-CONNECT = "Откройте «Напоминания» в Лапках и создайте ссылку для подключения Telegram."
 UNAVAILABLE = "Приём недоступен. Проверьте расписание на сайте."
 
 
-def settings_button():
-    return messages.site_button("Настроить в Лапках ↗", "reminders")
+def active_account(chat_id):
+    return TelegramAccount.objects.filter(chat_id=chat_id, user__is_active=True).first()
+
+
+def today(account):
+    day = timezone.localdate()
+    rows = (
+        Intake.objects.filter(
+            prescription__course__pet__in=accounts.active_pets(account),
+            planned_at__gte=schedule.midnight(day),
+            planned_at__lt=schedule.midnight(day + timedelta(days=1)),
+        )
+        .exclude(status="cancelled")
+        .select_related("prescription__course__pet")
+        .only(
+            "status",
+            "planned_at",
+            "prescription__course__pet__name",
+            "prescription__medicine_name",
+            "prescription__dose_text",
+        )
+    )
+    return messages.today(rows[:40].iterator(chunk_size=10), day)
+
+
+def account_reply(account, page):
+    if page == "help":
+        return messages.help_screen(connected=bool(account))
+    if not account:
+        return messages.connect()
+    if page == "today":
+        return today(account)
+    if page == "stop":
+        account.delete()
+        return messages.connect("Telegram отключён. Журнал приёмов на сайте сохранён.")
+    if page in ("pause", "resume"):
+        accounts.set_enabled(account, page == "resume")
+        page = "settings"
+    names = accounts.active_pets(account).values_list("name", flat=True)[:20]
+    return messages.menu(account, names, settings=page == "settings")
 
 
 def command_reply(chat_id, sender, text):
     parts = text.strip().split(maxsplit=1)
-    name = parts[0].split("@")[0].lower()
-    account = TelegramAccount.objects.filter(chat_id=chat_id, user__is_active=True).first()
-    if name == "/start" and len(parts) == 2:
+    name = parts[0].split("@")[0].lower().removeprefix("/")
+    account = active_account(chat_id)
+    if name == "start" and len(parts) == 2:
         if account:
-            return "Telegram уже подключён. Для отключения используйте /stop.", None
+            text, buttons = account_reply(account, "settings")
+            return "Telegram уже подключён.\n\n" + text, buttons
         code = accounts.claim(parts[1], chat_id, sender.get("username", ""))
         if code:
-            instructions = (
-                f"🐾 <b>Подключение к Лапкам</b>\n\nВаш код · <code>{code}</code>\n"
-                "Вернитесь в ту вкладку Лапок, где создали ссылку, и введите там код. "
-                "Никому не передавайте код. "
-                "Если вы не начинали подключение, проигнорируйте сообщение."
-            )
-            return instructions, None
-        return "Ссылка недействительна или уже использована. " + CONNECT, settings_button()
-    if not account:
-        return CONNECT, settings_button()
-    if name == "/stop":
-        account.delete()
-        return "Telegram отвязан. Журнал приёмов на сайте сохранён.", None
-    if name in ("/pause", "/resume"):
-        enabled = name == "/resume"
-        accounts.set_enabled(account, enabled)
-        return (
-            "Напоминания возобновлены."
-            if enabled
-            else "Напоминания на паузе. Для запуска — /resume.",
-            settings_button(),
-        )
-    if name == "/today":
-        day = timezone.localdate()
-        rows = (
-            Intake.objects.filter(
-                prescription__course__pet__in=accounts.active_pets(account),
-                planned_at__gte=schedule.midnight(day),
-                planned_at__lt=schedule.midnight(day + timedelta(days=1)),
-            )
-            .exclude(status="cancelled")
-            .select_related("prescription__course__pet")
-            .only(
-                "status",
-                "planned_at",
-                "prescription__course__pet__name",
-                "prescription__medicine_name",
-                "prescription__dose_text",
-            )
-        )
-        return (
-            messages.today_text(rows[:40].iterator(chunk_size=10), day),
-            messages.site_button("Сегодня в Лапках ↗", "today"),
-        )
-    status = "включены" if account.enabled_since else "на паузе"
-    names = accounts.active_pets(account).values_list("name", flat=True)[:20]
-    pets = ", ".join(escape(name) for name in names)
-    summary = (
-        f"🐾 <b>Лапки</b> · Напоминания {status}\n"
-        f"Питомцы · {pets or 'не выбраны'}\nВремя Екатеринбурга (UTC+5)\n\n{messages.HELP}"
-    )
-    return summary, settings_button()
+            return messages.pairing(code)
+        return messages.connect("Ссылка недействительна или уже использована. Создайте новую.")
+    return account_reply(account, name)
 
 
 @dataclass
@@ -94,6 +82,38 @@ class Reply:
     answer: str
     edit: tuple | None = None
     finished_id: int | None = None
+    send: tuple | None = None
+
+
+def navigate(chat_id, data):
+    account = active_account(chat_id)
+    if data == "open":
+        return Reply("", send=account_reply(account, "menu"))
+    if data == "check":
+        if not account:
+            # Keep the one-time code visible while the user finishes pairing on the site.
+            return Reply(
+                "Сначала подтвердите код на сайте. Если он устарел, создайте новую ссылку."
+            )
+        return Reply("Telegram подключён.", account_reply(account, "menu"))
+    if data in ("menu", "today", "settings", "help"):
+        return Reply("", account_reply(account, data))
+    if data == "refresh":
+        return Reply("Расписание обновлено." if account else "", account_reply(account, "today"))
+    if data == "pets":
+        return Reply("Список обновлён." if account else "", account_reply(account, "menu"))
+
+    action, _, account_id = data.partition(":")
+    if not account or account_id != str(account.pk):
+        return Reply("Подключение изменилось. Проверьте настройки.", account_reply(account, "menu"))
+    if action == "disconnect":
+        return Reply("", messages.disconnect_prompt(account))
+    if action == "confirm_disconnect":
+        return Reply("Telegram отключён.", account_reply(account, "stop"))
+    if action in ("pause", "resume"):
+        answer = "Напоминания на паузе." if action == "pause" else "Напоминания возобновлены."
+        return Reply(answer, account_reply(account, action))
+    return Reply("Откройте меню заново с помощью /menu.")
 
 
 def current_card(item, action=None):
@@ -151,11 +171,9 @@ def apply_action(chat_id, message_id, data):
         item.confirm_until = now + timedelta(minutes=5) if choice else None
         item.save(update_fields=["pending_action", "confirm_until"])
     if action == "later":
-        if (
-            item.repeat
-            or not account.enabled_since
-            or now + delivery.SNOOZE >= row.planned_at + delivery.BUTTON_TTL
-        ):
+        if not account.enabled_since:
+            return Reply("Напоминания на паузе. Возобновите их в главном меню.")
+        if item.repeat or now + delivery.SNOOZE >= row.planned_at + delivery.BUTTON_TTL:
             return Reply("Повтор недоступен.")
         at = now + delivery.SNOOZE
         repeat, _ = Reminder.objects.get_or_create(
@@ -211,7 +229,11 @@ def handle_update(update):
             return
         if callback:
             message_id = message["message_id"]
-            reply = apply_action(chat_id, message_id, callback["data"])
+            data = callback["data"]
+            if data.startswith("nav:"):
+                reply = navigate(chat_id, data.removeprefix("nav:"))
+            else:
+                reply = apply_action(chat_id, message_id, data)
         else:
             text, buttons = command_reply(chat_id, sender, message["text"])
     try:
@@ -221,6 +243,8 @@ def handle_update(update):
                     "answerCallbackQuery", callback_query_id=callback["id"], text=reply.answer
                 )
             finally:
+                if reply.send:
+                    telegram.send(chat_id, *reply.send)
                 if reply.edit:
                     telegram.edit(chat_id, message_id, *reply.edit)
                     if reply.finished_id:

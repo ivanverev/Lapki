@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'reminders.css' %}?v=1">
+  <link rel="stylesheet" href="{% static 'reminders.css' %}?v=2">
 {% endblock %}
 {% block content %}
   <header>
@@ -156,8 +156,9 @@
             <div>Доза · 1 мерная порция</div>
           </div>
           <div class="chat-buttons" aria-hidden="true">
-            <span>✅ Выполнен</span><span>Пропущен</span>
+            <span>✅ Выполнен</span><span>⏭ Пропущен</span>
             <span>⏰ Напомнить через 10 минут</span>
+            <span>🏠 Главное меню</span>
           </div>
         </section>
       {% endif %}

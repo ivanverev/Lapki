@@ -5,19 +5,155 @@ from django.utils import timezone
 from . import telegram
 
 COMMANDS = {
+    "menu": "Главное меню",
     "today": "Приёмы на сегодня",
-    "settings": "Мои напоминания",
-    "pause": "Поставить на паузу",
-    "resume": "Возобновить напоминания",
-    "stop": "Отвязать Telegram от сайта",
+    "settings": "Настроить напоминания",
     "help": "Как пользоваться ботом",
 }
-HELP = "\n".join(f"/{name} — {label}" for name, label in COMMANDS.items())
 
 
-def site_button(label, view, *args):
+def button(label, data, style=None):
+    result = {"text": label, "callback_data": data}
+    if style:
+        result["style"] = style
+    return result
+
+
+def site_button(label, view, *args, style=None):
     url = telegram.site_url(view, *args)
-    return [[{"text": label, "url": url}]] if url else []
+    if not url:
+        return []
+    link = {"text": label, "url": url}
+    if style:
+        link["style"] = style
+    return [[link]]
+
+
+def home_button():
+    return button("🏠 Главное меню", "nav:menu")
+
+
+def today_button():
+    return button("📅 Приёмы на сегодня", "nav:today", "primary")
+
+
+def settings_button():
+    return button("⚙️ Настроить напоминания", "nav:settings")
+
+
+def check_button(style="primary"):
+    return button("🔄 Проверить подключение", "nav:check", style)
+
+
+def connect(notice=""):
+    text = (
+        "🐾 <b>Лапки · Подключение</b>\n\n"
+        f"{notice or 'Буду напоминать о лекарствах и помогу отмечать приёмы в журнале.'}\n\n"
+        "1. На сайте откройте <b>Напоминания → Подключить Telegram</b>.\n"
+        "2. Перейдите по ссылке и нажмите «Запустить».\n"
+        "3. Вернитесь на сайт, введите код из чата и выберите питомцев. "
+        "Нажмите «Подтвердить подключение»."
+    )
+    site = site_button("Открыть Лапки ↗", "reminders", style="primary")
+    return text, [
+        *site,
+        [check_button(None if site else "primary")],
+        [button("❓ Что умеет бот", "nav:help")],
+    ]
+
+
+def pairing(code):
+    text = (
+        "🐾 <b>Лапки · Подключение</b>\n\n"
+        f"Ваш код · <code>{code}</code>\n\n"
+        "Введите его в той вкладке Лапок, где создали ссылку. Выберите питомцев "
+        "и нажмите «Подтвердить подключение». Затем вернитесь сюда.\n\n"
+        "Никому не передавайте код. Если вы не начинали подключение, "
+        "проигнорируйте сообщение."
+    )
+    return text, [[check_button()]]
+
+
+def menu(account, names, *, settings=False):
+    pets = ", ".join(escape(name) for name in names)
+    title = "⚙️ Настройки напоминаний" if settings else "🐾 Лапки · Главное меню"
+    status = "🔔 Напоминания включены" if account.enabled_since else "🔕 Напоминания на паузе"
+    if not pets and account.enabled_since:
+        status = "🔕 Нет подписок"
+    text = f"<b>{title}</b>\n\n{status}\nПитомцы · {pets or 'не выбраны'}"
+    select = site_button("🐾 Выбрать питомцев ↗", "reminders", style=None if pets else "primary")
+    if not pets or (settings and not select):
+        text += (
+            "\n\n<b>Как выбрать питомцев</b>\n"
+            "На сайте откройте «Напоминания», отметьте питомцев и нажмите «Сохранить выбор»."
+        )
+    resume = button("🔔 Возобновить напоминания", f"nav:resume:{account.pk}", "success")
+    if not settings:
+        text += "\n\nВремя Екатеринбурга (UTC+5)"
+        if pets:
+            buttons = [[today_button()]]
+        else:
+            buttons = [*select, [button("🔄 Обновить список", "nav:pets")]]
+        if not account.enabled_since:
+            buttons.append([resume])
+        buttons += [[settings_button()], [button("❓ Как пользоваться", "nav:help")]]
+        return text, buttons
+
+    if account.enabled_since:
+        toggle = button("⏸ Поставить на паузу", f"nav:pause:{account.pk}")
+        text += "\n\nНа паузе новые сообщения не приходят. Выбор питомцев сохраняется."
+    else:
+        toggle = resume
+        text += "\n\nПосле возобновления напомню о следующих приёмах."
+    return text, [
+        [toggle],
+        *select,
+        [button("🔌 Отключить Telegram", f"nav:disconnect:{account.pk}")],
+        [home_button()],
+    ]
+
+
+def disconnect_prompt(account):
+    text = (
+        "🔌 <b>Отключить Telegram?</b>\n\n"
+        "Напоминания перестанут приходить. Чтобы получать их снова, "
+        "придётся заново подключить чат и выбрать питомцев. "
+        "Все отметки останутся в журнале."
+    )
+    return text, [
+        [button("Да, отключить", f"nav:confirm_disconnect:{account.pk}", "danger")],
+        [button("‹ Назад к настройкам", "nav:settings")],
+    ]
+
+
+def help_screen(*, connected):
+    text = (
+        "❓ <b>Как пользоваться Лапками</b>\n\n"
+        "<b>Когда придёт сообщение?</b>\n"
+        "В назначенное время покажу кличку питомца, препарат и дозу из расписания.\n\n"
+        "<b>Где отметить приём?</b>\n"
+        "В самом напоминании нажмите «Выполнен» или «Пропущен» и подтвердите выбор. "
+        "Чтобы указать другое время, откройте приём на сайте.\n\n"
+        "<b>Как отложить напоминание?</b>\n"
+        "Нажмите «Напомнить через 10 минут». Повтор придёт один раз и только вам. "
+        "Время в календаре сохранится."
+    )
+    if not connected:
+        return text, [[button("🔗 Как подключить Telegram", "nav:menu", "primary")]]
+    text += (
+        "\n\n<b>Как сделать паузу или сменить питомцев?</b>\n"
+        "Нажмите «Настроить напоминания».\n\n"
+        "Команда /menu всегда открывает главное меню."
+    )
+    return text, [[today_button()], [settings_button()], [home_button()]]
+
+
+def connection_test():
+    text = (
+        "🐾 <b>Лапки · Проверка связи</b>\n\n"
+        "Telegram подключён. Это тестовое сообщение, отметка не нужна."
+    )
+    return text, [[today_button()], [home_button()]]
 
 
 def appointment(row):
@@ -30,6 +166,14 @@ def appointment(row):
     )
 
 
+def appointment_links(row):
+    # Open a separate menu so the original card and its actions stay in the chat.
+    return [
+        [button("🏠 Главное меню", "nav:open")],
+        *site_button("Открыть приём ↗", "intake", row.pk),
+    ]
+
+
 def card(reminder, action=None, repeat_at=None):
     row = reminder.intake
     title = "Повторное напоминание" if reminder.repeat else "Приём по графику"
@@ -40,8 +184,8 @@ def card(reminder, action=None, repeat_at=None):
         text += f"\n\n{escape(row.prescription.directions)}"
     buttons = []
 
-    def button(label, choice):
-        return {"text": label, "callback_data": f"{reminder.pk}:{choice}"}
+    def choice(label, action, style=None):
+        return button(label, f"{reminder.pk}:{action}", style)
 
     if action in ("taken", "skipped"):
         question = (
@@ -50,13 +194,17 @@ def card(reminder, action=None, repeat_at=None):
             else "Записать пропуск этого приёма?"
         )
         text += f"\n\n<b>{question}</b>\nИзменить отметку после сохранения нельзя."
-        label = "Да, выполнен" if action == "taken" else "Да, пропущен"
-        buttons.append([button(label, f"confirm_{action}"), button("Назад", "back")])
+        confirm = (
+            choice("Да, выполнен", "confirm_taken", "success")
+            if action == "taken"
+            else choice("Да, пропущен", "confirm_skipped", "danger")
+        )
+        buttons.append([confirm, choice("‹ Назад", "back")])
     else:
-        buttons.append([button("✅ Выполнен", "taken"), button("Пропущен", "skipped")])
+        buttons.append([choice("✅ Выполнен", "taken", "success"), choice("⏭ Пропущен", "skipped")])
         if not reminder.repeat and not repeat_at:
-            buttons.append([button("⏰ Напомнить через 10 минут", "later")])
-    buttons += site_button("Открыть приём ↗", "intake", row.pk)
+            buttons.append([choice("⏰ Напомнить через 10 минут", "later")])
+    buttons += appointment_links(row)
     return text, buttons
 
 
@@ -74,23 +222,29 @@ def receipt(row):
     text = f"<b>{result}</b>\n{appointment(row)}"
     if row.marked_by_id:
         text += f"\n\nОтметку внёс пользователь {escape(row.marked_by.username)}."
-    return text, site_button("Открыть приём ↗", "intake", row.pk)
+    return text, appointment_links(row)
 
 
-def today_text(rows, day):
+def today(rows, day):
     lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · Екатеринбург"]
     length = len(lines[0])
     for row in rows:
         rx = row.prescription
         line = (
-            f"<b>{timezone.localtime(row.planned_at):%H:%M} · {escape(rx.course.pet.name)}</b>\n"
-            f"{escape(rx.medicine_name)} · {escape(rx.dose_text)} · {row.label}"
+            f"<b>{timezone.localtime(row.planned_at):%H:%M} · {escape(rx.course.pet.name)}</b>"
+            f" · {row.label}\n{escape(rx.medicine_name)} · {escape(rx.dose_text)}"
         )
         length += len(line)
         if len(lines) > 39 or length > 3700:
             lines.append("Остальные приёмы смотрите на сайте.")
             break
         lines.append(line)
+    buttons = [[button("🔄 Обновить", "nav:refresh")]]
+    buttons += site_button("Открыть день на сайте ↗", "today")
     if len(lines) == 1:
         lines.append("У выбранных питомцев на сегодня нет приёмов.")
-    return "\n\n".join(lines)
+        buttons.append([settings_button()])
+    else:
+        lines.append("<i>Отметить приём можно в напоминании или на сайте.</i>")
+    buttons.append([home_button()])
+    return "\n\n".join(lines), buttons

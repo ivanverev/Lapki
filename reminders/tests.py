@@ -44,13 +44,22 @@ def incoming(text, chat=1001, number=1, kind="private"):
 
 def callback(item, action, number=1, chat=None):
     chat = chat or item.subscription.account.chat_id
+    return press(f"{item.pk}:{action}", number, chat, item.message_id)
+
+
+def button_data(message, label):
+    rows = message["reply_markup"]["inline_keyboard"]
+    return next(key["callback_data"] for row in rows for key in row if label in key["text"])
+
+
+def press(data, number, chat=1001, message_id=88):
     return {
         "update_id": number,
         "callback_query": {
             "id": str(number),
-            "data": f"{item.pk}:{action}",
+            "data": data,
             "from": {"id": chat},
-            "message": {"chat": {"id": chat, "type": "private"}, "message_id": item.message_id},
+            "message": {"chat": {"id": chat, "type": "private"}, "message_id": message_id},
         },
     }
 
@@ -141,6 +150,10 @@ class LinkTests(ReminderTestCase):
         self.api.assert_not_called()
         bot.handle_update(incoming(f"/start {token}", number=2))
         code = re.search(r"<code>([0-9]{6})</code>", self.received()[0]["text"])[1]
+        check = button_data(self.received()[0], "Проверить подключение")
+        bot.handle_update(press(check, 3))
+        self.assertIn("на сайте", self.received("answerCallbackQuery")[-1]["text"])
+        self.assertFalse(self.received("editMessageText"))
         self.assertFalse(TelegramAccount.objects.exists())
         self.assertIsNone(accounts.claim(token, 3003, ""))
         self.assertTrue(accounts.confirm(self.other, token, code, []))
@@ -153,6 +166,10 @@ class LinkTests(ReminderTestCase):
         account = TelegramAccount.objects.get(user=self.owner)
         self.assertEqual(account.chat_id, 1001)
         self.assertEqual(account.subscriptions.get().pet, self.pet)
+        bot.handle_update(press(check, 4))
+        menu = self.received("editMessageText")[-1]
+        self.assertIn("Главное меню", menu["text"])
+        self.assertNotIn("<code>", menu["text"])
         self.assertIsNone(accounts.claim(accounts.start_pairing(self.other), 1001, ""))
         self.client.post(self.url, {"action": "disconnect"})
         self.assertFalse(TelegramAccount.objects.exists())
@@ -237,6 +254,7 @@ class LinkTests(ReminderTestCase):
             self.client.post(self.url, {"action": "test"})
         self.assertEqual(len(self.received()), 1)
         self.assertNotIn("Луна", self.received()[0]["text"])
+        self.assertEqual(button_data(self.received()[0], "Главное меню"), "nav:menu")
         self.assertFalse(Reminder.objects.exists())
 
     def test_wrong_code_preserves_opt_out(self):
@@ -510,6 +528,141 @@ class DeliveryTests(ReminderTestCase):
         self.assertNotIn("Луна", self.received()[-1]["text"])
 
 
+class NavigationTests(ReminderTestCase):
+    def follow(self, message, label, number):
+        data = button_data(message, label)
+        self.assertLessEqual(len(data.encode()), 64)
+        before = len(self.received("editMessageText"))
+        bot.handle_update(press(data, number))
+        self.assertEqual(self.received("answerCallbackQuery")[-1]["callback_query_id"], str(number))
+        self.assertEqual(len(self.received("editMessageText")), before + 1)
+        edited = self.received("editMessageText")[-1]
+        self.assertEqual(edited["message_id"], 88)
+        return edited
+
+    def test_schedule_refresh_and_help_use_one_message(self):
+        self.connect()
+        bot.handle_update(incoming("/start"))
+        menu = self.received()[0]
+        self.assertIn("Луна &amp; Марс", menu["text"])
+        self.assertEqual(menu["reply_markup"]["inline_keyboard"][0][0]["style"], "primary")
+        today = self.follow(menu, "Приёмы на сегодня", 2)
+        self.assertIn("Без отметки", today["text"])
+        self.assertIn("Тест &lt;А&gt;", today["text"])
+        schedule.mark(self.row.pk, self.family, "taken", AT)
+        updated = self.follow(today, "Обновить", 3)
+        self.assertIn("Выполнен", updated["text"])
+        home = self.follow(updated, "Главное меню", 4)
+        help_page = self.follow(home, "Как пользоваться", 5)
+        self.assertIn("Напомнить через 10 минут", help_page["text"])
+        self.assertEqual(self.follow(help_page, "Главное меню", 6)["text"], menu["text"])
+        self.assertEqual(len(self.received()), 1)
+
+    def test_guest_can_explore_help_and_return_to_pairing(self):
+        bot.handle_update(incoming("/start invalid"))
+        start = self.received()[0]
+        self.assertIn("Ссылка недействительна", start["text"])
+        help_page = self.follow(start, "Что умеет бот", 2)
+        self.assertIn("Где отметить приём", help_page["text"])
+        self.assertNotIn("Луна", help_page["text"])
+        welcome = self.follow(help_page, "Как подключить", 3)
+        self.assertIn("Подключить Telegram", welcome["text"])
+        self.assertIn("https://example.org/reminders/", str(welcome["reply_markup"]))
+        self.assertFalse(TelegramAccount.objects.exists())
+
+    @override_settings(LAPKI_SITE_URL="")
+    def test_navigation_without_public_site_or_selected_pets(self):
+        bot.handle_update(incoming("/start"))
+        welcome = self.received()[0]
+        self.assertIn("Подключить Telegram", welcome["text"])
+        account = self.connect()
+        accounts.set_subscriptions(account, [])
+        empty = self.follow(welcome, "Проверить подключение", 2)
+        self.assertIn("Сохранить выбор", empty["text"])
+        self.assertNotIn("Луна", empty["text"])
+        accounts.set_subscriptions(account, [self.pet.pk])
+        menu = self.follow(empty, "Обновить", 3)
+        today = self.follow(menu, "Приёмы на сегодня", 4)
+        self.assertIn("Луна", today["text"])
+        home = self.follow(today, "Главное меню", 5)
+        settings = self.follow(home, "Настроить напоминания", 6)
+        self.assertIn("Как выбрать питомцев", settings["text"])
+        for page in (welcome, empty, menu, today, settings):
+            for row in page["reply_markup"]["inline_keyboard"]:
+                self.assertTrue(row)
+                self.assertTrue(all("callback_data" in key for key in row))
+
+    def test_pause_resume_and_disconnect_require_the_current_account(self):
+        account = self.connect()
+        bot.handle_update(incoming("/menu"))
+        settings = self.follow(self.received()[0], "Настроить напоминания", 2)
+        self.assertIn("https://example.org/reminders/", str(settings["reply_markup"]))
+        paused = self.follow(settings, "Поставить на паузу", 3)
+        self.assertContains(self.client.get(self.url), "На паузе")
+        self.assertNotIn("Поставить на паузу", str(paused["reply_markup"]))
+        enabled = self.follow(paused, "Возобновить", 4)
+        self.assertContains(self.client.get(self.url), "Включены")
+        self.assertNotIn("Возобновить", str(enabled["reply_markup"]))
+        prompt = self.follow(enabled, "Отключить Telegram", 5)
+        self.assertEqual(prompt["reply_markup"]["inline_keyboard"][0][0]["style"], "danger")
+        cancelled = self.follow(prompt, "Назад", 6)
+        self.assertTrue(account.subscriptions.exists())
+        prompt = self.follow(cancelled, "Отключить Telegram", 7)
+        self.follow(prompt, "Да, отключить", 8)
+        self.assertFalse(TelegramAccount.objects.exists())
+        self.assertTrue(Intake.objects.filter(pk=self.row.pk).exists())
+        current = self.connect()
+        self.follow(settings, "Поставить на паузу", 9)
+        self.follow(prompt, "Да, отключить", 10)
+        current.refresh_from_db()
+        self.assertIsNotNone(current.enabled_since)
+        self.assertTrue(current.subscriptions.exists())
+
+    def test_navigation_rechecks_access_and_private_chat(self):
+        self.connect(family=True)
+        bot.handle_update(incoming("/menu", chat=2002))
+        data = button_data(self.received()[0], "Приёмы на сегодня")
+        forged = press(data, 2, chat=2002)
+        forged["callback_query"]["from"]["id"] = 1001
+        bot.handle_update(forged)
+        self.assertFalse(self.received("editMessageText"))
+        self.access.delete()
+        bot.handle_update(press(data, 2, chat=2002))
+        today = self.received("editMessageText")[-1]
+        self.assertNotIn("Луна", today["text"])
+        self.assertIn("Настроить напоминания", str(today["reply_markup"]))
+
+    def test_opening_menu_keeps_card_and_receipt_intact(self):
+        item = self.send()
+        card = self.received()[0]
+        update = press(button_data(card, "Главное меню"), 1)
+        bot.handle_update(update)
+        bot.handle_update(update)
+        self.assertEqual(len(self.received()), 2)
+        self.assertIn("Главное меню", self.received()[-1]["text"])
+        self.assertFalse(self.received("editMessageText"))
+        confirm = self.follow(card, "Выполнен", 2)
+        receipt = self.follow(confirm, "Да, выполнен", 3)
+        bot.handle_update(press(button_data(receipt, "Главное меню"), 4))
+        self.assertEqual(len(self.received()), 3)
+        self.assertEqual(len(self.received("editMessageText")), 2)
+        item.refresh_from_db()
+        self.assertEqual(item.state, Reminder.State.FINISHED)
+        self.assertEqual(item.intake.status, "taken")
+
+    def test_paused_reminder_explains_how_to_resume(self):
+        item = self.send()
+        accounts.set_enabled(item.subscription.account, False)
+        card = self.received()[0]
+        bot.handle_update(press(button_data(card, "Напомнить через"), 1))
+        self.assertIn("Возобновите", self.received("answerCallbackQuery")[-1]["text"])
+        self.assertFalse(Reminder.objects.filter(repeat=True).exists())
+        bot.handle_update(press(button_data(card, "Главное меню"), 2))
+        settings = self.follow(self.received()[-1], "Возобновить", 3)
+        self.assertIn("Напоминания включены", settings["text"])
+        self.assertEqual(item.intake.status, "planned")
+
+
 class BotTests(ReminderTestCase):
     def test_today_limits_long_schedule_without_per_intake_queries(self):
         self.connect(family=True)
@@ -737,7 +890,9 @@ class BotTests(ReminderTestCase):
     def test_configure_webhook_and_register_commands(self):
         self.api.return_value = {"username": "LapkiTestBot"}
         call_command("telegram_bot", set_webhook=True, stdout=StringIO())
-        self.assertTrue(self.received("setMyCommands"))
+        commands = self.received("setMyCommands")[0]["commands"]
+        self.assertEqual(commands[0]["command"], "menu")
+        self.assertNotIn("stop", [entry["command"] for entry in commands])
         self.assertEqual(
             self.received("setWebhook")[0]["url"], "https://example.org/telegram/webhook/"
         )

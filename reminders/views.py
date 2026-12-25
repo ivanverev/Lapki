@@ -12,6 +12,7 @@ from pets.models import Pet
 from treatment.services.calendar import accessible
 
 from . import accounts, telegram
+from .messages import connection_test
 from .models import DispatchStatus, Pairing, Reminder, TelegramAccount
 
 SESSION_KEY = "telegram_start"
@@ -28,12 +29,7 @@ def test_message(request, account):
         messages.info(request, "Проверку можно повторить через минуту.")
         return
     try:
-        telegram.send(
-            account.chat_id,
-            "🐾 <b>Лапки · Проверка связи</b>\n\n"
-            "Telegram подключён. Команда /today покажет приёмы на сегодня. "
-            "Это тестовое сообщение, отметка не нужна.",
-        )
+        telegram.send(account.chat_id, *connection_test())
     except telegram.TelegramError as error:
         if error.status == 403:
             accounts.set_enabled(account, False, blocked=True)
@@ -78,7 +74,10 @@ def change(request, account, pets, token):
                 return
             request.session.pop(SESSION_KEY, None)
             request.session.pop(SELECTION_KEY, None)
-            messages.success(request, "Telegram подключён. Проверьте настройки напоминаний.")
+            messages.success(
+                request,
+                "Telegram подключён. В чате нажмите «Проверить подключение», чтобы открыть меню.",
+            )
         elif action == "save" and account:
             if accounts.set_subscriptions(account, selected):
                 messages.success(request, "Выбор питомцев сохранён.")
