@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Course, Intake, Prescription, PrescriptionSlot
+from .models import Course, Intake, IntakeCorrection, Prescription, PrescriptionSlot
 
 
 class HistoryAdmin(admin.ModelAdmin):
@@ -43,3 +43,16 @@ class IntakeAdmin(HistoryAdmin):
         "marked_by__username",
     )
     list_filter = ("status",)
+
+
+@admin.register(IntakeCorrection)
+class IntakeCorrectionAdmin(HistoryAdmin):
+    list_display = ("intake", "previous_status", "status", "changed_by", "changed_at")
+    list_select_related = ("intake__prescription", "changed_by")
+    search_fields = (
+        "intake__prescription__medicine_name",
+        "intake__prescription__course__pet__name",
+        "previous_marked_by__username",
+        "changed_by__username",
+        "reason",
+    )

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow">
+    <a class="back" href="{% url 'pet' pet.pk %}">{% icon 'arrow-left' %} К карточке питомца</a>
+    <p class="eyebrow">{{ pet }}</p>
+    <h1 class="space">Журнал исправлений</h1>
+    <div class="stack">
+      {% for change in page %}
+        {% include "correction.html" with show_intake=True %}
+      {% empty %}
+        <p class="empty">Отметки пока не исправляли. Здесь появятся изменения по всем курсам питомца.</p>
+      {% endfor %}
+      {% if page.has_other_pages %}
+        <div class="actions">
+          {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">← Новее</a>{% endif %}
+          <small>Страница {{ page.number }} из {{ page.paginator.num_pages }}</small>
+          {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Раньше →</a>{% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

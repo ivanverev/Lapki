@@ -8,7 +8,7 @@ from django.utils import timezone
 from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
 
-from .models import DAYS, STATUS_LABELS, Course, Prescription
+from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
 from .services.schedule import events, slot_pairs
 
@@ -147,7 +147,7 @@ def valid_draft(form, slots):
 class MarkForm(forms.Form):
     status = forms.ChoiceField(
         label="Результат",
-        choices=[("taken", "Выполнен"), ("skipped", "Пропущен")],
+        choices=MARK_CHOICES,
         widget=forms.RadioSelect,
     )
     actual_at = forms.DateTimeField(
@@ -165,6 +165,19 @@ class MarkForm(forms.Form):
         if not value or value > timezone.now():
             raise ValidationError("Укажите фактическое время, не позднее текущего.")
         return value
+
+
+class CorrectionForm(MarkForm):
+    revision = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    reason = forms.CharField(
+        label="Причина исправления",
+        max_length=IntakeCorrection._meta.get_field("reason").max_length,
+        widget=forms.Textarea(
+            attrs={"rows": 2, "placeholder": "Например, перепутали время приёма"}
+        ),
+        help_text="Причину увидят все, у кого есть доступ к питомцу.",
+        error_messages={"required": "Укажите причину исправления."},
+    )
 
 
 class CalendarForm(forms.Form):

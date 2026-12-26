@@ -83,6 +83,7 @@ class Reply:
     edit: tuple | None = None
     finished_id: int | None = None
     send: tuple | None = None
+    revision: int = 0
 
 
 def navigate(chat_id, data):
@@ -154,7 +155,9 @@ def apply_action(chat_id, message_id, data):
     row = item.intake
     account = item.subscription.account
     if not delivery.actionable(row, now):
-        return Reply("Проверьте итог в сообщении.", messages.receipt(row), item.pk)
+        return Reply(
+            "Проверьте итог в сообщении.", messages.receipt(row), item.pk, revision=row.revision
+        )
     if action.startswith("confirm_"):
         status = action.removeprefix("confirm_")
         if status != item.pending_action or not item.confirm_until or now >= item.confirm_until:
@@ -164,7 +167,7 @@ def apply_action(chat_id, message_id, data):
         if not current:
             return Reply(UNAVAILABLE)
         answer = "Отметка сохранена." if saved else "Приём уже отмечен."
-        return Reply(answer, messages.receipt(current), item.pk)
+        return Reply(answer, messages.receipt(current), item.pk, revision=current.revision)
     choice = action if action in ("taken", "skipped") else ""
     if choice or item.pending_action:
         item.pending_action = choice
@@ -248,9 +251,10 @@ def handle_update(update):
                 if reply.edit:
                     telegram.edit(chat_id, message_id, *reply.edit)
                     if reply.finished_id:
-                        Reminder.objects.filter(pk=reply.finished_id).update(
-                            state=Reminder.State.FINISHED
-                        )
+                        # A newer correction may have queued another edit during the API call.
+                        Reminder.objects.filter(
+                            pk=reply.finished_id, intake__revision=reply.revision
+                        ).update(state=Reminder.State.FINISHED)
         else:
             telegram.send(chat_id, text, buttons)
     except telegram.TelegramError as error:

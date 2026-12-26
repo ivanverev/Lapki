@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from pets.models import Pet
 
-from ..models import Intake, Prescription
+from ..models import Intake, IntakeCorrection, Prescription
 
 
 def midnight(day):
@@ -120,15 +120,19 @@ def close(pk):
     rx.intakes.filter(status="planned", planned_at__gt=rx.closed_at).update(status="cancelled")
 
 
-@transaction.atomic
-def mark(pk, user, status, actual_at=None):
-    now = timezone.now()
+def validate_mark(status, actual_at, now):
     if (
         status not in ("taken", "skipped")
         or (status == "taken") != (actual_at is not None)
         or (actual_at and actual_at > now)
     ):
         raise ValidationError("Проверьте результат и фактическое время.")
+
+
+@transaction.atomic
+def mark(pk, user, status, actual_at=None):
+    now = timezone.now()
+    validate_mark(status, actual_at, now)
     pet_id = (
         Intake.objects.filter(pk=pk).values_list("prescription__course__pet_id", flat=True).first()
     )
@@ -140,3 +144,48 @@ def mark(pk, user, status, actual_at=None):
         status="planned",
         planned_at__lte=now,
     ).update(status=status, actual_at=actual_at, marked_by=user, marked_at=now)
+
+
+@transaction.atomic
+def correct_mark(pk, user, *, revision, reason, status, actual_at=None):
+    """Return False if this version of the mark is no longer editable."""
+    row = (
+        Intake.objects.select_for_update()
+        .select_related("prescription__course__pet")
+        .filter(pk=pk)
+        .first()
+    )
+    if not row or not row.can_correct(user) or row.revision != revision:
+        return False
+    now = timezone.now()
+    validate_mark(status, actual_at, now)
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError("Укажите причину исправления.")
+    # Telegram keeps seconds, while the website displays and accepts whole minutes.
+    if row.status == status and (
+        not actual_at
+        or row.actual_at.replace(second=0, microsecond=0)
+        == actual_at.replace(second=0, microsecond=0)
+    ):
+        raise ValidationError("Измените результат или фактическое время приёма.")
+
+    IntakeCorrection.objects.create(
+        intake=row,
+        previous_status=row.status,
+        previous_actual_at=row.actual_at,
+        previous_marked_by_id=row.marked_by_id,
+        previous_marked_at=row.marked_at,
+        status=status,
+        actual_at=actual_at,
+        changed_by=user,
+        changed_at=now,
+        reason=reason,
+    )
+    row.status = status
+    row.actual_at = actual_at
+    row.marked_by = user
+    row.marked_at = now
+    row.revision += 1
+    row.save(update_fields=["status", "actual_at", "marked_by", "marked_at", "revision"])
+    return True

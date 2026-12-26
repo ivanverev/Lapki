@@ -220,7 +220,9 @@ def receipt(row):
     else:
         result = "Без отметки · Проверьте журнал на сайте"
     text = f"<b>{result}</b>\n{appointment(row)}"
-    if row.marked_by_id:
+    if row.revision:
+        text += f"\n\nИсправлено · {escape(row.marked_by.username)} · правка №{row.revision}"
+    elif row.marked_by_id:
         text += f"\n\nОтметку внёс пользователь {escape(row.marked_by.username)}."
     return text, appointment_links(row)
 

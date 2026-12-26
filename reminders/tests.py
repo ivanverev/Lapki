@@ -485,6 +485,38 @@ class DeliveryTests(ReminderTestCase):
         self.assertIn("Пропущен", self.received("editMessageText")[-1]["text"])
         self.assertIn("owner", self.received("editMessageText")[-1]["text"])
 
+    def test_correction_updates_existing_receipt_without_sending_reason_or_new_reminder(self):
+        item = self.send()
+        bot.handle_update(callback(item, "taken"))
+        bot.handle_update(callback(item, "confirm_taken", 2))
+        item.refresh_from_db()
+        self.assertEqual(item.state, Reminder.State.FINISHED)
+        data = {"revision": 0, "status": "skipped", "reason": "Запись из дневника"}
+        self.client.post(reverse("correct_intake", args=[self.row.pk]), data)
+        delivery.dispatch()
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        edits = self.received("editMessageText")
+        self.assertEqual(len(edits), 3)
+        self.assertEqual(edits[-1]["message_id"], item.message_id)
+        self.assertIn("Пропущен", edits[-1]["text"])
+        self.assertIn("Исправлено", edits[-1]["text"])
+        self.assertNotIn(data["reason"], edits[-1]["text"])
+
+    def test_late_telegram_reply_does_not_consume_pending_correction(self):
+        item = self.send()
+        bot.handle_update(callback(item, "taken"))
+
+        def correct_during_edit(*args):
+            schedule.correct_mark(
+                self.row.pk, self.owner, revision=0, status="skipped", reason="Ошибка"
+            )
+
+        with patch("reminders.telegram.edit", side_effect=correct_during_edit):
+            bot.handle_update(callback(item, "confirm_taken", 2))
+        delivery.dispatch()
+        self.assertIn("Исправлено", self.received("editMessageText")[-1]["text"])
+
     def test_snoozed_card_can_still_be_marked_without_site(self):
         item = self.send()
         bot.handle_update(callback(item, "later"))

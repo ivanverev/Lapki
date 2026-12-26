@@ -1,9 +1,11 @@
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 from django.utils import timezone
 
 from pets.models import Pet, PetAccess
-from treatment.models import Intake
+from treatment.models import Intake, IntakeCorrection
 
 
 class Pairing(models.Model):
@@ -83,6 +85,17 @@ class Reminder(models.Model):
         indexes = [models.Index(fields=["state", "next_try"])]
         verbose_name = "напоминание"
         verbose_name_plural = "Напоминания"
+
+
+@receiver(post_save, sender=IntakeCorrection)
+def refresh_receipts(sender, instance, created, raw, **kwargs):
+    """Queue edits of existing cards only. The worker rechecks access before delivery."""
+    if created and not raw:
+        Reminder.objects.filter(
+            intake_id=instance.intake_id,
+            message_id__isnull=False,
+            state__in=[Reminder.State.SENT, Reminder.State.FINISHED],
+        ).update(state=Reminder.State.SENT, next_try=instance.changed_at, attempts=0)
 
 
 class BotUpdate(models.Model):

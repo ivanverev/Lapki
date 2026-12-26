@@ -112,6 +112,7 @@ class Intake(models.Model):
     marked_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True
     )
+    revision = models.PositiveIntegerField("Число исправлений", default=0)
 
     class Meta:
         ordering = ["planned_at", "pk"]
@@ -140,8 +141,51 @@ class Intake(models.Model):
     def label(self):
         return STATUS_LABELS[self.state]
 
+    def can_correct(self, user):
+        return (
+            self.status in (self.Status.TAKEN, self.Status.SKIPPED)
+            and self.marked_by_id is not None
+            and self.marked_at is not None
+            and self.planned_at <= timezone.now()
+            and self.prescription.course.pet.owner_id == user.pk
+        )
+
     def __str__(self):
         return f"{self.prescription} · {timezone.localtime(self.planned_at):%d.%m %H:%M}"
+
+
+MARK_CHOICES = [(s.value, s.label) for s in (Intake.Status.TAKEN, Intake.Status.SKIPPED)]
+
+
+class IntakeCorrection(models.Model):
+    intake = models.ForeignKey(Intake, on_delete=models.CASCADE, related_name="corrections")
+    previous_status = models.CharField("Было", max_length=10, choices=MARK_CHOICES)
+    previous_actual_at = models.DateTimeField("Прежнее время приёма", null=True, blank=True)
+    previous_marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name="Автор прежней отметки",
+    )
+    previous_marked_at = models.DateTimeField("Время прежней отметки")
+    status = models.CharField("Стало", max_length=10, choices=MARK_CHOICES)
+    actual_at = models.DateTimeField("Новое время приёма", null=True, blank=True)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, verbose_name="Кто исправил"
+    )
+    changed_at = models.DateTimeField("Когда исправлено")
+    reason = models.CharField("Причина исправления", max_length=500)
+
+    class Meta:
+        ordering = ["-changed_at", "-pk"]
+        verbose_name = "исправление отметки"
+        verbose_name_plural = "Журнал исправлений"
+        constraints = [
+            models.CheckConstraint(condition=~Q(reason=""), name="correction_has_reason"),
+        ]
+
+    def __str__(self):
+        return f"{self.intake} · {self.get_previous_status_display()} → {self.get_status_display()}"
 
 
 STATUS_LABELS = {

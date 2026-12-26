@@ -90,7 +90,14 @@
               Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }} · Отклонение {{ e.delay|floatformat:"-1" }} мин
             </div>
           {% endif %}
-          {% if e.row.marked_by %}<small>Отметка · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}</small>{% endif %}
+          {% if e.row.marked_by %}
+            <small>
+              {% if e.row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}
+              {% if e.row.revision and not printing %}
+                <a class="no-print" href="{% url 'intake' e.row.pk %}?back={{ request.get_full_path|urlencode:'' }}">История исправлений</a>
+              {% endif %}
+            </small>
+          {% endif %}
   {% else %}<strong>Наблюдение · {{ e.note.author }}</strong>{% include "pets/note.html" with n=e.note %}{% endif %}
     </div>
     </article>

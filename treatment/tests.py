@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from pets.models import Observation, Pet, PetAccess
 
-from .models import Course, Intake, Prescription, PrescriptionSlot
+from .models import Course, Intake, IntakeCorrection, Prescription, PrescriptionSlot
 from .services import schedule
 from .services.reporting import (
     build_report,
@@ -332,6 +332,153 @@ class FamilyTests(TestCase):
         row.refresh_from_db()
         self.assertEqual((row.status, row.marked_by, row.marked_at), ("taken", self.family, NOW))
         self.assertEqual(self.rx.intakes.count(), 4)
+
+    def test_owner_corrects_family_mark_and_report_uses_only_latest_result(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "skipped")
+        self.client = Client(enforce_csrf_checks=True)
+        self.client.force_login(self.owner)
+        url = reverse("intake", args=[row.pk])
+        edit = reverse("correct_intake", args=[row.pk])
+        page = self.client.get(url)
+        self.assertContains(page, "Исправить отметку")
+        self.assertContains(page, 'name="revision" value="0"')
+        data = {
+            "revision": 0,
+            "status": "taken",
+            "actual_at": "2025-01-06T08:12",
+            "reason": "  Перепутали приёмы  ",
+        }
+        self.assertEqual(self.client.post(edit, data).status_code, 403)
+        data["csrfmiddlewaretoken"] = page.cookies["csrftoken"].value
+        later = NOW + timedelta(minutes=5)
+        with patch("django.utils.timezone.now", return_value=later):
+            page = self.client.post(edit, data, follow=True)
+        self.assertContains(page, "История исправлений")
+        self.assertContains(page, 'value="2025-01-06T08:12"')
+        change = row.corrections.get()
+        self.assertEqual(change.reason, "Перепутали приёмы")
+        self.assertEqual((change.previous_status, change.previous_actual_at), ("skipped", None))
+        self.assertEqual((change.previous_marked_by, change.previous_marked_at), (self.family, NOW))
+        self.assertEqual((change.changed_by, change.changed_at), (self.owner, later))
+        row.refresh_from_db()
+        self.assertEqual(row.actual_at, row.planned_at + timedelta(minutes=12))
+        self.assertEqual((row.marked_by, row.marked_at, row.revision), (self.owner, later, 1))
+        self.assertEqual((change.status, change.actual_at), ("taken", row.actual_at))
+        report = build_report(self.pet, DAY, DAY)
+        self.assertEqual((report["total"], report["percent"], report["delay"]), (1, 100, 12))
+        self.assertEqual(self.client.get("/").context["taken"], 1)
+        self.assertContains(self.client.get(reverse("report", args=[self.pet.pk])), "Исправлено")
+        printed = self.client.get(reverse("print_report", args=[self.pet.pk]))
+        self.assertContains(printed, "08:12")
+        self.assertNotContains(printed, change.reason)
+
+    def test_time_correction_and_skip_preserve_both_versions_and_reject_stale_forms(self):
+        row = self.publish()
+        original = row.planned_at + timedelta(seconds=42)
+        schedule.mark(row.pk, self.owner, "taken", original)
+        url = reverse("correct_intake", args=[row.pk])
+        data = {
+            "revision": 0,
+            "status": "taken",
+            "actual_at": "2025-01-06T08:00",
+            "reason": "Время",
+        }
+        self.assertContains(self.client.post(url, data), "Измените результат")
+        data["actual_at"] = "2025-01-06T08:30"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(build_report(self.pet, DAY, DAY)["delay"], 30)
+        skip = {"revision": 0, "status": "skipped", "reason": "Ошибка"}
+        self.assertContains(self.client.post(url, skip, follow=True), "уже изменилась")
+        self.assertEqual(row.corrections.count(), 1)
+        skip["revision"] = 1
+        self.client.post(url, skip)
+        self.client.post(url, skip)
+        self.client.post(reverse("intake", args=[row.pk]), data)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision, row.actual_at), ("skipped", 2, None))
+        last, first = row.corrections.all()
+        self.assertEqual(first.previous_actual_at, original)
+        self.assertEqual(first.actual_at, last.previous_actual_at)
+        self.assertEqual(last.previous_marked_at, first.changed_at)
+        report = build_report(self.pet, DAY, DAY)
+        self.assertEqual((report["total"], report["percent"], report["delay"]), (1, 0, None))
+
+    def test_correction_requires_valid_result_time_reason_and_revision(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "skipped")
+        url = reverse("correct_intake", args=[row.pk])
+        data = {
+            "revision": 0,
+            "status": "taken",
+            "actual_at": "2025-01-06T08:05",
+            "reason": "Время",
+        }
+        for field, value in [
+            ("reason", "  "),
+            ("reason", "я" * 501),
+            ("status", "planned"),
+            ("status", "cancelled"),
+            ("actual_at", ""),
+            ("actual_at", "2025-01-06T12:01"),
+            ("revision", ""),
+        ]:
+            with self.subTest(field=field, value=value):
+                page = self.client.post(url, {**data, field: value})
+                self.assertIn(field, page.context["correction"].errors)
+                self.assertContains(page, "<details open>")
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertFalse(row.corrections.exists())
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.marked_by), ("skipped", self.family))
+
+    def test_correction_log_and_owner_permissions_follow_pet_access(self):
+        row = self.publish()
+        url = reverse("intake", args=[row.pk])
+        edit = reverse("correct_intake", args=[row.pk])
+        log = reverse("correction_log", args=[self.pet.pk])
+        self.assertContains(self.client.get(reverse("pet", args=[self.pet.pk])), log)
+        self.assertContains(self.client.get(log), "пока не исправляли")
+        schedule.mark(row.pk, self.family, "taken", NOW)
+        data = {"revision": 0, "status": "skipped", "reason": "Сверили <дневник>"}
+        self.client.force_login(self.family)
+        self.assertNotContains(self.client.get(url), "Исправить отметку")
+        self.assertEqual(self.client.post(edit, data).status_code, 404)
+        self.assertFalse(schedule.correct_mark(row.pk, self.family, **data))
+        self.assertTrue(schedule.correct_mark(row.pk, self.owner, **data))
+        for path in (url, log):
+            self.assertContains(self.client.get(path), escape(data["reason"]))
+        self.access.delete()
+        for user in (self.family, self.other):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(log).status_code, 404)
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(edit, data).status_code, 404)
+        self.pet.delete()
+        self.assertFalse(IntakeCorrection.objects.exists())
+
+    def test_unmarked_future_and_cancelled_intakes_cannot_be_corrected(self):
+        row = self.publish()
+        future = self.rx.intakes.last()
+        data = {"revision": 0, "status": "skipped", "reason": "Ошибка"}
+        for event in (row, future):
+            url = reverse("correct_intake", args=[event.pk])
+            self.assertEqual(self.client.post(url, data).status_code, 404)
+        schedule.close(self.rx.pk)
+        self.assertFalse(schedule.correct_mark(future.pk, self.owner, **data))
+        self.assertFalse(IntakeCorrection.objects.exists())
+
+    def test_correction_and_history_are_saved_atomically(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "taken", NOW)
+        with (
+            patch.object(Intake, "save", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            schedule.correct_mark(row.pk, self.owner, revision=0, reason="Ошибка", status="skipped")
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision), ("taken", 0))
+        self.assertFalse(row.corrections.exists())
 
     def test_future_actual_and_early_mark_rejected(self):
         row = self.publish()

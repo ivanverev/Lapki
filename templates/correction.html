@@ -1,0 +1,36 @@
+<article class="panel">
+  {% if show_intake %}
+    <h3>
+      <a href="{% url 'intake' change.intake_id %}?back={{ request.get_full_path|urlencode:'' }}">
+        {{ change.intake.prescription }} · {{ change.intake.planned_at|date:"d.m.Y H:i" }} →
+      </a>
+    </h3>
+    <small>{{ change.intake.prescription.course.title }}</small>
+  {% endif %}
+  <div class="row row-cols-1 row-cols-sm-2 g-3">
+    <div>
+      <div class="actions mb-1">
+        <strong>Было</strong>
+        <span class="badge-state {{ change.previous_status }}">{{ change.get_previous_status_display }}</span>
+      </div>
+      {% if change.previous_actual_at %}
+        <div>Приём · {{ change.previous_actual_at|date:"d.m.Y H:i" }}</div>
+      {% endif %}
+      <small>{{ change.previous_marked_by }} · {{ change.previous_marked_at|date:"d.m.Y H:i" }}</small>
+    </div>
+    <div>
+      <div class="actions mb-1">
+        <strong>Стало</strong>
+        <span class="badge-state {{ change.status }}">{{ change.get_status_display }}</span>
+      </div>
+      {% if change.actual_at %}
+        <div>Приём · {{ change.actual_at|date:"d.m.Y H:i" }}</div>
+      {% endif %}
+      <small>{{ change.changed_by }} · {{ change.changed_at|date:"d.m.Y H:i" }}</small>
+    </div>
+  </div>
+  <div class="mt-3">
+    <strong>Причина исправления</strong>
+    <div class="multiline">{{ change.reason }}</div>
+  </div>
+</article>

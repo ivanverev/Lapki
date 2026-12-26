@@ -2,18 +2,23 @@ from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 
 from pets.models import Pet
 from pets.queries import visible_pets
 
-from .forms import CalendarForm, MarkForm, ReportForm
+from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
+from .models import IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
 from .services.reporting import build_report
-from .services.schedule import mark
+from .services.schedule import correct_mark, mark
 
 
 def today(request):
@@ -38,13 +43,18 @@ def calendar(request):
     return render(request, "calendar.html", context)
 
 
-def intake(request, pk):
-    row = get_object_or_404(accessible(request.user), pk=pk)
+def intake_back(request):
     back = request.GET.get("back", "/")
     if not url_has_allowed_host_and_scheme(
         back, {request.get_host()}, require_https=request.is_secure()
     ):
-        back = "/"
+        return "/"
+    return back
+
+
+def intake(request, pk):
+    row = get_object_or_404(accessible(request.user), pk=pk)
+    back = intake_back(request)
     form = None
     if row.state == "due":
         form = MarkForm(
@@ -58,11 +68,64 @@ def intake(request, pk):
             row = get_object_or_404(accessible(request.user), pk=pk)
             form = None
     if request.method == "POST" and row.marked_by_id:
-        messages.info(request, "Этот приём уже отмечен. Сохранён первый результат.")
+        messages.info(request, "Этот приём уже отмечен. Повторная отправка ничего не изменила.")
+    return intake_page(request, row, back, form=form)
+
+
+def intake_page(request, row, back, *, form=None, correction=None):
+    if correction is None and row.can_correct(request.user):
+        correction = CorrectionForm(
+            initial={"revision": row.revision, "status": row.status, "actual_at": row.actual_at}
+        )
+    history = (
+        row.corrections.select_related("previous_marked_by", "changed_by") if row.revision else []
+    )
     return render(
         request,
         "intake.html",
-        {"title": "Приём", "section": "calendar", "row": row, "form": form, "back": back},
+        {
+            "title": "Приём",
+            "section": "calendar",
+            "row": row,
+            "form": form,
+            "back": back,
+            "correction": correction,
+            "history": history,
+        },
+    )
+
+
+@require_POST
+def correct_intake(request, pk):
+    row = get_object_or_404(accessible(request.user), pk=pk)
+    if not row.can_correct(request.user):
+        raise Http404
+    back = intake_back(request)
+    form = CorrectionForm(request.POST)
+    if form.is_valid():
+        try:
+            saved = correct_mark(pk, request.user, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            if saved:
+                messages.success(request, "Отметка исправлена. Изменение сохранено в журнале.")
+            else:
+                messages.error(request, "Отметка уже изменилась. Проверьте текущий результат.")
+            return redirect(reverse("intake", args=[pk], query={"back": back}))
+    return intake_page(request, row, back, correction=form)
+
+
+def correction_log(request, pk):
+    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    changes = IntakeCorrection.objects.filter(intake__prescription__course__pet=pet).select_related(
+        "intake__prescription__course", "previous_marked_by", "changed_by"
+    )
+    page = Paginator(changes, 20).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "correction_log.html",
+        {"title": "Журнал исправлений", "section": "pets", "pet": pet, "page": page},
     )
 
 
