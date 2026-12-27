@@ -188,6 +188,8 @@ def medications(rows):
 
 
 def appointment_links(row):
+    if row.prescription.course.deleted_at:
+        return [[button("🏠 Главное меню", "nav:open")]]
     # Open a separate menu so the original card and its actions stay in the chat.
     return [
         [button("🏠 Главное меню", "nav:open")],

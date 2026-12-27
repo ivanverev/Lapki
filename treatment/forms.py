@@ -240,7 +240,7 @@ class CalendarForm(forms.Form):
         super().__init__(*args, **kwargs)
         pets = Pet.objects.visible(user)
         self.fields["pet"].queryset = pets
-        self.courses = Course.objects.filter(pet__in=pets).select_related("pet")
+        self.courses = Course.objects.filter(pet__in=pets, deleted_at=None).select_related("pet")
         self.fields["course"].queryset = self.courses
 
     def course_options(self):
@@ -273,7 +273,7 @@ class ReportForm(forms.Form):
 
     def __init__(self, *args, pet, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["course"].queryset = pet.courses.select_related("pet")
+        self.fields["course"].queryset = pet.courses.filter(deleted_at=None).select_related("pet")
 
     def clean(self):
         data = super().clean()

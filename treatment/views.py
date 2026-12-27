@@ -15,7 +15,7 @@ from pets.models import Pet
 from pets.queries import visible_pets
 
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
-from .models import IntakeCorrection
+from .models import Intake, IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
 from .services.reporting import build_report
 from .services.schedule import correct_mark, mark
@@ -53,7 +53,15 @@ def intake_back(request):
 
 
 def intake(request, pk):
-    row = get_object_or_404(accessible(request.user), pk=pk)
+    row = get_object_or_404(
+        Intake.objects.select_related("prescription__course__pet", "marked_by"),
+        pk=pk,
+        prescription__course__pet__in=Pet.objects.visible(request.user),
+    )
+    if row.prescription.course.deleted_at and (
+        request.method == "POST" or row.status not in ("taken", "skipped")
+    ):
+        raise Http404
     back = intake_back(request)
     form = None
     if row.state == "due":
@@ -114,6 +122,29 @@ def correct_intake(request, pk):
                 messages.error(request, "Отметка уже изменилась. Проверьте текущий результат.")
             return redirect(reverse("intake", args=[pk], query={"back": back}))
     return intake_page(request, row, back, correction=form)
+
+
+def archived_history(request, pk):
+    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    rows = (
+        Intake.objects.filter(
+            prescription__course__pet=pet,
+            prescription__course__deleted_at__isnull=False,
+            status__in=["taken", "skipped"],
+        )
+        .select_related("prescription__course")
+        .order_by("-planned_at", "-pk")
+    )
+    return render(
+        request,
+        "archived_history.html",
+        {
+            "section": "pets",
+            "title": "История удалённых курсов",
+            "pet": pet,
+            "page": Paginator(rows, 20).get_page(request.GET.get("page")),
+        },
+    )
 
 
 def correction_log(request, pk):

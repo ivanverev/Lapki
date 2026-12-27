@@ -87,7 +87,7 @@ def publish(pk, *, expected_version=None):
         Prescription.objects.select_for_update()
         .select_related("course")
         .prefetch_related("slots")
-        .get(pk=pk)
+        .get(pk=pk, course__deleted_at=None)
     )
     if rx.published_at:
         return
@@ -142,6 +142,7 @@ def mark(pk, user, status, actual_at=None):
     return Intake.objects.filter(
         pk=pk,
         prescription__course__pet__in=Pet.objects.visible(user),
+        prescription__course__deleted_at=None,
         status="planned",
         planned_at__lte=now,
     ).update(status=status, actual_at=actual_at, marked_by=user, marked_at=now)

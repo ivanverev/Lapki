@@ -35,7 +35,11 @@
       {% elif row.state == "upcoming" %}
         <p>Поставить отметку можно с планового времени приёма.</p>
       {% endif %}
-      <a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a>
+      {% if row.prescription.course.deleted_at %}
+        <small>Курс удалён. Отметка доступна только для чтения.</small>
+      {% else %}
+        <a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a>
+      {% endif %}
     </section>
     {% if history %}
       <section class="stack mt-4">

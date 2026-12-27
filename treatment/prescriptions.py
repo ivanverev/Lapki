@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -9,16 +9,20 @@ from django.views.decorators.http import require_POST
 
 from medications.presentation import summary as medication_summary
 from pets.models import Pet
+from reminders.context import reminder_badge
+from reminders.models import Reminder
 
 from .forms import CourseForm, PrescriptionForm, Slots, initial_slots, valid_draft
-from .models import Course, Prescription, PrescriptionSlot
+from .models import Course, Intake, Prescription, PrescriptionSlot
 from .services import schedule
 
 
 @transaction.atomic
 def course(request, pet_id=None, pk=None):
     if pk:
-        item = get_object_or_404(Course.objects.select_for_update(), pk=pk, pet__owner=request.user)
+        item = get_object_or_404(
+            Course.objects.select_for_update(), pk=pk, pet__owner=request.user, deleted_at=None
+        )
     else:
         item = Course(
             pet=get_object_or_404(request.user.pets, pk=pet_id), start_date=timezone.localdate()
@@ -51,11 +55,12 @@ def draft(request, course_id=None, pk=None):
             Prescription.objects.select_for_update(),
             pk=pk,
             course__pet__owner=request.user,
+            course__deleted_at=None,
             published_at=None,
         )
     else:
         c = get_object_or_404(
-            Course.objects.select_for_update(), pk=course_id, pet__owner=request.user
+            Course.objects.select_for_update(), pk=course_id, pet__owner=request.user, deleted_at=None
         )
         item = Prescription(course=c, start_date=c.start_date, end_date=c.end_date)
     c = item.course
@@ -97,6 +102,7 @@ def rx(request, pk):
         Prescription.objects.select_related("course__pet", "medication").prefetch_related("slots"),
         pk=pk,
         course__pet__in=Pet.objects.visible(request.user),
+        course__deleted_at=None,
     )
     owner = item.course.pet.owner_id == request.user.pk
     if not owner and not item.published_at:
@@ -123,7 +129,7 @@ def rx(request, pk):
 @require_POST
 @transaction.atomic
 def change(request, pk, action):
-    get_object_or_404(Prescription, pk=pk, course__pet__owner=request.user)
+    get_object_or_404(Prescription, pk=pk, course__pet__owner=request.user, course__deleted_at=None)
     try:
         if action == "publish":
             schedule.publish(pk, expected_version=request.POST.get("preview_version", ""))
@@ -134,3 +140,27 @@ def change(request, pk, action):
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
     return redirect("rx", pk)
+
+
+@require_POST
+@transaction.atomic
+def delete_course(request, pk):
+    item = get_object_or_404(
+        Course.objects.select_for_update(), pk=pk, pet__owner=request.user, deleted_at=None
+    )
+    if request.POST.get("confirm") != "delete":
+        return JsonResponse({"error": "Подтвердите удаление курса."}, status=400)
+
+    rows = Intake.objects.filter(prescription__course=item)
+    marked = rows.filter(status__in=["taken", "skipped"]).exists()
+    if marked and request.POST.get("history") != "yes":
+        # A family member may have marked an intake after the page was opened.
+        return JsonResponse({"history": True}, status=409)
+
+    item.deleted_at = timezone.now()
+    item.save(update_fields=["deleted_at"])
+    rows.filter(status="planned").update(status="cancelled")
+    Reminder.objects.filter(intake__in=rows, state=Reminder.State.PENDING).update(
+        state=Reminder.State.FINISHED
+    )
+    return JsonResponse({"due": reminder_badge(request)["due_today"].count()})

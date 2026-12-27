@@ -17,7 +17,8 @@ MAX_DATE = date(9998, 12, 31)
 
 def accessible(user):
     return Intake.objects.filter(
-        prescription__course__pet__in=Pet.objects.visible(user)
+        prescription__course__pet__in=Pet.objects.visible(user),
+        prescription__course__deleted_at=None,
     ).select_related("prescription__course__pet", "marked_by")
 
 

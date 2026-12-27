@@ -13,6 +13,7 @@ DAYS = list(
 class Course(models.Model):
     submission_id = models.UUIDField(null=True, editable=False)
     pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="courses")
+    deleted_at = models.DateTimeField("Удалён", null=True, editable=False)
     title = models.CharField("Название курса", max_length=120)
     start_date = models.DateField("Начало")
     end_date = models.DateField("Окончание включительно")
@@ -164,6 +165,7 @@ class Intake(models.Model):
             and self.marked_by_id is not None
             and self.marked_at is not None
             and self.planned_at <= timezone.now()
+            and not self.prescription.course.deleted_at
             and self.prescription.course.pet.owner_id == user.pk
         )
 

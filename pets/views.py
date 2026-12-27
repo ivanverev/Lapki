@@ -82,15 +82,19 @@ def pet(request, pk):
     elif request.method == "POST":
         raise Http404
     prescriptions = Prescription.objects.annotate(
+        marked=Count("intakes", filter=Q(intakes__status__in=["taken", "skipped"])),
         taken=Count("intakes", filter=Q(intakes__status=Intake.Status.TAKEN)),
         scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
     ).order_by("start_date", "pk")
     if not owner:
         prescriptions = prescriptions.filter(published_at__isnull=False)
-    courses = animal.courses.prefetch_related(Prefetch("prescriptions", queryset=prescriptions))
+    courses = animal.courses.filter(deleted_at=None).prefetch_related(
+        Prefetch("prescriptions", queryset=prescriptions)
+    )
     groups = {"Действующие": [], "Предстоящие": [], "Завершённые": []}
     today = timezone.localdate()
     for course in courses:
+        course.has_history = any(rx.marked for rx in course.prescriptions.all())
         for rx in course.prescriptions.all():
             if not rx.published_at:
                 continue

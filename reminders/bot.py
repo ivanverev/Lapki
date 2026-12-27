@@ -29,6 +29,7 @@ def today(account):
     rows = (
         Intake.objects.filter(
             prescription__course__pet__in=accounts.active_pets(account),
+            prescription__course__deleted_at=None,
             planned_at__gte=schedule.midnight(day),
             planned_at__lt=schedule.midnight(day + timedelta(days=1)),
         )
@@ -57,6 +58,7 @@ def account_reply(account, page):
         rows = (
             Prescription.objects.filter(
                 course__pet__in=accounts.active_pets(account),
+                course__deleted_at=None,
                 published_at__isnull=False,
                 closed_at=None,
                 start_date__lte=day,

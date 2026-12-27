@@ -1,0 +1,18 @@
+#delete-course {
+  width: min(460px, 94vw);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: clamp(16px, 4vw, 26px);
+  overflow-wrap: anywhere;
+}
+#delete-course::backdrop { background: var(--drawer-backdrop) }
+#delete-course p { margin: 0 }
+#delete-course .actions { justify-content: flex-end }
+#delete-course button[type=submit] {
+  background: var(--skipped-bg);
+  border-color: var(--skipped);
+  color: var(--skipped);
+}
+#delete-course button:disabled { opacity: .6; cursor: wait }

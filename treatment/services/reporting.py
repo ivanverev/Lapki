@@ -53,7 +53,7 @@ def published_prescriptions(courses, start_date, end_date):
 
 def get_report_data(pet, start_date, end_date, course=None):
     start, stop = midnight(start_date), midnight(end_date + timedelta(days=1))
-    courses = pet.courses.all()
+    courses = pet.courses.filter(deleted_at=None)
     if course:
         courses = courses.filter(pk=course.pk)
     prescriptions = published_prescriptions(courses, start_date, end_date)

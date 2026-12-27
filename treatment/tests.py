@@ -570,6 +570,51 @@ class FamilyTests(TestCase):
         self.assertEqual(row.status, "planned")
         self.assertIsNone(row.actual_at)
 
+    def test_delete_course_requires_owner_confirmation_and_preserves_history(self):
+        row = self.publish()
+        url = reverse("delete_course", args=[self.c.pk])
+        other = Course.objects.create(pet=self.pet, title="Другой", start_date=DAY, end_date=DAY)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url).status_code, 400)
+        data = {"confirm": "delete"}
+        self.client.force_login(self.family)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        schedule.mark(row.pk, self.family, "skipped")
+        schedule.correct_mark(
+            row.pk, self.owner, revision=0, reason="Поправка", status="taken", actual_at=NOW
+        )
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.post(url, data).status_code, 409)
+        self.assertEqual(self.client.post(url, {**data, "history": "yes"}).status_code, 200)
+        row.refresh_from_db()
+        self.assertEqual(row.status, "taken")
+        self.assertFalse(row.can_correct(self.owner))
+        self.assertEqual(row.corrections.count(), 1)
+        self.assertFalse(self.rx.intakes.filter(status="planned").exists())
+        self.assertEqual(build_report(self.pet, DAY, self.c.end_date)["total"], 0)
+        self.assertTrue(self.pet.courses.filter(pk=other.pk, deleted_at=None).exists())
+        profile = self.client.get(reverse("pet", args=[self.pet.pk]))
+        self.assertNotContains(profile, url)
+        self.assertNotContains(profile, self.rx.medicine_name)
+        history = self.client.get(reverse("archived_history", args=[self.pet.pk]))
+        self.assertContains(history, self.rx.medicine_name)
+        self.assertContains(self.client.get(reverse("intake", args=[row.pk])), "Поправка")
+        for view, pk in [("edit_course", self.c.pk), ("new_rx", self.c.pk), ("rx", self.rx.pk)]:
+            self.assertEqual(self.client.get(reverse(view, args=[pk])).status_code, 404)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+
+    def test_delete_completed_course_keeps_catalog_entry(self):
+        item = Medication.objects.create(external_uuid=uuid4(), name="Каталог")
+        self.rx.medication = item
+        self.rx.save()
+        self.publish()
+        schedule.close(self.rx.pk)
+        with patch("django.utils.timezone.now", return_value=NOW + timedelta(days=10)):
+            url = reverse("delete_course", args=[self.c.pk])
+            self.assertEqual(self.client.post(url, {"confirm": "delete"}).status_code, 200)
+        self.assertTrue(Medication.objects.filter(pk=item.pk).exists())
+        self.assertTrue(self.pet.courses.filter(deleted_at__isnull=False).exists())
+
     def test_close_preserves_past_and_cancels_only_future(self):
         row = self.publish()
         self.client.post(reverse("close", args=[self.rx.pk]))

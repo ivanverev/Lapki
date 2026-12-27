@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow stack">
+    <a class="back" href="{% url 'pet' pet.pk %}">{% icon 'arrow-left' %} {{ pet }}</a>
+    <h1>История удалённых курсов</h1>
+    <p class="muted">Эти отметки сохранены для просмотра и не входят в отчёты.</p>
+    {% for row in page %}
+      <a class="panel" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}">
+        <strong>{{ row.prescription }} · {{ row.label }}</strong>
+        <small class="d-block">{{ row.planned_at|date:"d.m.Y H:i" }} · {{ row.prescription.course.title }}</small>
+      </a>
+    {% empty %}
+      <p class="empty">Сохранённых отметок пока нет.</p>
+    {% endfor %}
+    <div class="actions">
+      {% if page.has_previous %}<a class="btn" href="?page={{ page.previous_page_number }}">← Новее</a>{% endif %}
+      {% if page.has_next %}<a class="btn" href="?page={{ page.next_page_number }}">Раньше →</a>{% endif %}
+    </div>
+  </section>
+{% endblock %}

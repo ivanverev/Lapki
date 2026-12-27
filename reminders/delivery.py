@@ -32,6 +32,7 @@ def enqueue(now):
             planned_at__range=(now - GRACE, now),
             prescription__published_at__lte=F("planned_at"),
             prescription__closed_at=None,
+            prescription__course__deleted_at=None,
         )
         .annotate(
             recipient=F(path + "__pk"),
@@ -85,6 +86,7 @@ def actionable(row, now):
         row.status == "planned"
         and row.prescription.published_at
         and not row.prescription.closed_at
+        and not row.prescription.course.deleted_at
         and row.planned_at <= now < row.planned_at + BUTTON_TTL
     )
 
@@ -147,6 +149,8 @@ def deliver(pk):
     claimed = Reminder.objects.filter(pk=pk, state=item.state, next_try=item.next_try)
     try:
         if item.state == Reminder.State.PENDING:
+            if not claimed.exists():
+                return
             result = telegram.send(account.chat_id, *messages.card(item))
             sent_at = timezone.now()
             claimed.update(

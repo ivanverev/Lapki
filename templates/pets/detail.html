@@ -1,4 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
+{% block styles %}
+  {% if owner %}
+    <script defer src="{% static 'courses.js' %}"></script>
+    <link rel="stylesheet" href="{% static 'courses.css' %}">
+  {% endif %}
+{% endblock %}
 {% block content %}
   <a class="back" href="{% url 'pets' %}">{% icon 'arrow-left' %} Все питомцы</a>
   <header>
@@ -27,9 +34,9 @@
     </header>
     {% for label, rows in medication_groups.items %}
       <details {% if not forloop.last and rows %}open{% endif %}>
-        <summary>{{ label }} · {{ rows|length }}</summary>
+        <summary>{{ label }} · <span data-count>{{ rows|length }}</span></summary>
         {% for r in rows %}
-          <div class="line flex-wrap">
+          <div class="line flex-wrap" data-course="{{ r.course_id }}">
             <div class="flex-grow-1 text-break">
               <a href="{% url 'rx' r.pk %}"><strong>{{ r }}</strong></a> · {{ r.dose_text }}
               <small class="d-block">{{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }} · {{ r.state }}<br>{{ r.course.title }} · {{ r.course.period_state }}</small>
@@ -37,10 +44,12 @@
             </div>
             {% if r.medication_id %}<a href="{% url 'medication' r.medication_id %}">Карточка препарата</a>{% endif %}
           </div>
-        {% empty %}<small>Нет назначений в этой группе.</small>{% endfor %}
+        {% endfor %}
+        <small data-empty {% if rows %}hidden{% endif %}>Нет назначений в этой группе.</small>
       </details>
     {% endfor %}
   </section>
+  <p class="notice" role="status" id="course-result" tabindex="-1" hidden></p>
   <div class="split">
     <section class="stack">
       <header>
@@ -49,7 +58,7 @@
                          href="{% url 'new_course' pet.pk %}">{% icon 'plus' %} Новый курс</a>{% endif %}
       </header>
       {% for c in courses %}
-        <article class="panel">
+        <article class="panel" data-course="{{ c.pk }}">
           <header>
             <div>
               <h3>{{ c.title }}</h3>
@@ -61,14 +70,22 @@
             {% endif %}
           </header>
           {% for r in c.prescriptions.all %}{% if owner or r.published_at %}<a class="line" href="{% url 'rx' r.pk %}">{% icon 'pill' %}<strong>{{ r }}</strong><small>{{ r.state }}</small>{% icon 'chevron-right' %}</a>{% endif %}{% endfor %}
-          {% if owner %}<a class="btn mt-3"
-                           href="{% url 'new_rx' c.pk %}">{% icon 'plus' %} Добавить назначение</a>{% endif %}
+          {% if owner %}
+            <div class="actions mt-3">
+              <a class="btn" href="{% url 'new_rx' c.pk %}">{% icon 'plus' %} Добавить назначение</a>
+              <button type="button" class="plain danger" aria-haspopup="dialog" hidden
+                      data-delete-course="{% url 'delete_course' c.pk %}"
+                      data-history="{{ c.has_history|yesno:'yes,no' }}">
+                {% icon 'trash-2' %} Удалить курс
+              </button>
+            </div>
+          {% endif %}
         </article>
-      {% empty %}
-        <p class="empty">
+      {% endfor %}
+        <p class="empty" id="no-courses" {% if courses %}hidden{% endif %}>
           Курсов пока нет.{% if owner %} Создайте курс, чтобы внести назначение ветеринара.{% endif %}
         </p>
-      {% endfor %}
+      <a href="{% url 'archived_history' pet.pk %}">История удалённых курсов →</a>
     </section>
     {% if owner %}
       <section class="panel">
@@ -87,4 +104,19 @@
       </section>
     {% endif %}
   </div>
+  {% if owner %}
+    <dialog id="delete-course" aria-labelledby="delete-title" aria-describedby="delete-note delete-history">
+      <form class="stack" method="post">
+        {% csrf_token %}
+        <h2 id="delete-title">Удалить курс «<span></span>»?</h2>
+        <p id="delete-note">Курс и назначения исчезнут из карточки, календаря и отчётов. Напоминания прекратятся.</p>
+        <p class="notice" id="delete-history" hidden>Есть отметки о приёмах. Они сохранятся в истории удалённых курсов вместе с исправлениями. Изменить их будет нельзя.</p>
+        <p role="alert" class="danger" hidden></p>
+        <div class="actions">
+          <button type="button" autofocus>Отмена</button>
+          <button type="submit" class="danger">{% icon 'trash-2' %} Удалить курс</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
 {% endblock %}
