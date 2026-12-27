@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  {% if slots %}<link rel="stylesheet" href="{% static 'medications.css' %}">{% endif %}
+  {% if slots %}<link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">{% endif %}
 {% endblock %}
 {% block content %}
   {% if form.photo %}

@@ -16,8 +16,8 @@
 :root {
   --ink: #1e3532;
   --muted: #60726f;
-  --green: #166858;
-  --mint: #e0f3eb;
+  --primary: #166858;
+  --primary-soft: #e0f3eb;
   --line: #dce6e1;
   --bg: #f5f8f5;
   --surface: #fff;
@@ -26,8 +26,8 @@
   --brand: #14473e;
   --nav: #49605d;
   --selected: #0d5c4b;
-  --on-green: #fff;
-  --green-hover: #105546;
+  --on-primary: #fff;
+  --primary-hover: #105546;
   --focus: #318c81;
   --control-line: #cbdad4;
   --control-hover: #96b7ac;
@@ -63,8 +63,12 @@
   --dot-due: #e79b14;
   --dot-skipped: #ce443b;
   --backdrop: #20344122;
+  --crop-backdrop: rgb(12 35 31 / 55%);
+  --drawer-backdrop: rgb(8 28 26 / 46%);
   --guest-bg: #eaf2ec;
   --photo-filter: none;
+  --photo-tint: var(--accent-bg);
+  --photo-icon: var(--accent-muted);
   --auth-shadow: #233a2c12;
   --rail: 234px;
   color-scheme: light
@@ -74,57 +78,61 @@
 @media screen {
   :root[data-bs-theme="dark"] {
     color-scheme: dark;
-    --bg: #10191b;
-    --surface: #192628;
-    --subtle: #1c2d2e;
-    --hover: #253b3b;
-    --ink: #e8f3f0;
-    --muted: #a6bbb8;
-    --green: #78dfba;
-    --mint: #21443e;
-    --line: #304345;
-    --brand: #def9ef;
-    --nav: #bfd0cd;
-    --selected: #96ebce;
-    --on-green: #0e332b;
-    --green-hover: #9ceccc;
-    --focus: var(--green);
-    --control-line: #496361;
-    --control-hover: #72ac9e;
-    --field: #121e20;
-    --field-line: #587471;
-    --danger: #ff9f91;
-    --accent-bg: #193c35;
-    --accent-line: #2e5e50;
-    --accent-text: #defff2;
-    --accent-muted: #a5decc;
-    --progress: #76e4bc;
-    --track: #36645a;
-    --amber-bg: #483921;
-    --amber: #ffcd7a;
-    --lilac-bg: #38334f;
-    --lilac: #c6b5fb;
-    --upcoming-bg: #293d4b;
-    --upcoming: #b6d6f1;
-    --taken-bg: #204638;
-    --taken: #87e4b7;
-    --due-bg: #48371e;
-    --due: #ffcd78;
-    --skipped-bg: #4d302e;
-    --skipped: #ffac9e;
-    --cancelled-bg: #30393c;
-    --cancelled: #c0c8ca;
-    --bell: #ffc274;
+    --bg: #19191d;
+    --surface: #242429;
+    --subtle: #29292f;
+    --hover: #323239;
+    --ink: #f3f0ed;
+    --muted: #b7b5bf;
+    --primary: #f2b48d;
+    --primary-soft: #42332f;
+    --line: #3c3b42;
+    --brand: var(--ink);
+    --nav: #d0cdd4;
+    --selected: #ffccac;
+    --on-primary: #302019;
+    --primary-hover: #ffd1b3;
+    --focus: var(--primary);
+    --control-line: #5c5b65;
+    --control-hover: #ab8f81;
+    --field: #1d1d22;
+    --field-line: #75737f;
+    --danger: #ff9f9e;
+    --accent-bg: #382e2b;
+    --accent-line: #60473b;
+    --accent-text: #fff1e7;
+    --accent-muted: #dec1b0;
+    --progress: var(--primary);
+    --track: #684e42;
+    --amber-bg: #463a26;
+    --amber: #f2cb80;
+    --lilac-bg: #39334b;
+    --lilac: #cab7f2;
+    --upcoming-bg: #2b3649;
+    --upcoming: #adc9f5;
+    --taken-bg: #283d34;
+    --taken: #98d5ad;
+    --due-bg: var(--amber-bg);
+    --due: var(--amber);
+    --skipped-bg: #482d32;
+    --skipped: #ffa5a6;
+    --cancelled-bg: #36353d;
+    --cancelled: #c5c3cc;
+    --bell: var(--amber);
     --calendar-line: var(--line);
-    --calendar-today: var(--green);
+    --calendar-today: var(--primary);
     --calendar-entry: var(--subtle);
-    --dot-upcoming: #86bcff;
+    --dot-upcoming: var(--upcoming);
     --dot-taken: var(--taken);
     --dot-due: var(--due);
     --dot-skipped: var(--skipped);
-    --backdrop: rgb(4 13 15 / 65%);
+    --backdrop: rgb(9 9 13 / 68%);
+    --crop-backdrop: var(--backdrop);
+    --drawer-backdrop: var(--backdrop);
     --guest-bg: var(--bg);
     --photo-filter: brightness(.8);
+    --photo-tint: var(--subtle);
+    --photo-icon: var(--muted);
     --auth-shadow: #0003
   }
 }
@@ -142,13 +150,13 @@ body {
 }
 
 a {
-  color: var(--green);
+  color: var(--primary);
   text-decoration: none;
   font-weight: 700
 }
 
 a:hover {
-  color: var(--green-hover);
+  color: var(--primary-hover);
   text-decoration: underline
 }
 
@@ -212,7 +220,7 @@ footer {
 
 .eyebrow {
   font-weight: 750;
-  color: var(--green);
+  color: var(--primary);
   margin-bottom: 6px
 }
 
@@ -248,16 +256,16 @@ footer {
   display: inline-grid;
   place-items: center;
   flex: none;
-  background: var(--mint);
-  color: var(--green);
+  background: var(--primary-soft);
+  color: var(--primary);
   border-radius: 15px;
   width: 48px;
   height: 48px
 }
 
 .brand b {
-  background: var(--green);
-  color: var(--on-green);
+  background: var(--primary);
+  color: var(--on-primary);
   width: 41px;
   height: 41px;
   transform: rotate(-7deg)
@@ -292,7 +300,7 @@ nav a:hover,
 nav a[aria-current],
 .btn.selected,
 .seg a[aria-current] {
-  background: var(--mint);
+  background: var(--primary-soft);
   color: var(--selected);
   text-decoration: none
 }
@@ -336,7 +344,7 @@ nav a[aria-current],
   min-width: 17px;
   border-radius: 12px;
   background: var(--bell);
-  color: var(--on-green);
+  color: var(--on-primary);
   text-align: center;
   font-size: 10px;
   font-weight: 800;
@@ -384,13 +392,13 @@ nav a[aria-current],
 }
 
 .theme-options label:hover {
-  background: var(--mint);
+  background: var(--primary-soft);
   color: var(--selected)
 }
 
 .theme-options label:has(:checked) {
-  background: var(--green);
-  color: var(--on-green)
+  background: var(--primary);
+  color: var(--on-primary)
 }
 
 .theme-options label:has(:focus-visible) {
@@ -529,7 +537,7 @@ button,
   border: 1px solid var(--control-line);
   border-radius: 11px;
   font: 750 14px/1.4 Manrope, Arial, sans-serif;
-  color: var(--green);
+  color: var(--primary);
   text-decoration: none;
   cursor: pointer
 }
@@ -539,20 +547,20 @@ button:hover,
 .seg a:hover {
   background: var(--hover);
   border-color: var(--control-hover);
-  color: var(--green-hover);
+  color: var(--primary-hover);
   text-decoration: none
 }
 
 .primary,
 .primary:focus {
-  background: var(--green);
-  border-color: var(--green);
-  color: var(--on-green)
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary)
 }
 
 .primary:hover {
-  background: var(--green-hover);
-  color: var(--on-green)
+  background: var(--primary-hover);
+  color: var(--on-primary)
 }
 
 .plain,
@@ -606,7 +614,7 @@ input:disabled {
 }
 
 input::file-selector-button {
-  background: var(--mint);
+  background: var(--primary-soft);
   color: var(--selected);
   border: 0;
   border-radius: 6px;
@@ -623,7 +631,7 @@ textarea::placeholder {
 
 input[type=checkbox],
 input[type=radio] {
-  accent-color: var(--green)
+  accent-color: var(--primary)
 }
 
 .helptext {
@@ -646,7 +654,7 @@ input[type=radio] {
 .notice {
   padding: 13px 18px;
   border-radius: 12px;
-  background: var(--mint);
+  background: var(--primary-soft);
   margin-bottom: 20px
 }
 
@@ -864,7 +872,7 @@ input[type=radio] {
   width: 40px;
   height: 40px;
   border-radius: 13px;
-  background: var(--mint)
+  background: var(--primary-soft)
 }
 
 .med .icon {
@@ -930,7 +938,7 @@ input[type=radio] {
 }
 
 .current>header {
-  background: var(--mint)
+  background: var(--primary-soft)
 }
 
 .multiline {
@@ -983,7 +991,7 @@ input[type=radio] {
 }
 
 .journal:target {
-  border-color: var(--green)
+  border-color: var(--primary)
 }
 
 .guest {
@@ -1033,7 +1041,7 @@ input[type=radio] {
 }
 
 .auth .photo {
-  background: var(--mint) url(vendor/welcome.jpg) center/cover;
+  background: var(--primary-soft) url(vendor/welcome.jpg) center/cover;
   filter: var(--photo-filter)
 }
 
@@ -1160,7 +1168,7 @@ input[type=radio] {
     height: 40px;
     border-radius: 12px
   }
-  .account .reminders-link[aria-current] { background: var(--mint) }
+  .account .reminders-link[aria-current] { background: var(--primary-soft) }
 
   .account .avatar {
     display: none
@@ -1408,7 +1416,7 @@ input[type=radio] {
   padding: 6px 13px;
 }
 #visibility [aria-pressed="true"] {
-  background: var(--mint);
+  background: var(--primary-soft);
   border-color: var(--control-hover);
 }
 #visibility [aria-pressed="false"] {
@@ -1538,7 +1546,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .month-tools .step{padding:7px;border-radius:50%;color:var(--ink)}
 .month-tools .step:hover,.number:hover,.more:hover,.month-grid .appointment:hover{background:var(--hover)}
 .month-filters{margin-bottom:12px;font-size:14px}
-.month-filters summary{width:fit-content;color:var(--green);font-weight:700}
+.month-filters summary{width:fit-content;color:var(--primary);font-weight:700}
 .month-filters[open]{background:var(--surface);padding:12px;border-radius:14px}
 .month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:28px repeat(var(--weeks),minmax(114px,1fr));height:max(0px,calc(100dvh - 166px));min-height:calc(29px + var(--weeks)*114px);border:1px solid var(--calendar-line);border-radius:16px;overflow:hidden;background:var(--surface)}
 .month-grid>b{text-align:center;text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--muted);padding-top:7px}
@@ -1549,7 +1557,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .number{display:grid;place-items:center;margin:0 auto 2px;width:28px;height:28px;border-radius:50%;color:var(--ink);font-size:13px;font-weight:600}
 .number:after{content:"";position:absolute;inset:0}
 .outside .number{color:var(--muted)}
-.number[aria-current=date]{background:var(--calendar-today);color:var(--on-green)}
+.number[aria-current=date]{background:var(--calendar-today);color:var(--on-primary)}
 .month-grid .appointment,.more{position:relative;display:flex;align-items:center;gap:5px;height:24px;min-height:0;padding:2px 4px;border:0;border-radius:5px;color:var(--ink);font-size:12px;line-height:18px;text-decoration:none}
 .month-grid .appointment:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot-upcoming);flex:none}
 .month-grid [data-status=taken]:before{background:var(--dot-taken)}
@@ -1559,7 +1567,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .month-grid [data-status=cancelled]:before{background:var(--muted)}
 .month-grid time{font-size:12px;font-weight:550;flex:none}
 .drug,.more{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.more{display:block;width:100%;text-align:left;color:var(--green)}
+.more{display:block;width:100%;text-align:left;color:var(--primary)}
 #day-list{width:min(380px,94vw);border:0;border-radius:18px;padding:20px;background:var(--surface);box-shadow:0 10px 48px #13263538;color:var(--ink)}
 #day-list::backdrop{background:var(--backdrop)}
 .day-links a{display:block;padding:12px 0;border-top:1px solid var(--line)}
@@ -1592,7 +1600,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
   color: var(--ink);
 }
 
-#crop::backdrop { background: rgb(12 35 31 / 55%); }
+#crop::backdrop { background: var(--crop-backdrop); }
 
 #crop .crop-frame {
   position: relative;
@@ -1602,19 +1610,19 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
   border-radius: 12px;
 }
 
-#crop .crop-frame:focus-within { outline: 2px solid var(--green); }
+#crop .crop-frame:focus-within { outline: 2px solid var(--primary); }
 
 #crop canvas {
   display: block;
   width: 100%;
   height: auto;
-  background: var(--mint);
+  background: var(--primary-soft);
   cursor: grab;
   touch-action: none;
 }
 
 #crop canvas:active { cursor: grabbing; }
-#crop #zoom { padding: 0; accent-color: var(--green); }
+#crop #zoom { padding: 0; accent-color: var(--primary); }
 #crop [role=alert] { color: var(--danger); }
 #crop .actions { flex-wrap: wrap; justify-content: center; }
 #crop h2 { text-align: center; margin-bottom: 4px; }

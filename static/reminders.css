@@ -55,7 +55,7 @@
 }
 
 .reminder-tips .icon {
-  color: var(--green)
+  color: var(--primary)
 }
 
 .setup-step {
@@ -69,8 +69,8 @@
   width: 28px;
   height: 28px;
   flex: none;
-  background: var(--mint);
-  color: var(--green);
+  background: var(--primary-soft);
+  color: var(--primary);
   font-weight: 800;
   border-radius: 50%
 }
@@ -129,7 +129,7 @@
   width: 21px;
   height: 21px;
   margin-left: auto;
-  accent-color: var(--green)
+  accent-color: var(--primary)
 }
 
 .following time {
@@ -182,8 +182,8 @@
 }
 
 .chat-buttons span:first-child {
-  background: var(--green);
-  color: var(--on-green)
+  background: var(--primary);
+  color: var(--on-primary)
 }
 
 .chat-buttons span:nth-child(n+3) {

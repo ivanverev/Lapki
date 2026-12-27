@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static tz %}
-{% block styles %}<link rel="stylesheet" href="{% static 'medications.css' %}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">{% endblock %}
 {% block content %}
   <div class="med-detail">
     <a class="back" href="{% url 'medications' %}{% querystring %}">{% icon 'arrow-left' %} Медикаменты</a>

@@ -22,7 +22,7 @@
 .med-count, #med-open {
   padding: 8px 14px;
   color: var(--selected);
-  background: var(--mint);
+  background: var(--primary-soft);
   font-size: 14px;
   font-weight: 750;
   border-radius: 12px;
@@ -35,7 +35,7 @@
   position: absolute;
   left: 15px;
   top: 13px;
-  color: var(--green);
+  color: var(--primary);
   pointer-events: none;
 }
 .med-search input[type="search"] {
@@ -72,7 +72,7 @@
   background: var(--surface);
   overscroll-behavior: contain;
 }
-#med-drawer::backdrop { background: rgb(8 28 26 / 46%) }
+#med-drawer::backdrop { background: var(--drawer-backdrop) }
 html:has(#med-drawer[open]) { overflow: hidden }
 #med-drawer .med-filters {
   padding: 16px 20px max(20px, env(safe-area-inset-bottom));
@@ -108,7 +108,7 @@ html:has(#med-drawer[open]) { overflow: hidden }
 }
 .med-card:hover, .med-card:focus-visible {
   border-color: var(--control-hover);
-  color: var(--green-hover);
+  color: var(--primary-hover);
   box-shadow: 0 4px 14px #153d3010;
   text-decoration: none;
 }
@@ -117,8 +117,8 @@ html:has(#med-drawer[open]) { overflow: hidden }
   place-items: center;
   aspect-ratio: 6 / 5;
   border-radius: 11px;
-  background: linear-gradient(140deg, var(--hover), var(--accent-bg));
-  color: var(--accent-muted);
+  background: linear-gradient(140deg, var(--hover), var(--photo-tint));
+  color: var(--photo-icon);
 }
 .med-photo .icon { width: 36px; height: 36px; stroke-width: 1.35; opacity: .55 }
 .med-card strong, .med-card small { margin-inline: 3px }
@@ -168,13 +168,13 @@ html:has(#med-drawer[open]) { overflow: hidden }
   border-radius: 9px;
   font-size: 13px;
   font-weight: 700;
-  background: var(--mint);
+  background: var(--primary-soft);
   color: var(--selected);
 }
 .med-warning { color: var(--danger); font-weight: 700 }
 .med-detail { max-width: 860px; margin-inline: auto; overflow-wrap: anywhere }
 .med-detail dl, .med-detail .notice { margin-bottom: 0 }
-.med-detail dt { margin: 18px 0 4px; color: var(--green) }
+.med-detail dt { margin: 18px 0 4px; color: var(--primary) }
 .med-detail dd { white-space: pre-wrap; line-height: 1.7; margin: 0; max-width: 75ch }
 .med-notice { margin-top: 16px }
 #med-picker { overflow-wrap: anywhere }
