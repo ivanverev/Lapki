@@ -98,6 +98,7 @@ def pet(request, pk):
         for rx in course.prescriptions.all():
             if not rx.published_at:
                 continue
+            rx.percent = round(100 * rx.taken / rx.scheduled, 1) if rx.scheduled else None
             if rx.closed_at or rx.end_date < today:
                 groups["Завершённые"].append(rx)
             elif rx.start_date > today:

@@ -40,7 +40,7 @@
             <div class="flex-grow-1 text-break">
               <a href="{% url 'rx' r.pk %}"><strong>{{ r }}</strong></a> · {{ r.dose_text }}
               <small class="d-block">{{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }} · {{ r.state }}<br>{{ r.course.title }} · {{ r.course.period_state }}</small>
-              <small>Выполнено {{ r.taken }} из {{ r.scheduled }} приёмов</small>
+              <small>Выполнено {{ r.taken }} из {{ r.scheduled }} приёмов{% if r.scheduled %} · <strong>{{ r.percent|floatformat:"-1" }}%</strong> за весь курс{% endif %}</small>
             </div>
             {% if r.medication_id %}<a href="{% url 'medication' r.medication_id %}">Карточка препарата</a>{% endif %}
           </div>

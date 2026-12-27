@@ -4,7 +4,7 @@ from io import TextIOWrapper
 
 import xlsxwriter
 
-from .data import HISTORY, NOTES, local, schedule_text
+from .data import HISTORY, MEDICINES, NOTES, local, schedule_text
 
 
 def csv_file(data, stream):
@@ -15,11 +15,11 @@ def csv_file(data, stream):
 
     text = TextIOWrapper(stream, encoding="utf-8-sig", newline="")
     writer = csv.writer(text, delimiter=";")
-    writer.writerow(["Питомец", "Тип", *HISTORY, *NOTES])
-    for row in data.history():
+    writer.writerow(["Питомец", "Тип", *HISTORY, "Выполнение по препарату, %", *NOTES])
+    for row in data.history(with_progress=True):
         writer.writerow([safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES))])
     for row in data.notes():
-        writer.writerow([safe(data.pet.name), "Дневник", *([""] * len(HISTORY)), *map(safe, row)])
+        writer.writerow([safe(data.pet.name), "Дневник", *([""] * (len(HISTORY) + 1)), *map(safe, row)])
     text.detach()
 
 
@@ -86,6 +86,7 @@ def xlsx_file(data, stream):
             ((local(n.observed_at), n.weight_kg) for n in data.report["notes"]
              if n.weight_kg is not None),
         )
+        sheet("По препаратам", MEDICINES, [38, 17, 18, 19, 19, 21], data.medicines())
         charts = book.add_worksheet("Графики")
         charts.hide_gridlines(2)
         if days:

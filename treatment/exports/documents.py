@@ -12,7 +12,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image, LongTable, Paragraph, SimpleDocTemplate, TableStyle
 
 from .charts import BOLD, INK, REGULAR, images
-from .data import display, local, schedule_text
+from .data import MEDICINES, display, local, schedule_text
 
 GREEN = "#166858"
 pdfmetrics.registerFont(TTFont("Lapki", str(REGULAR)))
@@ -44,6 +44,9 @@ def sections(data):
         "Курсы лечения", ["Курс", "Начало", "Окончание", "Дней", "Статус"], [29, 17, 17, 10, 27],
         [(c.title, c.start_date, c.end_date, (c.end_date - c.start_date).days + 1, c.period_state)
          for c in data.courses.values()],
+    )
+    yield (
+        "Выполнение по препаратам", MEDICINES, [29, 13, 14, 14, 14, 16], list(data.medicines()),
     )
     prescriptions = []
     for rx in data.prescriptions.values():

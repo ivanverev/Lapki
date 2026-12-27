@@ -1,0 +1,13 @@
+{% load l10n %}
+{% for m in by_medicine %}
+  <div class="rx-note">
+    <div class="d-flex justify-content-between gap-2">
+      <strong class="text-break">{% if pet_count > 1 %}{{ m.pet }} · {% endif %}{{ m.name }}</strong>
+      <b>{% if m.total %}{{ m.percent|floatformat:"-1" }}%{% else %}—{% endif %}</b>
+    </div>
+    {% if m.total %}
+      <progress class="w-100" style="accent-color:var(--progress);height:.55rem" aria-label="Выполнение · {{ m.name }}" value="{{ m.taken|unlocalize }}" max="{{ m.total|unlocalize }}"></progress>
+      <small class="d-block">Выполнено {{ m.taken }} из {{ m.total }} · Пропущено {{ m.skipped }} · Без отметки {{ m.due }}{% if m.upcoming %} · Предстоит {{ m.upcoming }}{% endif %}</small>
+    {% else %}<small>Приёмы ещё не наступили.</small>{% endif %}
+  </div>
+{% endfor %}

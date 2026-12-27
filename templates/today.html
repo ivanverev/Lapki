@@ -31,6 +31,12 @@
         </div>
       </div>
     </div>
+    {% if by_medicine %}
+      <details class="panel space">
+        <summary>Выполнение по препаратам · {{ by_medicine|length }}</summary>
+        {% include "medicine_progress.html" %}
+      </details>
+    {% endif %}
     <div class="split">
       <section class="panel flush">
         <header>

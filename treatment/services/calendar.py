@@ -9,6 +9,7 @@ from pets.models import Pet
 from pets.queries import visible_pets
 
 from ..models import Intake
+from .reporting import medicine_progress
 from .schedule import midnight
 
 MIN_DATE = date(2, 1, 1)
@@ -35,6 +36,7 @@ def daily_summary(user):
     animals = list(visible_pets(user))
     return {
         "day": day,
+        "by_medicine": medicine_progress(rows),
         "rows": rows,
         "animals": animals,
         "pet_count": len(animals),

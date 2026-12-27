@@ -1,6 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from statistics import median
 
 from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
@@ -22,6 +22,7 @@ class ReportData:
     notes: list[Observation]
     daily: list[dict]
     deviations: list[timedelta]
+    as_of: datetime
 
 
 def count_by_day(elapsed):
@@ -60,13 +61,14 @@ def get_report_data(pet, start_date, end_date, course=None):
     prescriptions = published_prescriptions(courses, start_date, end_date)
     rows = Intake.objects.filter(
         prescription__in=prescriptions, planned_at__gte=start, planned_at__lt=stop
-    ).select_related("prescription", "marked_by")
+    ).select_related("prescription__course__pet", "marked_by")
     notes = list(
         pet.observations.filter(observed_at__gte=start, observed_at__lt=stop)
         .select_related("author")
         .order_by("observed_at", "pk")
     )
-    elapsed = rows.filter(planned_at__lte=timezone.now()).exclude(status="cancelled")
+    now = timezone.now()
+    elapsed = rows.filter(planned_at__lte=now).exclude(status="cancelled")
     missed = elapsed.filter(status="skipped", prescription__course_id=OuterRef("pk"))
     deviations = elapsed.filter(status="taken").values_list(
         F("actual_at") - F("planned_at"), flat=True
@@ -78,6 +80,7 @@ def get_report_data(pet, start_date, end_date, course=None):
         notes=notes,
         daily=count_by_day(elapsed),
         deviations=list(deviations),
+        as_of=now,
     )
 
 
@@ -86,6 +89,33 @@ def calculate_adherence(daily):
     total = sum(counts.values())
     percent = round(100 * counts["taken"] / total, 1) if total else None
     return {"counts": counts, "total": total, "percent": percent}
+
+
+def medicine_progress(rows, *, as_of=None):
+    """Report through as_of, or the entire day's plan when no cutoff is given."""
+    groups = {}
+    for row in rows:
+        if row.status == Intake.Status.CANCELLED:
+            continue
+        rx = row.prescription
+        name = " ".join(rx.medicine_name.split())
+        key = (rx.course.pet_id, rx.medication_id or name.casefold())
+        group = groups.setdefault(key, {
+            "name": name, "pet": rx.course.pet, "taken": 0, "skipped": 0, "due": 0,
+            "upcoming": 0, "prescription_ids": set(),
+        })
+        group["prescription_ids"].add(rx.pk)
+        if as_of and row.planned_at > as_of:
+            continue
+        if row.status == Intake.Status.PLANNED:
+            group["due" if as_of else row.state] += 1
+        else:
+            group[row.status] += 1
+    for group in groups.values():
+        total = sum(group[key] for key in ("taken", "skipped", "due", "upcoming"))
+        group["total"] = total
+        group["percent"] = round(100 * group["taken"] / total, 1) if total else None
+    return list(groups.values())
 
 
 def calculate_delays(deviations):
@@ -142,6 +172,7 @@ def build_report(pet, start_date, end_date, course=None):
         "end": end_date,
         "course": course,
         **calculate_adherence(data.daily),
+        "by_medicine": medicine_progress(data.rows, as_of=data.as_of),
         "delay": calculate_delays(data.deviations),
         "delta": calculate_weight_change(data.notes),
         "notes": data.notes,

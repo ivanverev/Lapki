@@ -62,17 +62,25 @@ class Tables:
             ("Изменение веса, кг", r["delta"]),
         ]
 
-    def history(self):
+    def medicines(self):
+        for m in self.report["by_medicine"]:
+            yield m["name"], m["total"], m["taken"], m["skipped"], m["due"], m["percent"]
+
+    def history(self, *, with_progress=False):
+        progress = {
+            pk: m["percent"] for m in self.report["by_medicine"] for pk in m["prescription_ids"]
+        }
         for _, entries in self.report["timeline"]:
             for event in entries:
                 if "row" in event:
                     row = event["row"]
                     rx = self.prescriptions[row.prescription_id]
-                    yield (
+                    values = (
                         local(row.planned_at), rx.course.title, rx.medicine_name, rx.dose_text,
                         row.label, local(row.actual_at), event["delay"], row.revision,
                         str(row.marked_by) if row.marked_by else "", local(row.marked_at),
                     )
+                    yield (*values, progress.get(rx.pk)) if with_progress else values
 
     def notes(self):
         for note in self.report["notes"]:
@@ -95,6 +103,7 @@ class Tables:
         )
 
 
+MEDICINES = ["Препарат", "Наступило", "Выполнено", "Пропущено", "Без отметки", "Выполнение, %"]
 HISTORY = [
     "План", "Курс", "Препарат", "Доза", "Статус", "Фактически", "Отклонение, мин",
     "Исправлений", "Кто отметил", "Отметка",

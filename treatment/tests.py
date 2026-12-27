@@ -634,6 +634,24 @@ class FamilyTests(TestCase):
         self.assertEqual(self.c.title, "Название")
         self.assertEqual(self.c.end_date, DAY + timedelta(days=7))
 
+    def test_progress_per_medicine_and_day_plan(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.owner, "taken", NOW)
+        for name, status in [(" пример ", "skipped"), ("Другой", "planned"), ("X", "cancelled")]:
+            rx = self.c.prescriptions.create(
+                medicine_name=name, start_date=DAY, end_date=DAY, published_at=NOW
+            )
+            rx.intakes.create(planned_at=NOW, status=status)
+        report = build_report(self.pet, DAY, DAY, self.c)
+        self.assertEqual(report["percent"], 33.3)
+        first, second = report["by_medicine"]
+        self.assertEqual((first["total"], first["percent"], first["skipped"]), (2, 50, 1))
+        self.assertEqual((second["percent"], second["due"]), (0, 1))
+        day = self.client.get("/")
+        self.assertContains(day, "Выполнение по препаратам")
+        self.assertEqual(day.context["by_medicine"][0]["upcoming"], 1)
+        self.assertContains(self.client.get(reverse("print_report", args=[self.pet.pk])), "50%")
+
     def test_local_midnight_exclusive_stop_and_course_filter(self):
         other = Course.objects.create(
             pet=self.pet, title="Другой курс", start_date=DAY, end_date=DAY

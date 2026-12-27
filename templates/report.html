@@ -79,6 +79,12 @@
       Курсы с пропусками за период · {% for c in missed_courses %}<a href="?start_date={{ start|date:'Y-m-d' }}&amp;end_date={{ end|date:'Y-m-d' }}&amp;course={{ c.pk }}">{{ c.title }}</a> {% endfor %}
     </p>
   {% endif %}
+  {% if by_medicine %}
+    <section class="panel space">
+      <h2>Выполнение по препаратам</h2>
+      {% include "medicine_progress.html" %}
+    </section>
+  {% endif %}
   <div class="cards space charts">
     <section class="panel">
       <h2>Приёмы по дням</h2>
