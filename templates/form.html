@@ -3,10 +3,10 @@
 {% block styles %}
   {% if slots %}
     <link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">
-    <script defer src="{% static 'schedule.js' %}"></script>
   {% endif %}
 {% endblock %}
 {% block content %}
+  {% if slots %}<script defer src="{% static 'schedule.js' %}"></script>{% endif %}
   {% if form.photo %}
     {% include "pets/crop.html" %}
     <script defer src="{% static 'crop.js' %}?v=avatar3"></script>

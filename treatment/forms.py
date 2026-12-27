@@ -224,10 +224,12 @@ def valid_draft(form, slots):
     elif rx.schedule != Prescription.Schedule.WEEKLY and groups != {-1}:
         form.add_error("schedule", "Для этого расписания не выбирайте отдельные дни недели.")
         return False
-    if rx.schedule in (Prescription.Schedule.ONCE, Prescription.Schedule.HOURS):
-        if len({hour for day, hour in slots.pairs}) != 1:
-            form.add_error("schedule", "Укажите только время первого приёма.")
-            return False
+    if (
+        rx.schedule in (Prescription.Schedule.ONCE, Prescription.Schedule.HOURS)
+        and len({hour for _, hour in slots.pairs}) != 1
+    ):
+        form.add_error("schedule", "Укажите только время первого приёма.")
+        return False
     try:
         first = next(planned_events(rx, slots.pairs), None)
     except ValidationError as error:

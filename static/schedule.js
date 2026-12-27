@@ -15,7 +15,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const display = (name, visible) => {
     const field = document.querySelector('[data-field="' + name + '"]');
     field.hidden = !visible;
-    field.querySelector("input").disabled = !visible;
+    const input = field.querySelector("input");
+    input.disabled = !visible;
+    if (name !== "end_date") input.required = visible;
   };
   function update() {
     const kind = mode.value;
