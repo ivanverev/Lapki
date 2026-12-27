@@ -1182,7 +1182,7 @@ input[type=radio] {
   }
 
   nav a {
-    flex: 1;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: 4px;
     padding: 8px 2px;
@@ -1386,7 +1386,7 @@ input[type=radio] {
 }
 
 @media(max-width:360px) {
-  .sidebar nav a:not(.reminders-link) { flex-direction: column; font-size: 10px; padding: 4px 0 }
+  .sidebar nav a:not(.reminders-link) { font-size: 10px }
   .theme-options label { width: 32px }
   .brand { gap: 6px; font-size: 20px }
   .brand small { max-width: 74px }
