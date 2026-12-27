@@ -48,6 +48,7 @@ def published_prescriptions(courses, start_date, end_date):
         )
         .select_related("course")
         .prefetch_related("slots")
+        .order_by("course__start_date", "course_id", "start_date", "pk")
     )
 
 
@@ -143,6 +144,8 @@ def build_report(pet, start_date, end_date, course=None):
         **calculate_adherence(data.daily),
         "delay": calculate_delays(data.deviations),
         "delta": calculate_weight_change(data.notes),
+        "notes": data.notes,
+        "daily": data.daily,
         "timeline": build_timeline(data.rows, data.notes),
         "charts": build_charts(data.daily, data.notes),
         "prescriptions": data.prescriptions,

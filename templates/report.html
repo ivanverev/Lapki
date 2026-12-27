@@ -1,4 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
+{% block styles %}
+  {% if start and not printing %}
+    <link rel="stylesheet" href="{% static 'export.css' %}">
+    <script defer src="{% static 'export.js' %}"></script>
+  {% endif %}
+{% endblock %}
 {% block content %}
   <header>
     <h1>Отчёт для ветеринара</h1>
@@ -6,10 +13,33 @@
       <div class="actions no-print">
       {% if printing %}<a class="btn" href="{{ other_url }}">К отчёту</a>
       <button class="primary" id="print">{% icon 'printer' %} Печать / PDF</button>
-{% else %}<a class="btn primary" href="{{ other_url }}">{% icon 'printer' %} Версия для печати</a>{% endif %}
+      {% else %}
+        <a class="btn" href="{{ other_url }}">{% icon 'printer' %} Версия для печати</a>
+        <details id="export">
+          <summary class="btn primary">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span>Скачать отчёт</span>
+          </summary>
+          <div class="export-formats">
+            <a href="{% url 'export_report' pet.pk 'pdf' %}?{{ export_query }}" download>
+              <b>PDF</b><span>PDF<small>Документ для врача</small></span>
+            </a>
+            <a href="{% url 'export_report' pet.pk 'docx' %}?{{ export_query }}" download>
+              <b>W</b><span>Word (DOCX)<small>Редактируемый документ</small></span>
+            </a>
+            <a href="{% url 'export_report' pet.pk 'xlsx' %}?{{ export_query }}" download>
+              <b>X</b><span>Excel (XLSX)<small>Таблицы и диаграммы</small></span>
+            </a>
+            <a href="{% url 'export_report' pet.pk 'csv' %}?{{ export_query }}" download>
+              <b>CSV</b><span>CSV<small>Приёмы и наблюдения</small></span>
+            </a>
+          </div>
+        </details>
+      {% endif %}
   </div>
 {% endif %}
 </header>
+{% if start and not printing %}<p role="status" id="export-status" class="notice no-print" hidden></p>{% endif %}
 {% if not printing or not start %}
   {% include "pets/switch.html" with target="report" query=switch_query %}
   <form class="panel filters space no-print" method="get">

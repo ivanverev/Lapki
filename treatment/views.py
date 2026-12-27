@@ -4,12 +4,12 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from pets.models import Pet
 from pets.queries import visible_pets
@@ -160,14 +160,33 @@ def correction_log(request, pk):
     )
 
 
-def report(request, pk, printing=False):
-    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+def report_params(request):
     today = timezone.localdate()
     params = request.GET.copy()
     params.setdefault("start_date", (today - timedelta(days=29)).isoformat())
     params.setdefault("end_date", today.isoformat())
+    return params
+
+
+@require_GET
+def export(request, pk, extension):
+    from .exports import FORMATS, download
+
+    if extension not in FORMATS:
+        raise Http404
+    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    form = ReportForm(report_params(request), pet=pet)
+    if not form.is_valid():
+        return JsonResponse({"error": "Проверьте период и выбранный курс."}, status=400)
+    return download(pet, build_report(pet, **form.cleaned_data), extension)
+
+
+def report(request, pk, printing=False):
+    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    params = report_params(request)
     form = ReportForm(params, pet=pet)
     context = {
+        "export_query": params.urlencode(),
         "title": "Отчёт для ветеринара",
         "section": "reports",
         "pet": pet,

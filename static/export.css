@@ -1,0 +1,44 @@
+#export { position: relative }
+#export summary::-webkit-details-marker { display: none }
+.export-formats {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 7px);
+  right: 0;
+  width: min(292px, 90vw);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 12px 30px var(--backdrop);
+}
+.export-formats a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 11px;
+  color: var(--ink);
+}
+.export-formats a:hover { background: var(--hover); text-decoration: none }
+.export-formats small { display: block; font-size: 13px; font-weight: 500 }
+.export-formats b {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 44px;
+  border-radius: 6px 12px 6px 6px;
+  background: var(--primary-soft);
+  color: var(--selected);
+  font-size: 14px;
+}
+.export-formats a:first-child b { background: var(--skipped-bg); color: var(--skipped) }
+.export-formats a:nth-child(2) b { background: var(--lilac-bg); color: var(--lilac) }
+.export-formats a:last-child b { background: var(--upcoming-bg); color: var(--upcoming) }
+#export[aria-busy] summary { opacity: .8; cursor: wait }
+@media (max-width: 500px) {
+  #export { position: static }
+  header:has(#export) { position: relative }
+  .export-formats { left: 0; width: 100% }
+}

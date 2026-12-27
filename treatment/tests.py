@@ -1,10 +1,11 @@
 from datetime import date, time, timedelta
 from decimal import Decimal
 from html import escape
-from io import StringIO
+from io import BytesIO, StringIO
 from unittest.mock import patch
 from urllib.parse import urlencode
 from uuid import uuid4
+from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -653,6 +654,51 @@ class FamilyTests(TestCase):
         self.assertEqual(selected["total"], 0)
         self.assertEqual(len(selected["charts"]["weight"][0]["x"]), 2)
         self.assertIsNone(selected["percent"])
+
+    def test_report_downloads_use_corrected_marks_charts_and_course_filter(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "skipped")
+        schedule.correct_mark(
+            row.pk, self.owner, revision=0, reason="Поправка", status="taken", actual_at=NOW
+        )
+        self.pet.observations.create(
+            author=self.owner, observed_at=NOW, weight_kg="4.25", note="=1+1"
+        )
+        self.client.force_login(self.family)
+        params = {"course": self.c.pk, "start_date": DAY, "end_date": DAY}
+        for ext in ("pdf", "docx", "xlsx", "csv"):
+            url = reverse("export_report", args=[self.pet.pk, ext])
+            response = self.client.get(url, params)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(f".{ext}", response["Content-Disposition"])
+            self.assertIn("no-store", response["Cache-Control"])
+            body = b"".join(response.streaming_content)
+            if ext == "pdf":
+                self.assertTrue(body.startswith(b"%PDF-"))
+                self.assertIn(b"/Image", body)
+            elif ext == "csv":
+                text = body.decode("utf-8-sig")
+                self.assertIn("Выполнен", text)
+                self.assertNotIn("Пропущен", text)
+                self.assertIn("'=1+1", text)
+                self.assertNotIn("2025-01-13", text)
+            else:
+                with ZipFile(BytesIO(body)) as archive:
+                    self.assertIsNone(archive.testzip())
+                    if ext == "docx":
+                        self.assertIn("Исправлено", archive.read("word/document.xml").decode())
+                        self.assertIn("word/media/image2.png", archive.namelist())
+                    else:
+                        self.assertIn("xl/charts/chart2.xml", archive.namelist())
+                        self.assertNotIn(b"<f>", archive.read("xl/worksheets/sheet5.xml"))
+
+    def test_report_export_validates_access_dates_and_empty_period(self):
+        url = reverse("export_report", args=[self.pet.pk, "pdf"])
+        self.assertEqual(self.client.get(url, {"course": 999}).status_code, 400)
+        self.assertEqual(self.client.get(url, {"end_date": "bad"}).status_code, 400)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_empty_period_and_single_weight(self):
         self.assertContains(

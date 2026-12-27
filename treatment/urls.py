@@ -19,5 +19,6 @@ urlpatterns = [
     path("prescriptions/<int:pk>/publish/", rx.change, {"action": "publish"}, name="publish"),
     path("prescriptions/<int:pk>/close/", rx.change, {"action": "close"}, name="close"),
     path("pets/<int:pk>/report/", views.report, name="report"),
+    path("pets/<int:pk>/report/download/<str:extension>/", views.export, name="export_report"),
     path("pets/<int:pk>/report/print/", views.report, {"printing": True}, name="print_report"),
 ]

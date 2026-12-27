@@ -1,9 +1,15 @@
 asgiref==3.13.0
+charset-normalizer==3.2.0
 Django==5.2.20
+lxml==6.1.1
 narwhals==2.30.0
 packaging==26.4
 Pillow==13.0.0
 plotly==7.2.0
+python-docx==1.2.0
 python-dotenv==1.2.4
+reportlab==4.4.9
 sqlparse==0.6.1
+typing_extensions==4.16.0
 tzdata==2026.6
+XlsxWriter==3.2.9
