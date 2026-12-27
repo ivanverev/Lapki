@@ -1,6 +1,6 @@
 import json
 from collections import defaultdict
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
 
 from django.core.exceptions import ValidationError
@@ -26,14 +26,60 @@ def events(start, end, slots):
     for i in range((end - start).days + 1):
         date = start + timedelta(days=i)
         for hour in by_day[date.weekday()]:
-            at = timezone.make_aware(datetime.combine(date, hour))
-            # At a clock change this wall time can occur twice or not at all.
-            if at.utcoffset() != at.replace(fold=1).utcoffset():
-                raise ValidationError(
-                    f"Из-за перевода часов время {at:%d.%m.%Y %H:%M} пропущено или "
-                    "повторяется. Выберите другое время в черновике."
-                )
-            yield at
+            yield wall_time(date, hour)
+
+
+def wall_time(day, hour):
+    at = timezone.make_aware(datetime.combine(day, hour))
+    if at.utcoffset() != at.replace(fold=1).utcoffset():
+        raise ValidationError(
+            f"Из-за перевода часов время {at:%d.%m.%Y %H:%M} пропущено или "
+            "повторяется. Выберите другое время в черновике."
+        )
+    return at
+
+
+def hourly_range(rx, hour):
+    # Keep elapsed hours constant across midnight and historical offset changes.
+    first = wall_time(rx.start_date, hour).astimezone(UTC)
+    stop = midnight(rx.end_date + timedelta(days=1)).astimezone(UTC)
+    step = timedelta(hours=rx.interval)
+    count = (stop - first - timedelta(microseconds=1)) // step + 1
+    return first, step, count
+
+
+def cycle_lengths(rx):
+    match rx.schedule:
+        case Prescription.Schedule.ALTERNATE:
+            return 1, 2
+        case Prescription.Schedule.DAYS:
+            return 1, rx.interval
+        case Prescription.Schedule.CYCLE:
+            return rx.active_days, rx.active_days + rx.break_days
+        case Prescription.Schedule.ONCE:
+            return 1, (rx.end_date - rx.start_date).days + 1
+        case _:
+            return 1, 1
+
+
+def planned_events(rx, pairs):
+    if rx.schedule in (Prescription.Schedule.WEEKLY, Prescription.Schedule.SPLIT):
+        yield from events(rx.start_date, rx.end_date, pairs)
+        return
+    hours = sorted({t for _, t in pairs})
+    if not hours:
+        return
+    if rx.schedule == Prescription.Schedule.HOURS:
+        first, step, count = hourly_range(rx, hours[0])
+        for i in range(count):
+            yield timezone.localtime(first + step * i)
+        return
+    active, cycle = cycle_lengths(rx)
+    length = (rx.end_date - rx.start_date).days + 1
+    for start in range(0, length, cycle):
+        for offset in range(start, min(start + active, length)):
+            for hour in hours:
+                yield wall_time(rx.start_date + timedelta(days=offset), hour)
 
 
 def slot_pairs(rx):
@@ -51,6 +97,10 @@ def preview_version(rx):
         rx.directions,
         rx.start_date,
         rx.end_date,
+        rx.schedule,
+        rx.interval,
+        rx.active_days,
+        rx.break_days,
         slot_pairs(rx),
     )
     return sha256(json.dumps(data, cls=DjangoJSONEncoder).encode()).hexdigest()
@@ -59,6 +109,24 @@ def preview_version(rx):
 def summary(rx):
     start = rx.start_date
     days = (rx.end_date - start).days
+    if rx.schedule not in (Prescription.Schedule.WEEKLY, Prescription.Schedule.SPLIT):
+        hours = sorted({t for _, t in slot_pairs(rx)})
+        if not hours:
+            return {"count": 0, "first": None, "last": None}
+        if rx.schedule == Prescription.Schedule.HOURS:
+            first, step, count = hourly_range(rx, hours[0])
+            return {
+                "count": count, "first": timezone.localtime(first),
+                "last": timezone.localtime(first + (count - 1) * step),
+            }
+        active, cycle = cycle_lengths(rx)
+        cycles, remainder = divmod(days, cycle)
+        last_day = start + timedelta(days=cycles * cycle + min(remainder, active - 1))
+        return {
+            "count": (cycles * active + min(remainder + 1, active)) * len(hours),
+            "first": timezone.make_aware(datetime.combine(start, hours[0])),
+            "last": timezone.make_aware(datetime.combine(last_day, hours[-1])),
+        }
     weekday = start.weekday()
     count = 0
     first = last = None
@@ -97,7 +165,7 @@ def publish(pk, *, expected_version=None):
         raise ValidationError("Проверьте даты курса и назначения.")
     pending = []
     generated = False
-    for at in events(rx.start_date, rx.end_date, slot_pairs(rx)):
+    for at in planned_events(rx, slot_pairs(rx)):
         generated = True
         pending.append(Intake(prescription=rx, planned_at=at))
         if len(pending) == 500:

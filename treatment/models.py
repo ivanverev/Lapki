@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
@@ -41,6 +42,29 @@ class Course(models.Model):
 
 
 class Prescription(models.Model):
+    class Schedule(models.TextChoices):
+        DAILY = "daily", "Каждый день"
+        ALTERNATE = "alternate", "Через день"
+        DAYS = "days", "Каждые N дней"
+        HOURS = "hours", "Каждые N часов"
+        CYCLE = "cycle", "Дни приёма и перерыва"
+        ONCE = "once", "Однократный приём"
+        SPLIT = "split", "Будни и выходные"
+        WEEKLY = "weekly", "По дням недели"
+
+    schedule = models.CharField(
+        "Расписание", choices=Schedule, max_length=10, default=Schedule.WEEKLY
+    )
+    interval = models.PositiveSmallIntegerField(
+        "Интервал", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+    active_days = models.PositiveSmallIntegerField(
+        "Дней приёма подряд", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+    break_days = models.PositiveSmallIntegerField(
+        "Дней перерыва", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
+
     submission_id = models.UUIDField(null=True, editable=False)
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="prescriptions")
     medication = models.ForeignKey(
@@ -80,6 +104,14 @@ class Prescription(models.Model):
         grouped = {}
         for slot in self.slots.all():
             grouped.setdefault(slot.local_time, []).append(slot.get_weekday_display())
+        labels = {
+            self.Schedule.DAYS: f"Интервал в днях — {self.interval}",
+            self.Schedule.HOURS: f"Интервал в часах — {self.interval}, начало",
+            self.Schedule.CYCLE: f"Дней приёма — {self.active_days}, перерыв — {self.break_days} дн.",
+        }
+        if self.schedule not in (self.Schedule.WEEKLY, self.Schedule.SPLIT):
+            label = labels.get(self.schedule, self.get_schedule_display())
+            return [(label, hour) for hour in grouped]
         return [
             ("Каждый день" if len(days) == 7 else ", ".join(days), hour)
             for hour, days in grouped.items()

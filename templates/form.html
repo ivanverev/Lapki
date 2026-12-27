@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  {% if slots %}<link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">{% endif %}
+  {% if slots %}
+    <link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">
+    <script defer src="{% static 'schedule.js' %}"></script>
+  {% endif %}
 {% endblock %}
 {% block content %}
   {% if form.photo %}
@@ -18,13 +21,17 @@
         {{ form.non_field_errors }}
         {% for hidden in form.hidden_fields %}{{ hidden.errors }}{{ hidden }}{% endfor %}
         {% for field in form.visible_fields %}
-          <div>
+          {% if field.name == "schedule" %}
+            <h2>График приёма</h2>
+            <small>Перенесите из назначения врача даты, интервалы и время. Время Екатеринбурга.</small>
+          {% endif %}
+          <div data-field="{{ field.name }}">
             {{ field.as_field_group }}
+            {% if field.name == "schedule" %}<small id="schedule-help" aria-live="polite"></small>{% endif %}
             {% if field.name == "medicine_name" %}{% include "medications/picker.html" %}{% endif %}
           </div>
         {% endfor %}
-        <h2>Дни и время</h2>
-        <small>Время Екатеринбурга. Для нескольких приёмов добавьте строки.</small>
+        <h2 id="times-heading">Время приёма</h2>
         {{ slots.management_form }}{{ slots.non_form_errors }}
         <div id="slots">
           {% for row in slots %}

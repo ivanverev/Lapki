@@ -11,7 +11,7 @@ from pets.models import Pet
 
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
-from .services.schedule import events, slot_pairs
+from .services.schedule import planned_events, slot_pairs
 
 
 def date_input():
@@ -86,6 +86,16 @@ class PrescriptionForm(SaveOnceForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.is_bound and "schedule" not in self.data:
+            # Forms opened before the new schedule selector used weekly slots.
+            self.data = self.data.copy()
+            self.data["schedule"] = Prescription.Schedule.WEEKLY
+        if not self.instance.pk:
+            self.initial["schedule"] = Prescription.Schedule.DAILY
+        if self.data.get("schedule") == Prescription.Schedule.ONCE:
+            self.fields["end_date"].required = False
+        for key in ("interval", "active_days", "break_days"):
+            self.fields[key].widget.attrs["min"] = 1
         if self.instance.course_id:
             course = self.instance.course
             for key in ("start_date", "end_date"):
@@ -111,6 +121,10 @@ class PrescriptionForm(SaveOnceForm):
             "medicine_name",
             "dose_text",
             "directions",
+            "schedule",
+            "interval",
+            "active_days",
+            "break_days",
             "start_date",
             "end_date",
         ]
@@ -122,6 +136,18 @@ class PrescriptionForm(SaveOnceForm):
 
     def clean(self):
         data = super().clean()
+        kind = data.get("schedule")
+        if kind == Prescription.Schedule.ONCE:
+            data["end_date"] = data.get("start_date")
+        for key, modes in {
+            "interval": ("days", "hours"),
+            "active_days": ("cycle",),
+            "break_days": ("cycle",),
+        }.items():
+            if kind not in modes:
+                data[key] = None
+            elif not data.get(key) and key not in self.errors:
+                self.add_error(key, "Укажите целое число от 1.")
         a, b = ordered(data)
         c = self.instance.course
         if a and b and not c.start_date <= a <= b <= c.end_date:
@@ -129,8 +155,14 @@ class PrescriptionForm(SaveOnceForm):
         return data
 
 
+DAY_GROUPS = {-1: range(7), -2: range(5), -3: range(5, 7)}
+
+
 class SlotForm(forms.Form):
-    weekday = forms.TypedChoiceField(label="Дни", choices=[(-1, "Каждый день"), *DAYS], coerce=int)
+    weekday = forms.TypedChoiceField(
+        label="Дни", coerce=int,
+        choices=[(-1, "Каждый день"), (-2, "Будни"), (-3, "Выходные"), *DAYS],
+    )
     local_time = forms.TimeField(
         label="Время",
         widget=forms.TimeInput(format="%H:%M", attrs={"type": "time"}),
@@ -150,7 +182,7 @@ class BaseSlots(forms.BaseFormSet):
             if not row or row.get("DELETE"):
                 continue
             day = row["weekday"]
-            for d in range(7) if day == -1 else [day]:
+            for d in DAY_GROUPS.get(day, [day]):
                 pair = (d, row["local_time"])
                 if pair in self.pairs:
                     raise ValidationError("Время повторяется для одного дня недели.")
@@ -169,20 +201,35 @@ def initial_slots(rx):
     if rx.pk:
         for day, hour in slot_pairs(rx):
             by_time[hour].append(day)
-    return [
-        {"weekday": d, "local_time": t}
-        for t, days in by_time.items()
-        for d in ([-1] if len(days) == 7 else days)
-    ]
+    initial = []
+    for hour, days in by_time.items():
+        if rx.schedule == Prescription.Schedule.SPLIT:
+            days = [key for key in (-2, -3) if set(days).intersection(DAY_GROUPS[key])]
+        elif len(days) == 7:
+            days = [-1]
+        initial.extend({"weekday": d, "local_time": hour} for d in days)
+    return initial
 
 
 def valid_draft(form, slots):
     ok = form.is_valid()
     if not slots.is_valid() or not ok:
         return False
-    data = form.cleaned_data
+    rx = form.instance
+    groups = {r["weekday"] for r in slots.cleaned_data if r and not r.get("DELETE")}
+    if rx.schedule == Prescription.Schedule.SPLIT:
+        if groups != {-2, -3}:
+            form.add_error("schedule", "Укажите время отдельно для будней и выходных.")
+            return False
+    elif rx.schedule != Prescription.Schedule.WEEKLY and groups != {-1}:
+        form.add_error("schedule", "Для этого расписания не выбирайте отдельные дни недели.")
+        return False
+    if rx.schedule in (Prescription.Schedule.ONCE, Prescription.Schedule.HOURS):
+        if len({hour for day, hour in slots.pairs}) != 1:
+            form.add_error("schedule", "Укажите только время первого приёма.")
+            return False
     try:
-        first = next(events(data["start_date"], data["end_date"], slots.pairs), None)
+        first = next(planned_events(rx, slots.pairs), None)
     except ValidationError as error:
         form.add_error(None, error)
         return False

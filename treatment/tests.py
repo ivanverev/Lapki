@@ -239,6 +239,57 @@ class FamilyTests(TestCase):
         self.assertEqual(rx.intakes.count(), 8)
         self.assertEqual(self.client.get(reverse("edit_rx", args=[rx.pk])).status_code, 404)
 
+    def test_schedules_preview_and_publish_exact_times(self):
+        for kind, options, expected in [
+            ("daily", {}, range(9, 192, 24)),
+            ("alternate", {}, range(9, 192, 48)),
+            ("days", {"interval": 3}, [9, 81, 153]),
+            ("hours", {"interval": 7}, range(9, 192, 7)),
+            ("cycle", {"active_days": 2, "break_days": 3}, [9, 33, 129, 153]),
+            ("once", {"end_date": ""}, [9]),
+            ("split", {
+                "slots-TOTAL_FORMS": 2, "slots-0-weekday": -2, "slots-1-weekday": -3,
+                "slots-1-local_time": "11:00",
+            }, [9, 33, 57, 81, 105, 131, 155, 177]),
+        ]:
+            with self.subTest(schedule=kind):
+                data = self.draft_data(schedule=kind, medicine_name=kind, **options)
+                page = self.client.post(reverse("new_rx", args=[self.c.pk]), data, follow=True)
+                rx = self.c.prescriptions.get(medicine_name=kind)
+                expected_times = [AT + timedelta(hours=h) for h in expected]
+                self.assertEqual(page.context["preview"], {
+                    "first": expected_times[0], "last": expected_times[-1],
+                    "count": len(expected_times),
+                })
+                edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
+                self.assertEqual(edit.context["form"]["schedule"].value(), kind)
+                self.assertEqual(len(edit.context["slots"]), 2 if kind == "split" else 1)
+                schedule.publish(rx.pk, expected_version=page.context["preview_version"])
+                self.assertEqual(list(rx.intakes.values_list("planned_at", flat=True)), expected_times)
+                if kind == "once":
+                    self.assertEqual(rx.start_date, rx.end_date)
+
+    def test_schedule_rejects_incomplete_intervals_and_stale_preview(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        for kind, changes in [
+            ("days", {"interval": 0}), ("hours", {}), ("cycle", {"active_days": 2}),
+            ("split", {}), ("once", {
+                "slots-TOTAL_FORMS": 2, "slots-1-local_time": "15:00", "slots-1-weekday": -1,
+            }),
+        ]:
+            response = self.client.post(url, self.draft_data(schedule=kind, **changes))
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("form", response.context)
+            self.assertTrue(response.context["form"].errors)
+        self.client.post(url, self.draft_data(schedule="days", interval=3))
+        rx = self.c.prescriptions.get(schedule="days")
+        version = schedule.preview_version(rx)
+        rx.interval = 2
+        rx.save()
+        with self.assertRaises(ValidationError):
+            schedule.publish(rx.pk, expected_version=version)
+        self.assertFalse(rx.intakes.exists())
+
     def test_duplicate_course_submission_keeps_one_course(self):
         url = reverse("new_course", args=[self.pet.pk])
         data = {
