@@ -123,6 +123,11 @@ def navigate(chat_id, data):
     action, _, account_id = data.partition(":")
     if not account or account_id != str(account.pk):
         return Reply("Подключение изменилось. Проверьте настройки.", account_reply(account, "menu"))
+    if action in ("delay5", "delay10", "delay15", "delay30", "delay60", "auto0", "auto1"):
+        minutes = int(action[5:]) if action.startswith("delay") else account.repeat_minutes
+        automatic = action == "auto1" if action.startswith("auto") else account.auto_repeat
+        accounts.set_repeat(account, minutes, automatic)
+        return Reply("Настройки сохранены.", account_reply(account, "settings"))
     if action == "disconnect":
         return Reply("", messages.disconnect_prompt(account))
     if action == "confirm_disconnect":
@@ -138,7 +143,8 @@ def current_card(item, action=None):
     if not item.repeat:
         repeat_at = (
             Reminder.objects.filter(
-                subscription_id=item.subscription_id, intake_id=item.intake_id, repeat=True
+                subscription_id=item.subscription_id, intake_id=item.intake_id,
+                repeat=True, automatic=False
             )
             .values_list("due_at", flat=True)
             .first()
@@ -192,15 +198,21 @@ def apply_action(chat_id, message_id, data):
     if action == "later":
         if not account.enabled_since:
             return Reply("Напоминания на паузе. Возобновите их в главном меню.")
-        if item.repeat or now + delivery.SNOOZE >= row.planned_at + delivery.BUTTON_TTL:
+        at = now + timedelta(minutes=account.repeat_minutes)
+        if item.repeat or at >= row.planned_at + delivery.BUTTON_TTL:
             return Reply("Повтор недоступен.")
-        at = now + delivery.SNOOZE
         repeat, _ = Reminder.objects.get_or_create(
             subscription=item.subscription,
             intake=row,
             repeat=True,
             defaults={"due_at": at, "next_try": at},
         )
+        if repeat.state != Reminder.State.PENDING or repeat.attempts:
+            return Reply("Повтор уже использован.")
+        if repeat.automatic:
+            repeat.automatic = False
+            repeat.due_at = repeat.next_try = at
+            repeat.save(update_fields=["automatic", "due_at", "next_try"])
         return Reply("Повтор запланирован.", messages.card(item, repeat_at=repeat.due_at))
     return Reply("", current_card(item, action))
 

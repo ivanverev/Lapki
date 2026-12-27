@@ -17,7 +17,6 @@ from .models import BotUpdate, DispatchStatus, Pairing, Reminder
 logger = logging.getLogger(__name__)
 
 GRACE = timedelta(minutes=15)
-SNOOZE = timedelta(minutes=10)
 BUTTON_TTL = timedelta(hours=12)
 LEASE = timedelta(minutes=1)
 MAX_ATTEMPTS = 5
@@ -125,6 +124,9 @@ def claim_delivery(pk, now):
     if item.state == Reminder.State.PENDING and (
         not account.enabled_since
         or account.enabled_since > item.due_at
+        or (item.automatic and (
+            not account.auto_repeat or account.enabled_since > item.intake.planned_at
+        ))
         or not actionable(item.intake, now)
     ):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
@@ -140,6 +142,24 @@ def claim_delivery(pk, now):
     return item
 
 
+@transaction.atomic
+def record_sent(claimed, item, message_id, sent_at):
+    if not claimed.update(
+        state=Reminder.State.SENT, sent_at=sent_at, message_id=message_id,
+        next_try=sent_at, attempts=0,
+    ):
+        return
+    account = item.subscription.account
+    if item.repeat or not account.auto_repeat:
+        return
+    at = sent_at + timedelta(minutes=account.repeat_minutes)
+    if at < item.intake.planned_at + BUTTON_TTL:
+        Reminder.objects.get_or_create(
+            subscription=item.subscription, intake=item.intake, repeat=True,
+            defaults={"automatic": True, "due_at": at, "next_try": at},
+        )
+
+
 def deliver(pk):
     item = claim_delivery(pk, timezone.now())
     if not item:
@@ -152,14 +172,7 @@ def deliver(pk):
             if not claimed.exists():
                 return
             result = telegram.send(account.chat_id, *messages.card(item))
-            sent_at = timezone.now()
-            claimed.update(
-                state=Reminder.State.SENT,
-                sent_at=sent_at,
-                message_id=result["message_id"],
-                next_try=sent_at,
-                attempts=0,
-            )
+            record_sent(claimed, item, result["message_id"], timezone.now())
         else:
             telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))
             claimed.update(state=Reminder.State.FINISHED)

@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
@@ -31,6 +32,10 @@ class TelegramAccount(models.Model):
     enabled_since = models.DateTimeField(default=timezone.now, null=True)
     blocked = models.BooleanField(default=False)
     last_test_at = models.DateTimeField(null=True)
+    repeat_minutes = models.PositiveSmallIntegerField(
+        "Повтор через, мин", default=10, validators=[MinValueValidator(1), MaxValueValidator(719)]
+    )
+    auto_repeat = models.BooleanField("Автоматически повторять, если нет отметки", default=False)
 
     class Meta:
         verbose_name = "аккаунт Telegram"
@@ -67,6 +72,7 @@ class Reminder(models.Model):
     subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE)
     intake = models.ForeignKey(Intake, on_delete=models.CASCADE)
     repeat = models.BooleanField(default=False)
+    automatic = models.BooleanField(default=False)
     due_at = models.DateTimeField()
     next_try = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)

@@ -8,7 +8,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 
 from pets.models import Pet, PetAccess
 
-from .models import Pairing, Subscription, TelegramAccount
+from .models import Pairing, Reminder, Subscription, TelegramAccount
 
 PAIRING_TTL = timedelta(minutes=10)
 EXPIRED = "Срок ссылки истёк или код уже использован. Создайте новую ссылку."
@@ -117,6 +117,20 @@ def set_enabled(account, enabled, *, blocked=False):
     TelegramAccount.objects.filter(pk=account.pk).update(
         enabled_since=account.enabled_since, blocked=blocked
     )
+
+
+@transaction.atomic
+def set_repeat(account, minutes, automatic):
+    if not TelegramAccount.objects.filter(pk=account.pk).update(
+        repeat_minutes=minutes, auto_repeat=automatic
+    ):
+        return False
+    account.repeat_minutes, account.auto_repeat = minutes, automatic
+    if not automatic:
+        Reminder.objects.filter(
+            subscription__account=account, automatic=True, state=Reminder.State.PENDING
+        ).delete()
+    return True
 
 
 def active_pets(account):

@@ -227,11 +227,11 @@ class LinkTests(ReminderTestCase):
     def test_old_settings_page_cannot_change_a_reconnected_chat(self):
         account = self.connect()
         page = self.client.get(self.url)
-        self.assertContains(page, f'name="account_id" value="{account.pk}"', count=3)
+        self.assertContains(page, f'name="account_id" value="{account.pk}"', count=4)
         previous = account.pk
         account.delete()
         current = self.connect()
-        for action in ("save", "pause", "test", "disconnect"):
+        for action in ("save", "pause", "test", "disconnect", "repeat"):
             with self.subTest(action=action):
                 page = self.client.post(
                     self.url, {"action": action, "account_id": previous}, follow=True
@@ -456,6 +456,48 @@ class DeliveryTests(ReminderTestCase):
         self.assertTrue(first.blocked)
         self.assertIsNone(first.enabled_since)
         self.assertEqual(Reminder.objects.filter(state="sent").count(), 1)
+
+    def test_custom_automatic_repeat_and_settings(self):
+        account = self.connect()
+        data = {"action": "repeat", "account_id": account.pk, "auto_repeat": "on"}
+        for minutes in (0, 720):
+            form = self.client.post(self.url, {**data, "repeat_minutes": minutes})
+            self.assertTrue(form.context["repeat_form"].errors)
+        self.client.post(self.url, {**data, "repeat_minutes": 17})
+        delivery.dispatch()
+        self.assertIn("через 17 мин", str(self.received()[0]))
+        repeat = Reminder.objects.get(automatic=True)
+        self.assertEqual(repeat.due_at, AT + timedelta(minutes=17))
+        self.clock.return_value = repeat.due_at
+        delivery.dispatch()
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 2)
+        self.assertIn("Повторное напоминание", self.received()[-1]["text"])
+
+    def test_manual_delay_replaces_automatic_repeat_and_family_mark_stops_it(self):
+        account = self.connect()
+        bot.handle_update(press(f"nav:delay30:{account.pk}", 1))
+        bot.handle_update(press(f"nav:auto1:{account.pk}", 2))
+        delivery.dispatch()
+        item = Reminder.objects.get(repeat=False)
+        self.clock.return_value += timedelta(minutes=4)
+        bot.handle_update(callback(item, "later", 3))
+        repeat = Reminder.objects.get(repeat=True)
+        self.assertFalse(repeat.automatic)
+        self.assertEqual(repeat.due_at, AT + timedelta(minutes=34))
+        schedule.mark(self.row.pk, self.family, "skipped")
+        self.clock.return_value = repeat.due_at
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_disabling_autorepeat_removes_only_pending_automatic_jobs(self):
+        account = self.connect()
+        accounts.set_repeat(account, 15, True)
+        delivery.dispatch()
+        self.assertTrue(Reminder.objects.filter(automatic=True).exists())
+        accounts.set_repeat(account, 15, False)
+        self.assertFalse(Reminder.objects.filter(automatic=True).exists())
+        self.assertEqual(Reminder.objects.get().state, Reminder.State.SENT)
 
     def test_snooze_once_and_only_for_me(self):
         self.connect()

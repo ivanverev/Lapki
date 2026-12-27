@@ -100,6 +100,11 @@ def menu(account, names, *, settings=False):
         buttons += [[settings_button()], [button("❓ Как пользоваться", "nav:help")]]
         return text, buttons
 
+    auto = "включён" if account.auto_repeat else "выключен"
+    text += (
+        f"\n\nПовтор через {account.repeat_minutes} мин · автоповтор {auto}."
+        "\nТочный интервал можно указать на сайте в разделе «Напоминания»."
+    )
     if account.enabled_since:
         toggle = button("⏸ Поставить на паузу", f"nav:pause:{account.pk}")
         text += "\n\nНа паузе новые сообщения не приходят. Выбор питомцев сохраняется."
@@ -107,6 +112,9 @@ def menu(account, names, *, settings=False):
         toggle = resume
         text += "\n\nПосле возобновления напомню о следующих приёмах."
     return text, [
+        [button(f"{minutes} мин", f"nav:delay{minutes}:{account.pk}") for minutes in (5, 10, 15, 30, 60)],
+        [button("Отключить автоповтор" if account.auto_repeat else "Включить автоповтор",
+                f"nav:auto{int(not account.auto_repeat)}:{account.pk}")],
         [toggle],
         *select,
         [button("🔌 Отключить Telegram", f"nav:disconnect:{account.pk}")],
@@ -136,7 +144,8 @@ def help_screen(*, connected):
         "В самом напоминании нажмите «Выполнен» или «Пропущен» и подтвердите выбор. "
         "Чтобы указать другое время, откройте приём на сайте.\n\n"
         "<b>Как отложить напоминание?</b>\n"
-        "Нажмите «Напомнить через 10 минут». Повтор придёт один раз и только вам. "
+        "Нажмите «Напомнить через 10 минут» или выберите другой интервал в настройках. "
+        "Там же можно включить один автоповтор при отсутствии отметки. "
         "Время в календаре сохранится."
     )
     if not connected:
@@ -231,7 +240,8 @@ def card(reminder, action=None, repeat_at=None):
     else:
         buttons.append([choice("✅ Выполнен", "taken", "success"), choice("⏭ Пропущен", "skipped")])
         if not reminder.repeat and not repeat_at:
-            buttons.append([choice("⏰ Напомнить через 10 минут", "later")])
+            minutes = reminder.subscription.account.repeat_minutes
+            buttons.append([choice(f"⏰ Напомнить через {minutes} мин", "later")])
     buttons += appointment_links(row)
     return text, buttons
 

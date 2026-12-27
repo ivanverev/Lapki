@@ -103,7 +103,7 @@
             <button class="plain" name="action" value="cancel">Отмена</button>
           </form>
         {% else %}
-          <p>Бот напишет в момент приёма по графику. В чате можно отметить результат или попросить напомнить ещё раз через 10 минут.</p>
+          <p>Бот напишет в момент приёма по графику. В чате можно отметить результат или попросить напомнить ещё раз. Интервал можно изменить после подключения.</p>
           <form method="post">
             {% csrf_token %}
             <button class="primary" name="action" value="connect">Подключить Telegram {% icon 'arrow-right' %}</button>
@@ -112,6 +112,17 @@
         {% endif %}
       </section>
       {% if account and configured %}
+        <form class="panel stack" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="account_id" value="{{ account.pk }}">
+          <input type="hidden" name="action" value="repeat">
+          <h2>Повторное напоминание</h2>
+          <p>Выберите интервал для кнопки в Telegram и автоматического повтора. От 1 до 719 минут.</p>
+          <div>{{ repeat_form.repeat_minutes.as_field_group }}</div>
+          <label class="d-flex gap-2 align-items-center">{{ repeat_form.auto_repeat }} {{ repeat_form.auto_repeat.label }}</label>
+          <small>Один повтор после первого сообщения. Если нажать «Напомнить», отсчёт начнётся заново. Любая отметка отменяет повтор. Кнопки доступны 12 часов с момента приёма по плану.</small>
+          <div><button data-save>Сохранить повтор</button></div>
+        </form>
         <form class="panel stack" method="post">
           {% csrf_token %}
           <input type="hidden" name="account_id" value="{{ account.pk }}">
@@ -164,7 +175,7 @@
       {% endif %}
       <section class="panel reminder-tips">
         <h2>Как это работает</h2>
-        <p>{% icon 'clock' %}<span>Время берётся из календаря. Повтор через 10 минут не меняет график.</span></p>
+        <p>{% icon 'clock' %}<span>Время берётся из календаря. Повторное уведомление не меняет график.</span></p>
         <p>{% icon 'users' %}<span>У каждого свои напоминания. Семья видит общую отметку после подтверждения.</span></p>
         <p>{% icon 'circle-check' %}<span>В чате можно отметить выполнение сейчас. Чтобы указать другое время, откройте приём на сайте.</span></p>
       </section>

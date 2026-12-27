@@ -12,6 +12,7 @@ from pets.models import Pet
 from treatment.services.calendar import accessible
 
 from . import accounts, telegram
+from .forms import RepeatForm
 from .messages import connection_test
 from .models import DispatchStatus, Pairing, Reminder, TelegramAccount
 
@@ -98,7 +99,19 @@ def reminders(request):
     account = TelegramAccount.objects.filter(user=request.user).first()
     pets = list(Pet.objects.visible(request.user))
     token = request.session.get(SESSION_KEY, "")
-    if request.method == "POST":
+    repeat_form = RepeatForm(instance=account)
+    if request.method == "POST" and request.POST.get("action") == "repeat":
+        if not account or request.POST.get("account_id") != str(account.pk):
+            messages.error(request, ACCOUNT_CHANGED)
+            return redirect("reminders")
+        repeat_form = RepeatForm(request.POST, instance=account)
+        if repeat_form.is_valid():
+            if accounts.set_repeat(account, account.repeat_minutes, account.auto_repeat):
+                messages.success(request, "Настройки повтора сохранены.")
+            else:
+                messages.error(request, ACCOUNT_CHANGED)
+            return redirect("reminders")
+    elif request.method == "POST":
         change(request, account, pets, token)
         return redirect("reminders")
 
@@ -148,6 +161,7 @@ def reminders(request):
             "section": "reminders",
             "configured": telegram.configured(),
             "account": account,
+            "repeat_form": repeat_form,
             "warning": warning,
             "pair": pair,
             "pets": pets,
