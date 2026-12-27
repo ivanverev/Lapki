@@ -226,9 +226,15 @@ class CatalogTests(TestCase):
         result = self.client.get(self.url, args)
         self.assertEqual(result.context["page"].paginator.count, 17)
         self.assertContains(result, 'class="med-card"', count=16)
-        self.assertContains(result, "Далее")
+        self.assertNotContains(result, "Далее")
+        self.assertContains(result, 'data-next="2"')
+        self.assertContains(result, 'id="med-more"')
         second = self.client.get(self.url, {**args, "page": 2})
         self.assertEqual(len(second.context["page"]), 1)
+        self.assertContains(second, 'data-next=""')
+        self.assertNotContains(second, 'page=2"')
+        first_ids = {item.pk for item in result.context["page"]}
+        self.assertNotIn(second.context["page"][0].pk, first_ids)
         for key, value in (("species", "dog"), ("q", "Нет такого"), ("prescription", "yes")):
             self.assertContains(
                 self.client.get(self.url, {**args, key: value}), "Ничего не найдено"

@@ -88,7 +88,40 @@ html:has(#med-drawer[open]) { overflow: hidden }
   @keyframes med-slide { from { transform: translateX(-100%) } }
 }
 .med-output { grid-area: output }
-.med-output[aria-busy] { opacity: .65 }
+.med-output > .med-pages { min-height: 46px; text-align: center }
+.med-output[aria-busy] #med-status-line:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--control-line);
+  border-top-color: var(--primary);
+}
+.med-placeholder {
+  padding: 10px 10px 16px;
+  border-radius: 17px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.med-placeholder span, .med-placeholder::after {
+  display: block;
+  background: var(--line);
+  border-radius: 11px;
+}
+.med-placeholder span { aspect-ratio: 6 / 5 }
+.med-placeholder::after { content: ""; height: 18px; width: 76%; margin-top: 12px }
+@media (scripting: enabled) {
+  .med-output:not(:has(#med-list)) #med-skeleton[hidden] { display: grid !important }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .med-placeholder { animation: med-pulse 1s ease-in-out infinite alternate }
+  .med-output[aria-busy] #med-status-line::before { animation: med-spin .8s linear infinite }
+  @keyframes med-pulse { to { opacity: .5 } }
+  @keyframes med-spin { to { transform: rotate(360deg) } }
+}
 .med-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

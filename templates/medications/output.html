@@ -1,0 +1,15 @@
+<div class="med-output">
+  <div id="med-skeleton" class="med-grid" aria-hidden="true" hidden>
+    {% for i in "12345678" %}
+      <div class="med-placeholder"><span></span></div>
+    {% endfor %}
+  </div>
+  {% include "medications/results.html" %}
+  <div class="med-pages actions">
+    <span class="muted" role="status" id="med-status-line"></span>
+    <button id="med-more" type="button" hidden>Загрузить ещё</button>
+    <div class="notice skipped" id="med-error" role="alert" hidden>
+      Не удалось загрузить препараты. <button type="button">Повторить попытку</button>
+    </div>
+  </div>
+</div>

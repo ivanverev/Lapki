@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">
-  {% if not empty %}<script defer src="{% static 'catalog.js' %}"></script>{% endif %}
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=scroll1">
+  {% if not empty %}<script defer src="{% static 'catalog.js' %}?v=scroll1"></script>{% endif %}
 {% endblock %}
 {% block content %}
   {% if empty %}
@@ -48,12 +48,7 @@
         </button>
         <button type="submit" class="primary" id="med-submit">Применить фильтры</button>
       </section>
-      <div class="med-output">
-        <p class="notice skipped" id="med-error" role="alert" hidden>
-          Не удалось обновить результаты. <a href="{% url 'medications' %}">Повторить поиск</a>
-        </p>
-        {% include "medications/results.html" %}
-      </div>
+      {% include "medications/output.html" %}
     </form>
     {% if last_sync %}
       <small class="med-sync">
