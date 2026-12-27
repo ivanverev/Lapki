@@ -8,7 +8,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from treatment.models import Intake
+from treatment.models import Intake, Prescription
 from treatment.services import schedule
 from treatment.services.calendar import accessible
 
@@ -52,6 +52,20 @@ def account_reply(account, page):
         return messages.connect()
     if page == "today":
         return today(account)
+    if page == "medications":
+        day = timezone.localdate()
+        rows = (
+            Prescription.objects.filter(
+                course__pet__in=accounts.active_pets(account),
+                published_at__isnull=False,
+                closed_at=None,
+                start_date__lte=day,
+                end_date__gte=day,
+            )
+            .select_related("course__pet")
+            .order_by("course__pet__name", "pk")
+        )
+        return messages.medications(rows[:21])
     if page == "stop":
         account.delete()
         return messages.connect("Telegram отключён. Журнал приёмов на сайте сохранён.")
@@ -97,7 +111,7 @@ def navigate(chat_id, data):
                 "Сначала подтвердите код на сайте. Если он устарел, создайте новую ссылку."
             )
         return Reply("Telegram подключён.", account_reply(account, "menu"))
-    if data in ("menu", "today", "settings", "help"):
+    if data in ("menu", "today", "medications", "settings", "help"):
         return Reply("", account_reply(account, data))
     if data == "refresh":
         return Reply("Расписание обновлено." if account else "", account_reply(account, "today"))

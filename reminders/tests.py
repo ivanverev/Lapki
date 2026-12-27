@@ -4,6 +4,7 @@ from datetime import date, time, timedelta
 from io import BytesIO, StringIO
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -12,6 +13,7 @@ from django.db import OperationalError
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from medications.models import Medication
 from pets.models import Pet, PetAccess
 from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
@@ -561,6 +563,31 @@ class DeliveryTests(ReminderTestCase):
 
 
 class NavigationTests(ReminderTestCase):
+    def test_medication_menu_respects_access_and_shared_reminder(self):
+        self.connect(family=True)
+        bot.handle_update(incoming("/medications", chat=2002))
+        self.assertIn("Тест &lt;А&gt;", self.received()[0]["text"])
+        drug = Medication.objects.create(name="Справочник", external_uuid=uuid4())
+        Prescription.objects.filter(pk=self.rx.pk).update(medication=drug)
+        bot.handle_update(press("nav:medications", 2, chat=2002))
+        link = "https://example.org" + reverse("medication", args=[drug.pk])
+        self.assertIn(link, str(self.received("editMessageText")[-1]["reply_markup"]))
+        delivery.dispatch()
+        item = Reminder.objects.get()
+        self.assertIn(link, str(self.received()[-1]["reply_markup"]))
+        bot.handle_update(callback(item, "taken", 3))
+        confirm = callback(item, "confirm_taken", 4)
+        bot.handle_update(confirm)
+        bot.handle_update(confirm)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "taken")
+        self.assertEqual(self.row.marked_by, self.family)
+        self.access.delete()
+        bot.handle_update(press("nav:medications", 5, chat=2002))
+        last = self.received("editMessageText")[-1]
+        self.assertNotIn(link, str(last))
+        self.assertNotIn("Тест", last["text"])
+
     def follow(self, message, label, number):
         data = button_data(message, label)
         self.assertLessEqual(len(data.encode()), 64)

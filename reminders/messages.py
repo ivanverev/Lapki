@@ -7,6 +7,7 @@ from . import telegram
 COMMANDS = {
     "menu": "Главное меню",
     "today": "Приёмы на сегодня",
+    "medications": "Медикаменты питомцев",
     "settings": "Настроить напоминания",
     "help": "Как пользоваться ботом",
 }
@@ -91,7 +92,7 @@ def menu(account, names, *, settings=False):
     if not settings:
         text += "\n\nВремя Екатеринбурга (UTC+5)"
         if pets:
-            buttons = [[today_button()]]
+            buttons = [[today_button()], [button("💊 Медикаменты питомцев", "nav:medications")]]
         else:
             buttons = [*select, [button("🔄 Обновить список", "nav:pets")]]
         if not account.enabled_since:
@@ -166,11 +167,36 @@ def appointment(row):
     )
 
 
+def medications(rows):
+    lines = ["💊 <b>Действующие назначения</b>"]
+    buttons = []
+    for i, rx in enumerate(rows, start=1):
+        line = (
+            f"<b>{i}. {escape(rx.course.pet.name)}</b> · {escape(rx.medicine_name)}"
+            f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y}"
+        )
+        if i > 20 or len("\n\n".join(lines)) + len(line) > 3700:
+            lines.append("Остальные назначения смотрите в карточках питомцев.")
+            break
+        lines.append(line)
+        if rx.medication_id:
+            buttons += site_button(f"{i}. Карточка препарата ↗", "medication", rx.medication_id)
+    if len(lines) == 1:
+        lines.append("У выбранных питомцев нет действующих назначений.")
+    buttons.append([home_button()])
+    return "\n\n".join(lines), buttons
+
+
 def appointment_links(row):
     # Open a separate menu so the original card and its actions stay in the chat.
     return [
         [button("🏠 Главное меню", "nav:open")],
         *site_button("Открыть приём ↗", "intake", row.pk),
+        *(
+            site_button("Карточка препарата ↗", "medication", row.prescription.medication_id)
+            if row.prescription.medication_id
+            else []
+        ),
     ]
 
 
