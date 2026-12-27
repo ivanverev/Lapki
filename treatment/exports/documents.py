@@ -28,8 +28,15 @@ def intro(data):
     yield f"{display(r['start'])} – {display(r['end'])} · {course} · Время Екатеринбурга"
     yield data.summary()
     delay = f"{display(r['delay'])} мин" if r["delay"] is not None else "нет данных"
-    delta = f"{display(r['delta'])} кг" if r["delta"] is not None else "нет данных"
-    yield f"Медиана задержки — {delay}. Изменение веса — {delta}."
+    delta = r["delta"]
+    if delta is None:
+        change = "Для расчёта изменения веса нужны два замера."
+    elif delta == 0:
+        change = "Первый и последний замеры веса совпадают."
+    else:
+        direction = "увеличился" if delta > 0 else "уменьшился"
+        change = f"Вес {direction} на {display(abs(delta))} кг."
+    yield f"Медиана задержки — {delay}. {change}"
 
 
 def sections(data):
