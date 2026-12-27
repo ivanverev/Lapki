@@ -1,0 +1,189 @@
+import json
+from email.message import Message
+from io import BytesIO, StringIO
+from unittest.mock import Mock, call, patch
+from urllib.error import HTTPError
+from uuid import uuid4
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase, TestCase
+
+from . import client
+from .models import Medication, SyncRun
+from .normalize import RegistryError, normalize
+from .sync import synchronize
+
+
+def record(**fields):
+    return {
+        "uuid": str(uuid4()),
+        "id": str(uuid4()),
+        "registryStatus": {"name": "Зарегистрировано / Внесено в реестр"},
+        "startValidityDate": "16.12.2026",
+        "updateDate": "17.12.2026 10:30:00",
+        "seriesAndRegNumber": "Серия №42",
+        "regCertNumberConcat": True,
+        "product": {
+            "name": "Учебный",
+            "form": "капли",
+            "dosage": "значение выпуска",
+            "animalSpeciesList": [{"animalSpecies": {"name": "кошки"}}],
+            "activeSubstanceList": [{"activeSubstance": {"name": "Вещество"}}],
+            "producerList": [{"name": "Завод"}],
+            "pharmGroup": {"name": "Группа"},
+            "prescriptionDrug": False,
+            **fields,
+        },
+    }
+
+
+def page(records, n=1):
+    return {
+        "pageNumber": n,
+        "itemCount": len(records),
+        "lastPageNumber": (len(records) + 14) // 15,
+        "itemPerPage": 15,
+        "itemList": records[(n - 1) * 15 : n * 15],
+    }
+
+
+def response(data):
+    stream = BytesIO(data)
+    stream.status = 200
+    stream.headers = Message()
+    stream.headers["Content-Type"] = "application/json;charset=utf-8"
+    return stream
+
+
+class ClientTests(SimpleTestCase):
+    @patch("medications.client.time.sleep")
+    @patch("medications.client.build_opener")
+    def test_request_retries_and_payload(self, opener, sleep):
+        data = page([record()])
+        opener.return_value.open.side_effect = [
+            HTTPError(client.URL, 429, "", {"Retry-After": "8"}, None),
+            HTTPError(client.URL, 503, "", {}, None),
+            response(json.dumps(data).encode()),
+        ]
+        self.assertEqual(client.fetch(1), data)
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, client.URL)
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(
+            json.loads(request.data)["pageDetails"], {"itemsPerPage": 15, "pageNumber": 1}
+        )
+        self.assertEqual(sleep.call_args_list, [call(8), call(4)])
+
+    @patch("medications.client.time.sleep")
+    @patch("medications.client.build_opener")
+    def test_timeout_and_no_retry_on_forbidden_or_bad_json(self, opener, sleep):
+        send = opener.return_value.open
+        send.side_effect = TimeoutError()
+        with self.assertRaises(RegistryError):
+            client.fetch(2)
+        self.assertEqual(send.call_count, 3)
+        send.reset_mock()
+        send.side_effect = [HTTPError(client.URL, 403, "", {}, None), response(b"{")]
+        for error in ("403", "JSON"):
+            with self.assertRaisesMessage(RegistryError, error):
+                client.fetch(1)
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_country_requires_matching_identifier(self):
+        country = {"guid": "a", "name": "Страна"}
+        entity = {"businessEntity": {"juridicalAddress": {"country": country}}}
+        producer = {"name": "Завод", "address": {"businessEntity": entity}}
+        data = record(producerList=[producer], originCountry={"guid": "b", "name": None})
+        self.assertFalse(normalize(data).country)
+        data["product"]["originCountry"]["guid"] = "a"
+        self.assertEqual(normalize(data).country, "Страна")
+
+    def test_mapping_and_uncertainty(self):
+        data = record(instructionList=[{"file": {"name": "Файл", "ref": "javascript:bad()"}}])
+        item = normalize(data)
+        self.assertTrue(item.source_url.endswith(data["id"]))
+        self.assertEqual(str(item.external_uuid), data["uuid"])
+        self.assertEqual(item.number, "Серия №42")
+        self.assertEqual(item.instructions, [{"name": "Файл", "date": "", "language": ""}])
+        self.assertTrue(item.for_cat)
+        self.assertIn("не указан", item.species_note("dog"))
+        self.assertIn("Недостаточно", item.species_note("other"))
+        item = normalize(
+            {
+                "uuid": str(uuid4()),
+                "product": {"name": "Другой", "purpose": "для кошек", "animalSpeciesList": []},
+            }
+        )
+        self.assertIn("Недостаточно", item.species_note("cat"))
+        self.assertIsNone(item.prescription)
+        self.assertIsNone(item.is_current)
+        self.assertEqual(item.contraindications, "")
+        self.assertEqual(item.side_effects, "")
+
+
+class SyncTests(TestCase):
+    def setUp(self):
+        self.records = [record() for _ in range(16)]
+
+    def load(self, **options):
+        return synchronize(fetch=lambda n: page(self.records, n), delay=0, **options)
+
+    def test_multiple_pages_preview_repeat_and_update(self):
+        self.assertEqual(self.load(dry_run=True).created, 16)
+        self.assertFalse(Medication.objects.exists())
+        self.assertEqual(self.load(max_pages=1).created, 15)
+        self.assertEqual(self.load().created, 1)
+        self.assertEqual(self.load().unchanged, 16)
+        first = Medication.objects.get(external_uuid=self.records[0]["uuid"])
+        self.records[0]["product"]["name"] = "Переименование"
+        self.records[0]["registryStatus"]["name"] = "Регистрация отменена"
+        self.assertEqual(self.load().updated, 1)
+        first.refresh_from_db()
+        self.assertEqual(first.name, "Переименование")
+        self.assertFalse(first.is_current)
+        self.assertTrue(first.warning)
+        self.records = self.records[:1]
+        self.load()
+        self.assertEqual(Medication.objects.count(), 16)
+        self.assertEqual(Medication.objects.filter(is_current=True).count(), 15)
+
+    def test_invalid_page_and_duplicate_abort_without_changes(self):
+        self.load()
+        previous = list(Medication.objects.values_list("name", "synced_at"))
+        self.records[0]["product"]["name"] = "Не сохранять"
+        for bad in (
+            None,
+            {},
+            page(self.records),
+            page([*self.records[:15], self.records[0]], 2),
+            page([*self.records[:15], record(prescriptionDrug="нет")], 2),
+        ):
+            with self.subTest(bad=type(bad)), self.assertRaises(RegistryError):
+                synchronize(fetch=Mock(side_effect=[page(self.records), bad]), delay=0)
+            self.assertTrue(SyncRun.objects.first().error)
+            self.assertEqual(previous, list(Medication.objects.values_list("name", "synced_at")))
+
+    @patch("medications.sync.client.fetch")
+    def test_command_dry_run_and_lock(self, fetch):
+        fetch.return_value = page(self.records)
+        out = StringIO()
+        call_command("sync_medications", "--dry-run", "--max-pages", "1", stdout=out)
+        self.assertIn("новых 15", out.getvalue())
+        self.assertEqual(fetch.call_count, 1)
+        SyncRun.objects.create()
+        with self.assertRaisesMessage(CommandError, "уже выполняется"):
+            call_command("sync_medications")
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_atomic_save_on_database_failure(self):
+        self.load(max_pages=1)
+        self.records[0]["product"]["name"] = "Новое"
+        with (
+            patch("medications.sync.Medication.objects.bulk_update", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.load()
+        self.assertEqual(Medication.objects.count(), 15)
+        self.assertFalse(Medication.objects.filter(name="Новое").exists())

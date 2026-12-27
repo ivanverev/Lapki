@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "pets",
+    "medications",
     "treatment",
     "reminders",
 ]
