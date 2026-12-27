@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'medications.css' %}">{% endblock %}
+{% block content %}
+  <header>
+    <div>
+      <h1>Медикаменты</h1>
+      <span class="muted">Ветеринарные препараты из реестра «Гален»</span>
+    </div>
+    {% if not empty %}<span class="badge-state">Найдено · {{ page.paginator.count }}</span>{% endif %}
+  </header>
+  {% if empty %}
+    <section class="panel stack">
+      <h2>{% icon 'pill' %} Каталог пока пуст</h2>
+      <p>Препараты появятся после первой загрузки из реестра. В назначении можно ввести название вручную.</p>
+      <div><a class="btn" href="{% url 'pets' %}">К питомцам {% icon 'chevron-right' %}</a></div>
+    </section>
+  {% else %}
+    {% if last_sync %}
+      <p class="muted">
+        Обновлено {{ last_sync.finished|date:"d.m.Y" }}.
+        {% if last_sync.processed < last_sync.total %}
+          Последняя загрузка частичная · {{ last_sync.processed }} из {{ last_sync.total }} записей.
+        {% endif %}
+      </p>
+    {% endif %}
+    <form class="panel med-filters space" method="get">
+      {% for field in filters %}<div>{{ field.as_field_group }}</div>{% endfor %}
+      <div class="actions">
+        <button class="primary">Найти</button>
+        <a href="{% url 'medications' %}">Сбросить</a>
+      </div>
+    </form>
+    <section class="panel flush" aria-label="Результаты поиска">
+      {% for m in page %}
+        <a class="med-row" href="{% url 'medication' m.pk %}{% querystring %}">
+          <div>
+            <strong>{{ m.name }}</strong>
+            <div>{{ m.form|default:"Форма не указана" }}{% if m.strength %} · Выпуск {{ m.strength|truncatechars:100 }}{% endif %}</div>
+            {% if m.substances %}<small>{{ m.substances|truncatechars:120 }}</small>{% endif %}
+            {% if m.warning %}<div class="med-warning">{{ m.warning }}</div>{% endif %}
+          </div>
+          <div>
+            <small>{{ m.producer|truncatechars:100 }}</small>
+            <small>{{ m.number }}</small>
+            <span class="med-tag">{{ m.dispensing }}</span>
+          </div>
+          {% icon 'chevron-right' %}
+        </a>
+      {% empty %}
+        <p class="empty">Ничего не найдено. Измените запрос или <a href="{% url 'medications' %}">сбросьте фильтры</a>.</p>
+      {% endfor %}
+    </section>
+    {% if page.has_other_pages %}
+      <div class="actions mt-3">
+        {% if page.has_previous %}<a class="btn" href="{% querystring page=page.previous_page_number %}">Назад</a>{% endif %}
+        <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="btn" href="{% querystring page=page.next_page_number %}">Далее</a>{% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+  {% include "medications/notice.html" %}
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load static tz %}
+{% block styles %}<link rel="stylesheet" href="{% static 'medications.css' %}">{% endblock %}
+{% block content %}
+  <div class="med-detail">
+    <a class="back" href="{% url 'medications' %}{% querystring %}">{% icon 'arrow-left' %} Медикаменты</a>
+    <header>
+      <h1>{{ item.name }}</h1><span class="med-tag">{{ item.dispensing }}</span>
+    </header>
+    {% if item.warning %}<p class="notice skipped">{{ item.warning }} {{ item.status }}</p>{% endif %}
+    <div class="stack">
+      <div class="notice">
+        <strong>Целевые виды животных</strong>
+        <div>{{ item.species|join:", "|default:"Виды животных в реестре не указаны." }}</div>
+        {% include "medications/notice.html" %}
+      </div>
+      {% for title, fields in blocks %}
+        <section class="panel">
+          <h2>{{ title }}</h2>
+          <dl>
+            {% for label,value in fields %}
+              <dt>{{ label }}</dt>
+              <dd>{{ value|default:"Нет сведений" }}</dd>
+            {% endfor %}
+          </dl>
+        </section>
+      {% endfor %}
+      <section class="panel stack">
+        <h2>Оригинальная инструкция</h2>
+        {% for doc in item.instructions %}
+          <div>{{ doc.name|default:"Инструкция" }}{% if doc.language %} · {{ doc.language }}{% endif %}{% if doc.date %} · {{ doc.date }}{% endif %}</div>
+        {% empty %}<p>Нет сведений об инструкции.</p>{% endfor %}
+        <div>
+          {% if item.instructions %}<p>Файлы доступны в разделе «Инструкции по применению» на сайте реестра.</p>{% endif %}
+          <a class="btn" href="{{ item.source_url }}" target="_blank" rel="noopener noreferrer">{% if item.source_id %}Карточка в «Галене»{% else %}Открыть реестр «Гален»{% endif %} ↗</a>
+        </div>
+        <small>Изменено в реестре · {{ item.updated_at|timezone:"Europe/Moscow"|date:"d.m.Y"|default:"Нет сведений" }}<br>
+          Загружено в «Лапки» · {{ item.synced_at|date:"d.m.Y H:i" }}</small>
+      </section>
+    </div>
+  </div>
+{% endblock %}

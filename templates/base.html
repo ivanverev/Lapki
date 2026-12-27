@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
     {% if not printing %}<script src="{% static 'theme.js' %}?v=1"></script>{% endif %}
     <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=theme1">
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=med1">
     {% block styles %}{% endblock %}
     <script defer src="{% static 'app.js' %}?v=theme1"></script>
     <script defer src="{% static 'navigation.js' %}?v=resume2"></script>
@@ -28,6 +28,8 @@
              {% if section == 'calendar' %}aria-current="page"{% endif %}>{% icon 'calendar-days' %}Календарь</a>
           <a href="{% url 'pets' %}"
              {% if section == 'pets' %}aria-current="page"{% endif %}>{% icon 'paw-print' %}Питомцы</a>
+          <a href="{% url 'medications' %}"
+             {% if section == 'medications' %}aria-current="page"{% endif %}>{% icon 'pill' %}Медикаменты</a>
           <a href="{% url 'diaries' %}"
              {% if section == 'diary' %}aria-current="page"{% endif %}>{% icon 'book-open' %}Дневник</a>
           <a href="{% url 'reports' %}"

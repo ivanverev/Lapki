@@ -5,9 +5,11 @@ from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 from uuid import uuid4
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 
 from . import client
 from .models import Medication, SyncRun
@@ -177,6 +179,15 @@ class SyncTests(TestCase):
             call_command("sync_medications")
         self.assertEqual(fetch.call_count, 1)
 
+    def test_partial_run_visible_and_older_update_rejected(self):
+        self.load(max_pages=1)
+        self.client.force_login(get_user_model().objects.create_user("test"))
+        self.assertContains(self.client.get(reverse("medications")), "15 из 16")
+        self.records[0]["updateDate"] = "01.01.2020 10:00:00"
+        with self.assertRaises(RegistryError):
+            self.load()
+        self.assertEqual(Medication.objects.count(), 15)
+
     def test_atomic_save_on_database_failure(self):
         self.load(max_pages=1)
         self.records[0]["product"]["name"] = "Новое"
@@ -187,3 +198,60 @@ class SyncTests(TestCase):
             self.load()
         self.assertEqual(Medication.objects.count(), 15)
         self.assertFalse(Medication.objects.filter(name="Новое").exists())
+
+
+class CatalogTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("reader")
+        self.client.force_login(self.user)
+        self.url = reverse("medications")
+
+    def test_empty_and_login(self):
+        self.assertContains(self.client.get(self.url), "Каталог пока пуст")
+        self.client.logout()
+        for url in (self.url, reverse("medication_search"), reverse("medication", args=[1])):
+            self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_filters_pagination_and_suggestions(self):
+        Medication.objects.bulk_create([normalize(record()) for _ in range(16)])
+        normalize(record(name="Другое", animalSpeciesList=[], prescriptionDrug=True)).save()
+        args = {
+            "species": "cat",
+            "form": "капли",
+            "group": "Группа",
+            "prescription": "no",
+            "q": "ВЕЩЕСТВО",
+        }
+        result = self.client.get(self.url, args)
+        self.assertEqual(result.context["page"].paginator.count, 16)
+        self.assertContains(result, "Далее")
+        second = self.client.get(self.url, {**args, "page": 2})
+        self.assertEqual(len(second.context["page"]), 1)
+        for key, value in (("species", "dog"), ("q", "Нет такого"), ("prescription", "yes")):
+            self.assertContains(
+                self.client.get(self.url, {**args, key: value}), "Ничего не найдено"
+            )
+        url = reverse("medication_search")
+        self.assertEqual(len(self.client.get(url, {"q": "учеб"}).json()["results"]), 8)
+        params = {"species": "cat", "q": "другое"}
+        self.assertEqual(self.client.get(url, params).json()["results"], [])
+        result = self.client.get(url, {**params, "all": 1}).json()["results"]
+        self.assertIn("Недостаточно", result[0]["note"])
+
+    def test_untrusted_text_and_read_only_admin(self):
+        item = normalize(
+            record(
+                sideEffect="<script>alert(1)</script>",
+                instructionList=[{"file": {"ref": "javascript:bad()"}}],
+            )
+        )
+        item.save()
+        result = self.client.get(reverse("medication", args=[item.pk]))
+        self.assertContains(result, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(result, "javascript:bad")
+        self.assertContains(result, "Нет сведений")
+        self.client.force_login(get_user_model().objects.create_superuser("staff"))
+        url = reverse("admin:medications_medication_changelist")
+        self.assertContains(self.client.get(url, {"q": "учеб", "animal": "кошки"}), item.name)
+        edit = reverse("admin:medications_medication_change", args=[item.pk])
+        self.assertEqual(self.client.post(edit, {"name": "x"}).status_code, 403)
