@@ -26,6 +26,15 @@ class Course(models.Model):
         verbose_name = "курс"
         verbose_name_plural = "Курсы"
 
+    @property
+    def period_state(self):
+        today = timezone.localdate()
+        if self.start_date > today:
+            return "Курс предстоит"
+        if self.end_date < today:
+            return "Срок курса завершён"
+        return "Идёт период курса"
+
     def __str__(self):
         return f"{self.pet} · {self.title}"
 

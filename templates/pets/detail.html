@@ -20,6 +20,27 @@
     <a class="btn" href="{% url 'diary' pet.pk %}">{% icon 'book-open' %} Дневник</a><a class="btn" href="{% url 'report' pet.pk %}">{% icon 'file-text' %} Отчёт</a><a class="btn" href="{% url 'calendar' %}?pet={{ pet.pk }}">{% icon 'calendar-days' %} Календарь</a>
     <a class="btn" href="{% url 'correction_log' pet.pk %}">{% icon 'pencil' %} Журнал исправлений</a>
   </div>
+  <section class="panel space">
+    <header>
+      <h2>{% icon 'pill' %} Медикаменты</h2>
+      <a href="{% url 'medications' %}{% if pet.species != 'other' %}?species={{ pet.species }}{% endif %}">Открыть каталог</a>
+    </header>
+    {% for label, rows in medication_groups.items %}
+      <details {% if not forloop.last and rows %}open{% endif %}>
+        <summary>{{ label }} · {{ rows|length }}</summary>
+        {% for r in rows %}
+          <div class="line flex-wrap">
+            <div class="flex-grow-1 text-break">
+              <a href="{% url 'rx' r.pk %}"><strong>{{ r }}</strong></a> · {{ r.dose_text }}
+              <small class="d-block">{{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }} · {{ r.state }}<br>{{ r.course.title }} · {{ r.course.period_state }}</small>
+              <small>Выполнено {{ r.taken }} из {{ r.scheduled }} приёмов</small>
+            </div>
+            {% if r.medication_id %}<a href="{% url 'medication' r.medication_id %}">Карточка препарата</a>{% endif %}
+          </div>
+        {% empty %}<small>Нет назначений в этой группе.</small>{% endfor %}
+      </details>
+    {% endfor %}
+  </section>
   <div class="split">
     <section class="stack">
       <header>

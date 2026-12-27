@@ -181,6 +181,10 @@ class FamilyTests(TestCase):
         self.assertNotContains(self.client.get(pet_url), reverse("rx", args=[rx.pk]))
         self.assertEqual(self.client.get(reverse("rx", args=[rx.pk])).status_code, 404)
         schedule.publish(rx.pk)
+        response = self.client.get(pet_url)
+        self.assertContains(response, reverse("medication", args=[item.pk]))
+        self.assertContains(response, data["dose_text"])
+        self.assertEqual(len(response.context["medication_groups"]["Действующие"]), 1)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(pet_url).status_code, 404)
         self.assertEqual(self.client.get(reverse("rx", args=[rx.pk])).status_code, 404)
@@ -189,6 +193,21 @@ class FamilyTests(TestCase):
         self.assertIsNone(rx.medication_id)
         self.assertEqual(rx.medicine_name, "Каталог")
         self.assertEqual(rx.intakes.count(), 8)
+
+    def test_pet_medication_groups_follow_dates_and_closure(self):
+        self.publish()
+        url = reverse("pet", args=[self.pet.pk])
+
+        def group(title):
+            return self.client.get(url).context["medication_groups"][title]
+
+        with patch("django.utils.timezone.localdate", return_value=DAY - timedelta(days=1)):
+            self.assertEqual(group("Предстоящие"), [self.rx])
+        with patch("django.utils.timezone.localdate", return_value=DAY + timedelta(days=8)):
+            self.assertEqual(group("Завершённые"), [self.rx])
+        schedule.close(self.rx.pk)
+        self.assertEqual(group("Завершённые")[0].scheduled, 1)
+        self.assertEqual(group("Действующие"), [])
 
     def test_manual_name_and_invalid_catalog_choice(self):
         url = reverse("new_rx", args=[self.c.pk])

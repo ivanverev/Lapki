@@ -5,11 +5,15 @@ from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.db import transaction
+from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from treatment.models import Intake, Prescription
 
 from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
@@ -77,7 +81,25 @@ def pet(request, pk):
             return redirect("pet", pk)
     elif request.method == "POST":
         raise Http404
-    courses = animal.courses.prefetch_related("prescriptions")
+    prescriptions = Prescription.objects.annotate(
+        taken=Count("intakes", filter=Q(intakes__status=Intake.Status.TAKEN)),
+        scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
+    ).order_by("start_date", "pk")
+    if not owner:
+        prescriptions = prescriptions.filter(published_at__isnull=False)
+    courses = animal.courses.prefetch_related(Prefetch("prescriptions", queryset=prescriptions))
+    groups = {"Действующие": [], "Предстоящие": [], "Завершённые": []}
+    today = timezone.localdate()
+    for course in courses:
+        for rx in course.prescriptions.all():
+            if not rx.published_at:
+                continue
+            if rx.closed_at or rx.end_date < today:
+                groups["Завершённые"].append(rx)
+            elif rx.start_date > today:
+                groups["Предстоящие"].append(rx)
+            else:
+                groups["Действующие"].append(rx)
     return render(
         request,
         "pets/detail.html",
@@ -88,6 +110,7 @@ def pet(request, pk):
             "owner": owner,
             "form": form,
             "courses": courses,
+            "medication_groups": groups,
             "members": animal.access.select_related("user") if owner else [],
         },
     )
