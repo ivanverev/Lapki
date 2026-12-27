@@ -7,6 +7,13 @@
       <span class="badge-state">{{ rx.state }}</span>
     </header>
     <div class="panel stack">
+      {% if rx.medication_id %}
+        <div>
+          <a href="{% url 'medication' rx.medication_id %}">{% icon 'pill' %} Карточка препарата</a>
+          <small class="d-block">{{ med_note }}</small>
+          {% if rx.medication.warning %}<p class="notice skipped">{{ rx.medication.warning }}</p>{% endif %}
+        </div>
+      {% endif %}
       <h2>{{ rx.dose_text }}</h2>
       <div class="multiline">{{ rx.directions }}</div>
       <strong>{{ rx.start_date|date:"d.m.Y" }} – {{ rx.end_date|date:"d.m.Y" }}</strong>

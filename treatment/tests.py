@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from medications.models import Medication
 from pets.models import Observation, Pet, PetAccess
 
 from .models import Course, Intake, IntakeCorrection, Prescription, PrescriptionSlot
@@ -150,6 +151,53 @@ class FamilyTests(TestCase):
             "slots-0-local_time": "09:00",
             **updates,
         }
+
+    def test_catalog_choice_preserves_dose_history_and_access(self):
+        item = Medication.objects.create(
+            external_uuid=uuid4(), name="Каталог", strength="Не доза", species=["кошки"]
+        )
+        url = reverse("new_rx", args=[self.c.pk])
+        data = self.draft_data(medication=item.pk, medicine_name="Подмена")
+        for user in (self.other, self.family):
+            self.client.force_login(user)
+            self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(url), 'id="id_medication"')
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+        rx = Prescription.objects.get(medication=item)
+        self.assertEqual(rx.medicine_name, "Каталог")
+        self.assertEqual(rx.dose_text, data["dose_text"])
+        self.assertEqual(rx.slots.count(), 7)
+        item.name = "Новое название"
+        item.save()
+        data["slots-INITIAL_FORMS"] = 1
+        self.assertEqual(self.client.post(reverse("edit_rx", args=[rx.pk]), data).status_code, 302)
+        rx.refresh_from_db()
+        self.assertEqual(rx.medicine_name, "Каталог")
+        self.assertEqual(rx.dose_text, data["dose_text"])
+        pet_url = reverse("pet", args=[self.pet.pk])
+        self.client.force_login(self.family)
+        self.assertNotContains(self.client.get(pet_url), reverse("rx", args=[rx.pk]))
+        self.assertEqual(self.client.get(reverse("rx", args=[rx.pk])).status_code, 404)
+        schedule.publish(rx.pk)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(pet_url).status_code, 404)
+        self.assertEqual(self.client.get(reverse("rx", args=[rx.pk])).status_code, 404)
+        item.delete()
+        rx.refresh_from_db()
+        self.assertIsNone(rx.medication_id)
+        self.assertEqual(rx.medicine_name, "Каталог")
+        self.assertEqual(rx.intakes.count(), 8)
+
+    def test_manual_name_and_invalid_catalog_choice(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        for data in (self.draft_data(medication=999), self.draft_data(medicine_name="")):
+            self.assertEqual(self.client.post(url, data).status_code, 200)
+        self.assertEqual(
+            self.client.post(url, self.draft_data(medicine_name="Вручную")).status_code, 302
+        )
+        self.assertIsNone(Prescription.objects.get(medicine_name="Вручную").medication_id)
 
     def test_inclusive_mondays_and_two_times(self):
         self.publish()

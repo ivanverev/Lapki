@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from medications.presentation import summary as medication_summary
 from pets.models import Pet
 
 from .forms import CourseForm, PrescriptionForm, Slots, initial_slots, valid_draft
@@ -72,6 +73,7 @@ def draft(request, course_id=None, pk=None):
             [PrescriptionSlot(prescription=item, weekday=d, local_time=t) for d, t in slots.pairs]
         )
         return redirect("rx", item.pk)
+    selected = form.cleaned_data.get("medication") if form.is_bound else item.medication
     back = reverse("rx", args=[pk]) if pk else reverse("pet", args=[c.pet_id])
     return render(
         request,
@@ -81,6 +83,8 @@ def draft(request, course_id=None, pk=None):
             "title": "Черновик назначения",
             "form": form,
             "slots": slots,
+            "animal_species": c.pet.species,
+            "selected": medication_summary(selected, c.pet.species) if selected else None,
             "back": back,
             "subtitle": f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",
             "submit": "Сохранить и проверить график",
@@ -90,7 +94,7 @@ def draft(request, course_id=None, pk=None):
 
 def rx(request, pk):
     item = get_object_or_404(
-        Prescription.objects.select_related("course__pet").prefetch_related("slots"),
+        Prescription.objects.select_related("course__pet", "medication").prefetch_related("slots"),
         pk=pk,
         course__pet__in=Pet.objects.visible(request.user),
     )
@@ -105,6 +109,9 @@ def rx(request, pk):
             "section": "pets",
             "title": item.medicine_name,
             "rx": item,
+            "med_note": item.medication.species_note(item.course.pet.species)
+            if item.medication_id
+            else "",
             "owner": owner,
             "lines": lines,
             "preview": schedule.summary(item),

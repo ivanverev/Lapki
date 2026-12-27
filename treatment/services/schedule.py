@@ -45,6 +45,7 @@ def preview_version(rx):
     data = (
         rx.pk,
         rx.course_id,
+        rx.medication_id,
         rx.medicine_name,
         rx.dose_text,
         rx.directions,

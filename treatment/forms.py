@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
 
+from medications.models import Medication
 from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
 
@@ -63,9 +64,47 @@ class CourseForm(SaveOnceForm):
 
 
 class PrescriptionForm(SaveOnceForm):
+    medication = forms.ModelChoiceField(
+        queryset=Medication.objects.all(),
+        required=False,
+        widget=forms.HiddenInput,
+        error_messages={
+            "invalid_choice": "Препарат не найден. Повторите поиск или введите название вручную."
+        },
+    )
+    medicine_name = forms.CharField(
+        label="Препарат",
+        required=False,
+        max_length=512,
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "off",
+                "placeholder": "Введите название или действующее вещество",
+            }
+        ),
+    )
+
+    def clean_medicine_name(self):
+        name = self.cleaned_data["medicine_name"]
+        item = self.cleaned_data.get("medication")
+        if item:
+            if self.instance.medication_id == item.pk:
+                return self.instance.medicine_name
+            return item.name
+        if not name:
+            raise ValidationError("Выберите препарат или укажите его название.")
+        return name
+
     class Meta:
         model = Prescription
-        fields = ["medicine_name", "dose_text", "directions", "start_date", "end_date"]
+        fields = [
+            "medication",
+            "medicine_name",
+            "dose_text",
+            "directions",
+            "start_date",
+            "end_date",
+        ]
         widgets = {
             "start_date": date_input(),
             "end_date": date_input(),

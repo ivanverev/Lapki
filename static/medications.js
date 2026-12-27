@@ -1,0 +1,103 @@
+"use strict";
+
+(() => {
+  const picker = document.getElementById("med-picker");
+  const input = document.getElementById("id_medicine_name");
+  const id = document.getElementById("id_medication");
+  const all = document.getElementById("med-all");
+  const status = document.getElementById("med-status");
+  const results = document.getElementById("med-results");
+  const choice = document.getElementById("med-choice");
+  let timer, controller;
+
+  function resetResults() {
+    clearTimeout(timer);
+    controller?.abort();
+    status.textContent = "";
+    results.replaceChildren();
+  }
+
+  function manual() {
+    id.value = "";
+    input.readOnly = false;
+    choice.hidden = true;
+    if (all) all.disabled = false;
+  }
+
+  function select(item) {
+    resetResults();
+    id.value = item.id;
+    input.value = item.name;
+    choice.querySelector("a").href = item.url;
+    choice.querySelector("div").textContent = item.info;
+    choice.querySelector("small").textContent = item.note;
+    choice.querySelector(".med-warning").textContent = item.warning;
+    choice.hidden = false;
+    if (all) all.disabled = true;
+    input.readOnly = true;
+    choice.querySelector("a").focus();
+  }
+
+  async function search(q) {
+    const params = new URLSearchParams({ q, species: picker.dataset.species, all: all?.checked ? "1" : "0" });
+    controller = new AbortController();
+    const { signal } = controller;
+    status.textContent = "Поиск в каталоге…";
+    try {
+      const response = await fetch(picker.dataset.url + "?" + params, { signal });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (signal.aborted) return;
+      status.textContent = data.results.length
+        ? "Найдено вариантов · " + data.results.length
+        : "Нет совпадений. " + (all && !all.checked ? "Попробуйте поиск по всем видам." : "Можно оставить своё название.");
+      for (const item of data.results) {
+        const button = document.createElement("button");
+        button.type = "button";
+        const title = document.createElement("strong");
+        title.textContent = item.name;
+        const info = document.createElement("small");
+        info.textContent = item.info;
+        button.append(title, info);
+        if (item.warning) {
+          const warning = document.createElement("span");
+          warning.className = "med-warning";
+          warning.textContent = item.warning;
+          button.append(warning);
+        }
+        button.addEventListener("click", () => select(item));
+        results.append(button);
+      }
+    } catch {
+      if (!signal.aborted) status.textContent = "Поиск недоступен. Название можно ввести вручную.";
+    }
+  }
+
+  function update() {
+    resetResults();
+    manual();
+    const q = input.value.trim();
+    if (q.length >= 2 && q.length <= 160) timer = setTimeout(() => search(q), 300);
+  }
+
+  if (!choice.hidden) {
+    input.readOnly = true;
+    if (all) all.disabled = true;
+  } else manual();
+  input.addEventListener("input", update);
+  all?.addEventListener("change", update);
+  choice.querySelector("button").addEventListener("click", () => {
+    manual();
+    input.focus();
+    input.select();
+  });
+  input.closest("form").addEventListener("keydown", event => {
+    if (event.key === "Escape" && (results.contains(event.target) || event.target === input)) {
+      resetResults();
+      input.focus();
+    } else if (event.key === "ArrowDown" && event.target === input && results.firstChild) {
+      event.preventDefault();
+      results.firstChild.focus();
+    }
+  });
+})();

@@ -1,0 +1,17 @@
+{% load static %}
+<div id="med-picker" data-url="{% url 'medication_search' %}" data-species="{{ animal_species }}">
+  <small>Выберите подсказку или оставьте введённое название. Дозу укажите по назначению врача.</small>
+  {% if animal_species == "cat" or animal_species == "dog" %}
+    <label class="mt-2"><input type="checkbox" id="med-all"> Искать по всем видам животных</label>
+  {% endif %}
+  <div id="med-status" role="status"></div>
+  <div id="med-results" role="group" aria-label="Подсказки из каталога"></div>
+  <div id="med-choice" class="notice" {% if not selected %}hidden{% endif %}>
+    <a target="_blank" rel="noopener" {% if selected %}href="{{ selected.url }}"{% endif %}>Карточка препарата ↗</a>
+    <div>{{ selected.info }}</div>
+    <small>{{ selected.note }}</small>
+    <div class="med-warning">{{ selected.warning }}</div>
+    <button type="button" class="mt-2">Ввести вручную</button>
+  </div>
+</div>
+<script defer src="{% static 'medications.js' %}"></script>

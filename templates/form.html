@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
+{% block styles %}
+  {% if slots %}<link rel="stylesheet" href="{% static 'medications.css' %}">{% endif %}
+{% endblock %}
 {% block content %}
   {% if form.photo %}
     {% include "pets/crop.html" %}
@@ -10,8 +13,16 @@
     <h1>{{ title }}</h1>
     <p class="muted">{{ subtitle }}</p>
     <form class="panel stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
-      {% csrf_token %}{{ form.as_div }}
+      {% csrf_token %}
       {% if slots %}
+        {{ form.non_field_errors }}
+        {% for hidden in form.hidden_fields %}{{ hidden.errors }}{{ hidden }}{% endfor %}
+        {% for field in form.visible_fields %}
+          <div>
+            {{ field.as_field_group }}
+            {% if field.name == "medicine_name" %}{% include "medications/picker.html" %}{% endif %}
+          </div>
+        {% endfor %}
         <h2>Дни и время</h2>
         <small>Время Екатеринбурга. Для нескольких приёмов добавьте строки.</small>
         {{ slots.management_form }}{{ slots.non_form_errors }}
@@ -24,7 +35,7 @@
           {% include "slot.html" with row=slots.empty_form %}
         </template>
         <button type="button" id="add-slot">{% icon 'plus' %} Добавить время</button>
-      {% endif %}
+      {% else %}{{ form.as_div }}{% endif %}
       <div class="actions">
         <button class="primary" type="submit" data-save>{{ submit|default:"Сохранить" }}</button>
         <a class="btn" href="{{ back }}">Отмена</a>

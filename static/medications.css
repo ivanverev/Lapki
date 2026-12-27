@@ -20,7 +20,7 @@
 .med-row:hover, .med-row:focus-visible { background: var(--hover); text-decoration: none }
 .med-row:focus-visible { outline-offset: -4px }
 .med-row strong { color: var(--green); font-size: 17px }
-.med-row small, .med-notice { display: block; margin-top: 5px }
+.med-row small, .med-notice, #med-picker small { display: block; margin-top: 5px }
 .med-tag {
   display: inline-block;
   padding: 4px 10px;
@@ -37,6 +37,12 @@
 .med-detail dt { margin: 18px 0 4px; color: var(--green) }
 .med-detail dd { white-space: pre-wrap; line-height: 1.7; margin: 0; max-width: 75ch }
 .med-notice { margin-top: 16px }
+#med-picker { overflow-wrap: anywhere }
+#med-status { color: var(--muted); font-size: 14px }
+#med-choice { margin: 12px 0 0 }
+#med-results { display: grid; gap: 6px; max-height: 330px; overflow-y: auto }
+#med-results button { display: block; text-align: left; min-width: 0; overflow-wrap: anywhere }
+#med-results button:focus-visible { outline-offset: -4px }
 @media (max-width: 1020px) {
   .med-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .med-filters > :first-child, .med-filters .actions { grid-column: 1 / -1 }

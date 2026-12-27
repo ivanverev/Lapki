@@ -33,7 +33,15 @@ class Course(models.Model):
 class Prescription(models.Model):
     submission_id = models.UUIDField(null=True, editable=False)
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="prescriptions")
-    medicine_name = models.CharField("Препарат", max_length=120)
+    medication = models.ForeignKey(
+        "medications.Medication",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        verbose_name="Препарат из каталога",
+        related_name="prescriptions",
+    )
+    medicine_name = models.CharField("Препарат", max_length=512)
     dose_text = models.CharField(
         "Доза с единицей измерения",
         max_length=100,
