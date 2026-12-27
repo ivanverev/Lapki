@@ -12,6 +12,10 @@
     {% block styles %}{% endblock %}
     <script defer src="{% static 'app.js' %}?v=theme2"></script>
     <script defer src="{% static 'navigation.js' %}?v=resume3"></script>
+    {% if not printing and user.is_authenticated %}
+      <link rel="stylesheet" href="{% static 'date-picker.css' %}">
+      <script defer src="{% static 'date-picker.js' %}"></script>
+    {% endif %}
     {% if charts %}<script defer
                            src="{% static 'plotly/plotly.min.js' %}"></script>{{ charts|json_script:"charts" }}{% endif %}
   </head>

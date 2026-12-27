@@ -1,0 +1,118 @@
+.date-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  min-width: 148px;
+  position: relative;
+}
+.date-field input[type=text]:not([type=hidden]) {
+  grid-area: 1 / 1 / 2 / 3;
+  min-width: 0;
+  padding-right: 41px;
+  font-variant-numeric: tabular-nums;
+}
+.date-field button {
+  grid-area: 1 / 2;
+  z-index: 1;
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  min-height: 40px;
+  align-self: center;
+}
+.date-field button:hover { background: var(--primary-soft) }
+.date-field:has(input[type=time]) {
+  grid-template-columns: minmax(0, 1fr) 42px minmax(110px, 30%);
+  column-gap: 0;
+}
+.date-field input[type=time]:not([type=hidden]) {
+  grid-area: 1 / 3;
+  width: calc(100% - 8px);
+  margin-left: 8px;
+}
+.date-field input:user-invalid { outline: 2px solid var(--danger) }
+.date-field button:disabled { opacity: .5; cursor: default }
+html:has(.date-picker[open]) { overflow: hidden }
+.date-picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 16px;
+  width: min(358px, calc(100vw - 16px));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 14px 54px var(--backdrop);
+}
+.date-picker::backdrop { background: var(--backdrop) }
+.date-tools, .date-bottom {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.date-picker button {
+  min-height: 39px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 10px;
+}
+.date-picker button:disabled { opacity: .36; cursor: default }
+.date-picker button:focus-visible { outline-offset: -3px }
+.date-tools button { flex: 0 0 35px; font-size: 24px; font-weight: 500 }
+.date-picker .date-tools input[type=number]:not([type=hidden]),
+.date-picker .date-tools select {
+  min-width: 0;
+  padding: 6px;
+  min-height: 39px;
+  border: 1px solid var(--control-line);
+  background: var(--subtle);
+  font-size: 15px;
+  font-weight: 700;
+}
+.date-picker .date-tools input { flex: 0 0 77px }
+.date-week, .date-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.date-week { color: var(--muted); font-size: 13px; font-weight: 650; margin: 17px 0 8px }
+.date-days button { color: var(--ink); font-weight: 600 }
+.date-days button.in-range { background: var(--primary-soft); color: var(--selected) }
+.date-days button.endpoint { box-shadow: inset 0 0 0 1px var(--primary) }
+.date-days button[aria-current] { text-decoration: underline 2px; text-underline-offset: 4px }
+.date-days button[aria-pressed=true] {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 800;
+}
+.date-days button[aria-pressed=true]:focus-visible { outline-color: var(--on-primary) }
+.date-bottom { border-top: 1px solid var(--line); margin-top: 11px; padding-top: 9px }
+.date-bottom button:last-child { margin-left: auto; color: var(--muted) }
+@media (max-width: 560px) {
+  .date-picker {
+    inset: auto 0 8px !important;
+    margin-inline: auto;
+    padding: 13px 10px max(12px, env(safe-area-inset-bottom));
+  }
+  .date-picker::backdrop { background: var(--drawer-backdrop) }
+  .date-days button { min-height: 42px }
+  .date-field input { font-size: 16px }
+}
+@media (max-width: 400px) {
+  .date-field:has(input[type=time]) { grid-template-columns: minmax(0, 1fr) 42px }
+  .date-field input[type=time]:not([type=hidden]) {
+    grid-area: 2 / 1 / 3 / 3;
+    width: 100%;
+    margin: 8px 0 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .date-picker[open] { animation: date-in .14s ease-out }
+  @keyframes date-in { from { opacity: 0; transform: translateY(5px) } }
+}

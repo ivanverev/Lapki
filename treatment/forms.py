@@ -84,6 +84,15 @@ class PrescriptionForm(SaveOnceForm):
         ),
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.course_id:
+            course = self.instance.course
+            for key in ("start_date", "end_date"):
+                self.fields[key].widget.attrs.update(
+                    min=course.start_date.isoformat(), max=course.end_date.isoformat()
+                )
+
     def clean_medicine_name(self):
         name = self.cleaned_data["medicine_name"]
         item = self.cleaned_data.get("medication")
