@@ -18,7 +18,7 @@ from pets.models import Pet, PetAccess
 from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
 
-from . import accounts, bot, delivery, messages, telegram
+from . import accounts, bot, delivery, digests, messages, telegram
 from .models import BotUpdate, DispatchStatus, Pairing, Reminder, Subscription, TelegramAccount
 
 DAY = date(2026, 12, 21)
@@ -227,11 +227,11 @@ class LinkTests(ReminderTestCase):
     def test_old_settings_page_cannot_change_a_reconnected_chat(self):
         account = self.connect()
         page = self.client.get(self.url)
-        self.assertContains(page, f'name="account_id" value="{account.pk}"', count=4)
+        self.assertContains(page, f'name="account_id" value="{account.pk}"', count=5)
         previous = account.pk
         account.delete()
         current = self.connect()
-        for action in ("save", "pause", "test", "disconnect", "repeat"):
+        for action in ("save", "pause", "test", "disconnect", "repeat", "digests"):
             with self.subTest(action=action):
                 page = self.client.post(
                     self.url, {"action": action, "account_id": previous}, follow=True
@@ -275,6 +275,73 @@ class LinkTests(ReminderTestCase):
         self.assertContains(self.client.get(self.url), "Рассылка не запускалась")
         delivery.dispatch()
         self.assertNotContains(self.client.get(self.url), "не запускалась")
+
+
+class DigestTests(ReminderTestCase):
+    def test_plans_summaries_and_once_per_day(self):
+        account = self.connect()
+        self.client.post(self.url, {
+            "action": "digests", "account_id": account.pk, "morning_time": "00:06",
+            "evening_time": "21:00", "weekly_time": "09:00", "ending_time": "00:07",
+        })
+        schedule.mark(self.row.pk, self.family, "taken", AT)
+        for minutes in (1, 2):
+            self.clock.return_value = AT + timedelta(minutes=minutes)
+            delivery.dispatch()
+            delivery.dispatch()
+        morning, ending = self.received()
+        self.assertIn("Утренний план", morning["text"])
+        self.assertIn("08:05", morning["text"])
+        self.assertIn("Тест &lt;А&gt;", morning["text"])
+        self.assertIn("Окончание курса", ending["text"])
+        self.assertIn("Проверка", ending["text"])
+        self.clock.return_value = AT.replace(hour=21, minute=0)
+        delivery.dispatch()
+        self.assertIn("Выполнено 1 из 2", self.received()[-1]["text"])
+        self.assertIn("Без отметки 1", self.received()[-1]["text"])
+        self.clock.return_value = AT.replace(hour=9, minute=0) + timedelta(days=7)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 4)
+        self.assertIn("21.12 – 27.12", self.received()[-1]["text"])
+        self.assertIn("50%", self.received()[-1]["text"])
+
+    def test_menu_toggles_and_revocation_before_delivery(self):
+        account = self.connect(family=True)
+        for n, action in enumerate(("digests", "on_morning", "off_morning", "on_evening"), 1):
+            bot.handle_update(press(f"nav:{action}:{account.pk}", n, chat=2002))
+        account.refresh_from_db()
+        self.assertIsNone(account.morning_time)
+        self.assertEqual(account.evening_time, time(21))
+        self.clock.return_value = AT.replace(hour=21, minute=0)
+        digests.enqueue(self.clock.return_value)
+        self.access.delete()
+        delivery.dispatch()
+        self.assertFalse(self.received())
+
+    def test_digest_retry_rechecks_pause_and_subscription(self):
+        account = self.connect()
+        account.morning_time = time(7)
+        account.save()
+        self.clock.return_value = AT.replace(hour=7, minute=0)
+        self.api.side_effect = telegram.TelegramError(429, 60)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        self.clock.return_value += timedelta(minutes=1)
+        accounts.set_enabled(account, False)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_ending_tomorrow_excludes_closed_and_deleted_courses(self):
+        account = self.connect()
+        account.ending_time = time(7)
+        account.save()
+        self.course.end_date += timedelta(days=1)
+        self.course.save()
+        self.clock.return_value = AT.replace(hour=7, minute=0)
+        delivery.dispatch()
+        self.assertIn("22.12.2026", self.received()[0]["text"])
+        schedule.close(self.rx.pk)
+        self.assertFalse(digests.ending_courses(accounts.active_pets(account), DAY).exists())
 
 
 class DeliveryTests(ReminderTestCase):

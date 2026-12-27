@@ -37,6 +37,11 @@ class TelegramAccount(models.Model):
     )
     auto_repeat = models.BooleanField("Автоматически повторять, если нет отметки", default=False)
 
+    morning_time = models.TimeField("Утренний план", null=True, blank=True)
+    evening_time = models.TimeField("Вечерняя сводка", null=True, blank=True)
+    weekly_time = models.TimeField("Статистика по понедельникам", null=True, blank=True)
+    ending_time = models.TimeField("Окончание курса", null=True, blank=True)
+
     class Meta:
         verbose_name = "аккаунт Telegram"
         verbose_name_plural = "Аккаунты Telegram"
@@ -102,6 +107,24 @@ def refresh_receipts(sender, instance, created, raw, **kwargs):
             message_id__isnull=False,
             state__in=[Reminder.State.SENT, Reminder.State.FINISHED],
         ).update(state=Reminder.State.SENT, next_try=instance.changed_at, attempts=0)
+
+
+class Digest(models.Model):
+    """One summary per chat, kind and local day. Contents are built at delivery."""
+
+    account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=12)
+    day = models.DateField()
+    due_at = models.DateTimeField()
+    next_try = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    state = models.CharField(max_length=10, choices=Reminder.State, default=Reminder.State.PENDING)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "kind", "day"], name="one_daily_digest"),
+        ]
+        indexes = [models.Index(fields=["state", "next_try"])]
 
 
 class BotUpdate(models.Model):

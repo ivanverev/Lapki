@@ -10,16 +10,12 @@ from django.utils import timezone
 
 from treatment.models import Intake
 
-from . import messages, telegram
+from . import digests, messages, telegram
 from .accounts import set_enabled
 from .models import BotUpdate, DispatchStatus, Pairing, Reminder
+from .timing import BUTTON_TTL, GRACE, LEASE, MAX_ATTEMPTS
 
 logger = logging.getLogger(__name__)
-
-GRACE = timedelta(minutes=15)
-BUTTON_TTL = timedelta(hours=12)
-LEASE = timedelta(minutes=1)
-MAX_ATTEMPTS = 5
 
 
 def enqueue(now):
@@ -201,6 +197,7 @@ def dispatch(limit=50, *, maintenance=True):
     for pk in list(ready(now).values_list("pk", flat=True)[:limit]):
         deliver(pk)
     if maintenance:
+        digests.dispatch(now, limit)
         with transaction.atomic():
             Pairing.objects.filter(expires_at__lte=now).delete()
             BotUpdate.objects.filter(received_at__lt=now - timedelta(days=2)).delete()

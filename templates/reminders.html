@@ -126,6 +126,20 @@
         <form class="panel stack" method="post">
           {% csrf_token %}
           <input type="hidden" name="account_id" value="{{ account.pk }}">
+          <input type="hidden" name="action" value="digests">
+          <h2>План и сводки</h2>
+          <p>Укажите время по Екатеринбургу для нужных сообщений. Чтобы отключить уведомление, очистите поле.</p>
+          <div class="row g-3">
+            {% for field in digest_form %}
+              <div class="col-sm-6">{{ field.as_field_group }}</div>
+            {% endfor %}
+          </div>
+          <small>Вечером бот покажет результаты на момент отправки, в понедельник — за прошлую неделю. Об окончании курса предупредит накануне, для однодневного курса — в день приёма. Пустые сводки не приходят.</small>
+          <div><button data-save>Сохранить время</button></div>
+        </form>
+        <form class="panel stack" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="account_id" value="{{ account.pk }}">
           <input type="hidden" name="action" value="save">
           {% include "subscriptions.html" %}
           {% if pets %}<div><button class="primary" data-save>Сохранить выбор</button></div>{% endif %}

@@ -12,7 +12,7 @@ from treatment.models import Intake, Prescription
 from treatment.services import schedule
 from treatment.services.calendar import accessible
 
-from . import accounts, delivery, messages, telegram
+from . import accounts, delivery, digests, messages, telegram
 from .models import BotUpdate, Reminder, TelegramAccount
 
 logger = logging.getLogger(__name__)
@@ -123,6 +123,15 @@ def navigate(chat_id, data):
     action, _, account_id = data.partition(":")
     if not account or account_id != str(account.pk):
         return Reply("Подключение изменилось. Проверьте настройки.", account_reply(account, "menu"))
+    if action == "digests":
+        return Reply("", messages.digest_menu(account, digests.KINDS))
+    toggle, _, kind = action.partition("_")
+    if toggle in ("on", "off") and kind in digests.KINDS:
+        field = kind + "_time"
+        when = digests.KINDS[kind][1] if toggle == "on" else None
+        setattr(account, field, when)
+        account.save(update_fields=[field])
+        return Reply("Настройки сохранены.", messages.digest_menu(account, digests.KINDS))
     if action in ("delay5", "delay10", "delay15", "delay30", "delay60", "auto0", "auto1"):
         minutes = int(action[5:]) if action.startswith("delay") else account.repeat_minutes
         automatic = action == "auto1" if action.startswith("auto") else account.auto_repeat
