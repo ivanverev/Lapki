@@ -1,26 +1,167 @@
+.med-catalog {
+  display: grid;
+  grid-template-columns: clamp(210px, 18vw, 260px) minmax(0, 1fr) auto;
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas:
+    "heading heading tools"
+    "filters search search"
+    "filters output output";
+  align-items: start;
+  gap: 18px 22px;
+}
+.med-heading { grid-area: heading; margin-bottom: 5px }
+.med-heading h1 { margin-bottom: 4px }
+.med-toolbar {
+  grid-area: tools;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.med-count, #med-open {
+  padding: 8px 14px;
+  color: var(--selected);
+  background: var(--mint);
+  font-size: 14px;
+  font-weight: 750;
+  border-radius: 12px;
+}
+#med-open { border-color: transparent }
+#med-open:hover { border-color: var(--control-hover) }
+#med-active:empty { display: none }
+.med-search { grid-area: search; position: relative }
+.med-search .icon {
+  position: absolute;
+  left: 15px;
+  top: 13px;
+  color: var(--green);
+  pointer-events: none;
+}
+.med-search input[type="search"] {
+  min-height: 48px;
+  padding-left: 46px;
+  border-radius: 13px;
+}
 .med-filters {
+  grid-area: filters;
+  display: grid;
+  gap: 18px;
+  padding: 19px 16px 21px;
+  border-radius: 17px;
+}
+.med-filter-head { display: flex; align-items: center; gap: 8px }
+.med-filter-head h2 { font-size: 18px; margin-right: auto }
+.med-filter-head a { font-size: 13px }
+.med-filters label { font-size: 13px }
+.med-filters select { font-size: 14px; text-overflow: ellipsis }
+.med-catalog > .med-filters [data-med-close] { display: none }
+@media (min-width: 1001px) and (min-height: 560px) {
+  .med-filters { position: sticky; top: 20px }
+}
+#med-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  width: min(360px, 92vw);
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  border: none;
+  color: var(--ink);
+  background: var(--surface);
+  overscroll-behavior: contain;
+}
+#med-drawer::backdrop { background: rgb(8 28 26 / 46%) }
+html:has(#med-drawer[open]) { overflow: hidden }
+#med-drawer .med-filters {
+  padding: 16px 20px max(20px, env(safe-area-inset-bottom));
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 100%;
+  grid-template-rows: repeat(5, auto) 1fr;
+}
+#med-drawer .primary { align-self: end }
+@media (prefers-reduced-motion: no-preference) {
+  #med-drawer[open] { animation: med-slide 180ms ease-out }
+  @keyframes med-slide { from { transform: translateX(-100%) } }
+}
+.med-output { grid-area: output }
+.med-output[aria-busy] { opacity: .65 }
+.med-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: end;
-  gap: 16px;
+  gap: clamp(10px, 1.1vw, 18px);
 }
-.med-filters > :first-child { grid-column: span 3 }
-.med-filters .actions { min-height: 44px; gap: 14px }
-.med-row {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto;
-  align-items: center;
-  gap: 24px;
-  padding: 20px 24px;
-  color: var(--ink);
-  text-decoration: none;
+.med-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 10px 16px;
+  color: var(--brand);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.med-row + .med-row { border-top: 1px solid var(--line) }
-.med-row:hover, .med-row:focus-visible { background: var(--hover); text-decoration: none }
-.med-row:focus-visible { outline-offset: -4px }
-.med-row strong { color: var(--green); font-size: 17px }
-.med-row small, .med-notice, #med-picker small { display: block; margin-top: 5px }
+.med-card:hover, .med-card:focus-visible {
+  border-color: var(--control-hover);
+  color: var(--green-hover);
+  box-shadow: 0 4px 14px #153d3010;
+  text-decoration: none;
+}
+.med-photo {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 6 / 5;
+  border-radius: 11px;
+  background: linear-gradient(140deg, var(--hover), var(--accent-bg));
+  color: var(--accent-muted);
+}
+.med-photo .icon { width: 36px; height: 36px; stroke-width: 1.35; opacity: .55 }
+.med-card strong, .med-card small { margin-inline: 3px }
+.med-card strong { hyphens: auto; letter-spacing: -.015em }
+.med-pages { margin-top: 20px; justify-content: center; font-size: 14px }
+.med-sync { display: block; margin-top: 22px }
+@media (max-width: 1280px) {
+  .med-catalog { gap: 15px }
+  .med-card { font-size: 14px; padding: 8px 8px 14px; gap: 10px }
+}
+@media (min-width: 1001px) and (max-width: 1130px) {
+  main:has(.med-catalog) { padding-inline: 16px }
+  .med-catalog { grid-template-columns: 196px minmax(0, 1fr) auto; column-gap: 12px }
+  .med-filters { padding-inline: 12px }
+  .med-grid { gap: 10px }
+  .med-card { padding-inline: 6px; font-size: 13px }
+  .med-card strong { margin-inline: 0 }
+}
+@media (max-width: 1000px) {
+  .med-catalog { display: flex; flex-direction: column; align-items: stretch }
+  .med-toolbar { align-self: stretch }
+  .med-count { background: transparent; padding: 0; color: var(--muted) }
+  .med-heading { margin: 0 }
+}
+@media (max-width: 700px) {
+  .med-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .med-heading .muted, .med-count { font-size: 13px }
+  .med-search input[type="search"] { padding-left: 38px; font-size: 16px }
+  .med-search input::placeholder { font-size: 13px }
+  .med-search .icon { left: 11px; width: 18px }
+  .med-card { font-size: 13px }
+  .med-pages { font-size: 12px; gap: 8px }
+  .med-pages .btn { padding-inline: 10px }
+}
+@media (max-width: 360px) {
+  .med-search input::placeholder { font-size: 12px }
+  .med-grid { gap: 8px }
+  .med-card { padding: 6px 6px 12px }
+  .med-card strong { margin-inline: 0 }
+  .med-filter-head { gap: 2px }
+}
+
+.med-notice, #med-picker small { display: block; margin-top: 5px }
 .med-tag {
   display: inline-block;
   padding: 4px 10px;
@@ -30,7 +171,6 @@
   background: var(--mint);
   color: var(--selected);
 }
-.med-row .med-tag { margin-top: 7px }
 .med-warning { color: var(--danger); font-weight: 700 }
 .med-detail { max-width: 860px; margin-inline: auto; overflow-wrap: anywhere }
 .med-detail dl, .med-detail .notice { margin-bottom: 0 }
@@ -43,12 +183,3 @@
 #med-results { display: grid; gap: 6px; max-height: 330px; overflow-y: auto }
 #med-results button { display: block; text-align: left; min-width: 0; overflow-wrap: anywhere }
 #med-results button:focus-visible { outline-offset: -4px }
-@media (max-width: 1020px) {
-  .med-filters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .med-filters > :first-child, .med-filters .actions { grid-column: 1 / -1 }
-}
-@media (max-width: 600px) {
-  .med-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 16px }
-  .med-row > svg { grid-area: 1 / 2 / span 2 }
-  .med-filters { grid-template-columns: minmax(0, 1fr); gap: 10px }
-}

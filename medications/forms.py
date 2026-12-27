@@ -8,7 +8,9 @@ class Filters(forms.Form):
         label="Название или действующее вещество",
         required=False,
         max_length=160,
-        widget=forms.TextInput(attrs={"type": "search", "placeholder": "Введите часть названия"}),
+        widget=forms.TextInput(
+            attrs={"type": "search", "placeholder": "Название или действующее вещество"}
+        ),
     )
     species = forms.ChoiceField(label="Вид животного", required=False)
     form = forms.ChoiceField(label="Форма выпуска", required=False)

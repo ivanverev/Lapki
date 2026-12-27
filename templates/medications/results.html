@@ -1,0 +1,28 @@
+<section id="med-list" aria-label="Результаты поиска" data-count="{{ page.paginator.count }}">
+  {% if page %}
+    <div class="med-grid">
+      {% for m in page %}
+        <a class="med-card" href="{% url 'medication' m.pk %}{% querystring %}">
+          <span class="med-photo" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24">
+              <rect x="3" y="3" width="18" height="18" rx="3"/>
+              <circle cx="8.5" cy="8.5" r="1.7"/>
+              <path d="m4 18 5-5 3 3 4-5 5 5"/>
+            </svg>
+          </span>
+          <strong>{{ m.name }}</strong>
+          {% if m.warning %}<small class="med-warning">{{ m.warning }}</small>{% endif %}
+        </a>
+      {% endfor %}
+    </div>
+    {% if page.has_other_pages %}
+      <div class="actions med-pages">
+        {% if page.has_previous %}<a class="btn" href="{% querystring page=page.previous_page_number %}">Назад</a>{% endif %}
+        <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a class="btn" href="{% querystring page=page.next_page_number %}">Далее</a>{% endif %}
+      </div>
+    {% endif %}
+  {% else %}
+    <p class="empty">Ничего не найдено. Измените запрос или <a data-med-reset href="{% url 'medications' %}">сбросьте фильтры</a>.</p>
+  {% endif %}
+</section>

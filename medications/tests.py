@@ -10,6 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils.html import escape
 
 from . import client
 from .models import Medication, SyncRun
@@ -213,7 +214,7 @@ class CatalogTests(TestCase):
             self.assertEqual(self.client.get(url).status_code, 302)
 
     def test_filters_pagination_and_suggestions(self):
-        Medication.objects.bulk_create([normalize(record()) for _ in range(16)])
+        Medication.objects.bulk_create([normalize(record()) for _ in range(17)])
         normalize(record(name="Другое", animalSpeciesList=[], prescriptionDrug=True)).save()
         args = {
             "species": "cat",
@@ -223,7 +224,8 @@ class CatalogTests(TestCase):
             "q": "ВЕЩЕСТВО",
         }
         result = self.client.get(self.url, args)
-        self.assertEqual(result.context["page"].paginator.count, 16)
+        self.assertEqual(result.context["page"].paginator.count, 17)
+        self.assertContains(result, 'class="med-card"', count=16)
         self.assertContains(result, "Далее")
         second = self.client.get(self.url, {**args, "page": 2})
         self.assertEqual(len(second.context["page"]), 1)
@@ -237,6 +239,31 @@ class CatalogTests(TestCase):
         self.assertEqual(self.client.get(url, params).json()["results"], [])
         result = self.client.get(url, {**params, "all": 1}).json()["results"]
         self.assertIn("Недостаточно", result[0]["note"])
+
+    def test_live_results_keep_filters_and_hide_producer(self):
+        item = normalize(record(name="Капли <пример>"))
+        item.is_current = False
+        item.save()
+        normalize(record(name="Другой")).save()
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+        response = self.client.get(self.url, {"q": "Капли", "species": "cat"}, headers=headers)
+        self.assertTemplateUsed(response, "medications/results.html")
+        self.assertTemplateNotUsed(response, "base.html")
+        self.assertIn("X-Requested-With", response.headers["Vary"])
+        self.assertContains(response, 'data-count="1"')
+        self.assertContains(response, "Капли &lt;пример&gt;")
+        self.assertContains(response, item.warning)
+        self.assertNotContains(response, item.producer)
+        self.assertNotContains(response, "Другой")
+        detail = reverse("medication", args=[item.pk])
+        query = response.wsgi_request.GET.urlencode()
+        self.assertContains(response, f"{detail}?{escape(query)}")
+        details = self.client.get(f"{detail}?{query}")
+        self.assertContains(details, item.producer)
+        self.assertContains(details, f"{self.url}?{escape(query)}")
+        empty = self.client.get(self.url, {"species": "dog"}, headers=headers)
+        self.assertContains(empty, 'data-count="0"')
+        self.assertContains(empty, "Ничего не найдено")
 
     def test_untrusted_text_and_read_only_admin(self):
         item = normalize(

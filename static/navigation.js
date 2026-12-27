@@ -58,8 +58,10 @@
 
   let resetPage = null;
   function save() {
-    delete state.pages[page];
-    state.pages[page] = {
+    // Live catalog filters can replace the URL without loading a new document.
+    const currentPage = location.pathname + location.search;
+    delete state.pages[currentPage];
+    state.pages[currentPage] = {
       y: window.scrollY,
       open: Boolean(filters?.open),
       hidden: buttons().filter(b => b.getAttribute("aria-pressed") === "false").map(b => b.textContent)

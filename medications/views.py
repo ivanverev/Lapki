@@ -2,6 +2,7 @@ from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET
+from django.views.decorators.vary import vary_on_headers
 
 from .forms import Filters
 from .models import SPECIES, Medication, SyncRun
@@ -24,9 +25,13 @@ SUMMARY = (
 
 
 @require_GET
+@vary_on_headers("X-Requested-With")
 def catalog(request):
     filters = Filters(request.GET)
-    page = Paginator(filters.results().only(*SUMMARY), 15).get_page(request.GET.get("page"))
+    items = filters.results().only("name", "is_current", "expires")
+    page = Paginator(items, 16).get_page(request.GET.get("page"))
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return render(request, "medications/results.html", {"page": page})
     return render(
         request,
         "medications/list.html",
