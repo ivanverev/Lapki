@@ -27,6 +27,7 @@
     <a class="btn" href="{% url 'diary' pet.pk %}">{% icon 'book-open' %} Дневник</a><a class="btn" href="{% url 'report' pet.pk %}">{% icon 'file-text' %} Отчёт</a><a class="btn" href="{% url 'calendar' %}?pet={{ pet.pk }}">{% icon 'calendar-days' %} Календарь</a>
     <a class="btn" href="{% url 'correction_log' pet.pk %}">{% icon 'pencil' %} Журнал исправлений</a>
   </div>
+  {% include "pets/profile.html" %}
   <section class="panel space">
     <header>
       <h2>{% icon 'pill' %} Медикаменты</h2>

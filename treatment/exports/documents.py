@@ -23,7 +23,17 @@ def intro(data):
     pet, r = data.pet, data.report
     yield f"{pet.name} · {pet.get_species_display()} · Порода — {pet.breed or 'не указана'}"
     weight = f"{display(data.weight)} кг" if data.weight is not None else "нет данных"
-    yield f"Возраст — нет данных. Последний вес за период — {weight}."
+    yield f"Возраст — {pet.age or 'нет данных'}. Последний вес за период — {weight}."
+    if pet.birth_date:
+        yield f"Дата рождения — {display(pet.birth_date)}"
+    if pet.sex:
+        yield f"Пол — {pet.get_sex_display()}"
+    if pet.neuter_status:
+        yield f"Стерилизация или кастрация — {pet.get_neuter_status_display()}"
+    if pet.allergies:
+        yield f"Аллергии — {pet.allergies}"
+    if pet.chronic_conditions:
+        yield f"Хронические заболевания — {pet.chronic_conditions}"
     course = r["course"].title if r["course"] else "Все курсы"
     yield f"{display(r['start'])} – {display(r['end'])} · {course} · Время Екатеринбурга"
     yield data.summary()

@@ -50,9 +50,24 @@ class SaveOnceForm(forms.ModelForm):
 class PetForm(SaveOnceForm):
     class Meta:
         model = Pet
-        fields = ["name", "species", "breed", "photo"]
-        widgets = {"photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"})}
+        fields = [
+            "name", "species", "breed", "photo", "birth_date", "sex", "neuter_status",
+            "chronic_conditions", "allergies",
+        ]
+        widgets = {
+            "photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+            "birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "chronic_conditions": forms.Textarea(attrs={"rows": 2}),
+            "allergies": forms.Textarea(attrs={"rows": 2}),
+        }
         help_texts = {"photo": "По желанию. JPG, PNG или WebP, до 10 МБ."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
+        for key in ("sex", "neuter_status"):
+            field = self.fields[key]
+            field.choices = [("", "Не указано"), *list(field.choices)[1:]]
 
     def clean_photo(self):
         photo = self.cleaned_data["photo"]

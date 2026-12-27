@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -211,6 +211,32 @@ class PetPhotoTests(TestCase):
 
 
 class PetEditingTests(TestCase):
+    def test_profile_age_and_validation(self):
+        owner = get_user_model().objects.create_user("owner")
+        self.client.force_login(owner)
+        data = {
+            "submission_id": uuid4(), "name": "Пушок", "species": "cat", "sex": "male",
+            "neuter_status": "neutered", "chronic_conditions": "Запись врача",
+            "allergies": "Пыльца", "birth_date": timezone.localdate() + timedelta(days=1),
+        }
+        url = reverse("new_pet")
+        self.assertContains(self.client.post(url, data), "Дата рождения не может быть в будущем")
+        self.assertFalse(owner.pets.exists())
+        data["birth_date"] = date(2024, 2, 29)
+        self.client.post(url, data)
+        pet = owner.pets.get()
+        for today, expected in [
+            (date(2024, 3, 11), "11 дней"), (date(2024, 3, 29), "1 месяц"),
+            (date(2025, 2, 28), "1 год"), (date(2026, 4, 29), "2 года 2 месяца"),
+        ]:
+            with patch("django.utils.timezone.localdate", return_value=today):
+                self.assertEqual(pet.age, expected)
+        for page in ("pet", "print_report"):
+            response = self.client.get(reverse(page, args=[pet.pk]))
+            for value in ("Пыльца", "Запись врача", "Самец", "Кастрация", "29.02.2024"):
+                self.assertContains(response, value)
+
+
     def test_edit_unknown_pet_does_not_create_one(self):
         owner = get_user_model().objects.create_user("owner")
         self.client.force_login(owner)

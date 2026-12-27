@@ -1,13 +1,25 @@
+from calendar import monthrange
 from decimal import Decimal
 from functools import partial
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
+
+
+def age_unit(number, forms):
+    last = number % 10
+    if 11 <= number % 100 <= 14:
+        word = forms[2]
+    elif last == 1:
+        word = forms[0]
+    else:
+        word = forms[1] if 2 <= last <= 4 else forms[2]
+    return f"{number} {word}"
 
 
 class PetQuerySet(models.QuerySet):
@@ -25,6 +37,19 @@ class Pet(models.Model):
         "Вид", max_length=8, choices=[("cat", "Кошка"), ("dog", "Собака"), ("other", "Другое")]
     )
     breed = models.CharField("Порода", max_length=100, blank=True)
+    birth_date = models.DateField(
+        "Дата рождения", blank=True, null=True,
+        validators=[MaxValueValidator(timezone.localdate, "Дата рождения не может быть в будущем.")],
+    )
+    sex = models.CharField(
+        "Пол", max_length=6, blank=True, choices=[("male", "Самец"), ("female", "Самка")]
+    )
+    neuter_status = models.CharField(
+        "Стерилизация или кастрация", max_length=12, blank=True,
+        choices=[("none", "Не проводилась"), ("spayed", "Стерилизация"), ("neutered", "Кастрация")],
+    )
+    chronic_conditions = models.TextField("Хронические заболевания", blank=True, max_length=1500)
+    allergies = models.TextField("Аллергии", blank=True, max_length=1500)
     photo = models.ImageField("Фотография", upload_to="pet-photos/", blank=True)
     objects = PetQuerySet.as_manager()
 
@@ -38,6 +63,23 @@ class Pet(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def age(self):
+        birthday = self.birth_date
+        today = timezone.localdate()
+        if not birthday or today < birthday:
+            return ""
+        months = (today.year - birthday.year) * 12 + today.month - birthday.month
+        if today.day < min(birthday.day, monthrange(today.year, today.month)[1]):
+            months -= 1
+        if not months:
+            return age_unit((today - birthday).days, ("день", "дня", "дней"))
+        years, months = divmod(months, 12)
+        return " ".join(filter(None, [
+            age_unit(years, ("год", "года", "лет")) if years else "",
+            age_unit(months, ("месяц", "месяца", "месяцев")) if months else "",
+        ]))
 
     def delete_photo_after_commit(self, using=None):
         if self.photo:

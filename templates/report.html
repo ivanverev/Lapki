@@ -54,6 +54,7 @@
       {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {{ course.title|default:"Все курсы" }} · Время Екатеринбурга
     </p>
   </div>
+  {% include "pets/profile.html" %}
   <div class="stats space">
     <div class="accent">
       <small>Выполнение</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong>
