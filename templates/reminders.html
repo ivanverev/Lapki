@@ -56,7 +56,7 @@
           {% elif account.enabled_since and not selected %}
             <p>Telegram подключён. Выберите питомцев, чтобы получать напоминания.</p>
           {% elif account.enabled_since %}
-            <p>В назначенное время бот напишет вам в личный чат. Если кто-то из семьи уже отметил приём, напоминание не придёт.</p>
+            <p>Бот напишет в личный чат по графику или с задержкой, если вы подстраховываете другого участника. Если кто-то из семьи уже отметил приём, напоминание не придёт.</p>
           {% else %}
             <p>Новые напоминания приостановлены. После возобновления бот напишет о следующих приёмах.</p>
           {% endif %}
@@ -145,6 +145,26 @@
           {% if pets %}<div><button class="primary" data-save>Сохранить выбор</button></div>{% endif %}
         </form>
       {% endif %}
+      {% if configured and pets %}
+        <section class="panel stack">
+          <h2>Семейные уведомления</h2>
+          <p>Если ответственный не отметил приём, бот может предупредить другого участника семьи. Роли назначает владелец питомца.</p>
+          {% for pet in pets %}
+            <div class="line flex-wrap">
+              <div class="text-break">
+                <strong>{{ pet }}</strong>
+                {% if pet.family_rule %}
+                  <small class="d-block">Ответственный · {{ pet.family_rule.responsible.account.user }}</small>
+                  <small class="d-block">При отсутствии отметки через {{ pet.family_rule.delay_minutes }} мин · {{ pet.family_rule.backup.account.user }}</small>
+                {% else %}<small class="d-block">Не настроено</small>{% endif %}
+              </div>
+              {% if pet.owner_id == user.pk %}
+                <a class="btn" href="{% url 'family_settings' pet.pk %}">Настроить</a>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </section>
+      {% endif %}
       {% if account %}
         <details class="panel">
           <summary class="danger">Отключить Telegram</summary>
@@ -160,7 +180,7 @@
     <div class="stack">
       {% if configured and account %}
         <section class="panel following">
-          <h2>Ближайшие напоминания</h2>
+          <h2>Ближайшие приёмы по плану</h2>
           {% for row in upcoming %}
             <a class="line" href="{% url 'intake' row.pk %}?back={% url 'reminders' %}">
               <time>{{ row.planned_at|date:"H:i" }}<small>{{ row.planned_at|date:"d.m" }}</small></time>

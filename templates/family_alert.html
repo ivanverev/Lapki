@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow">
+    <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Напоминания</a>
+    <h1>Семейное уведомление</h1>
+    <p class="muted">{{ pet }} · Настройка для всех курсов питомца</p>
+    {% if can_assign %}
+      <form class="panel stack" method="post">
+        {% csrf_token %}
+        <p>Ответственный получает сообщение по графику. Второму участнику бот напишет только при отсутствии отметки спустя указанное число минут. Остальные подписки не изменятся.</p>
+        {{ form.as_div }}
+        <small>Задержка отсчитывается от времени приёма. Любая отметка, включая пропуск, отменяет отправку. Настройка действует со следующего приёма. Пауза в Telegram сохраняется.</small>
+        <div class="actions">
+          <button class="primary" data-save>Сохранить</button>
+          <a class="btn" href="{{ back }}">Отмена</a>
+        </div>
+      </form>
+    {% else %}
+      <div class="panel stack">
+        <p>Нужны два участника с подпиской на питомца. Откройте семейный доступ в карточке. Затем каждый участник подключает Telegram и выбирает питомца в разделе «Напоминания».</p>
+        <a href="{% url 'pet' pet.pk %}">Открыть карточку · {{ pet }}</a>
+      </div>
+    {% endif %}
+    {% if rule %}
+      <form class="mt-3" method="post">
+        {% csrf_token %}
+        <button class="danger" name="action" value="disable">Отключить семейное уведомление</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

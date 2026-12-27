@@ -344,6 +344,69 @@ class DigestTests(ReminderTestCase):
         self.assertFalse(digests.ending_courses(accounts.active_pets(account), DAY).exists())
 
 
+class FamilyAlertTests(ReminderTestCase):
+    def setUp(self):
+        super().setUp()
+        self.primary = self.connect().subscriptions.get()
+        self.backup = self.connect(family=True).subscriptions.get()
+        self.settings_url = reverse("family_settings", args=[self.pet.pk])
+        self.fields = {
+            "responsible": self.primary.pk, "backup": self.backup.pk, "delay_minutes": 30
+        }
+
+    def enable(self):
+        self.assertRedirects(self.client.post(self.settings_url, self.fields), self.url)
+        delivery.dispatch()
+        self.assertEqual([m["chat_id"] for m in self.received()], [1001])
+
+    def test_backup_receives_one_actionable_alert_only_after_delay(self):
+        self.enable()
+        self.clock.return_value += timedelta(minutes=29)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        self.clock.return_value += timedelta(minutes=1)
+        delivery.dispatch()
+        delivery.dispatch()
+        self.assertEqual([m["chat_id"] for m in self.received()], [1001, 2002])
+        self.assertIn("Ответственный — owner", self.received()[-1]["text"])
+        alert = Reminder.objects.get(subscription=self.backup)
+        bot.handle_update(callback(alert, "taken", 1))
+        bot.handle_update(callback(alert, "confirm_taken", 2))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.marked_by, self.family)
+
+    def test_shared_skip_prevents_alert(self):
+        self.enable()
+        schedule.mark(self.row.pk, self.owner, "skipped")
+        self.clock.return_value += timedelta(minutes=30)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_revocation_removes_rule_and_alert(self):
+        self.enable()
+        self.access.delete()
+        self.clock.return_value += timedelta(minutes=30)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+        self.assertFalse(Reminder.objects.filter(subscription=self.backup).exists())
+
+    def test_replacing_rule_cancels_pending_alert(self):
+        self.enable()
+        self.client.post(self.settings_url, {**self.fields, "delay_minutes": 10})
+        self.clock.return_value += timedelta(minutes=30)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 1)
+
+    def test_roles_require_owner_and_two_distinct_subscribers_of_same_pet(self):
+        other = TelegramAccount.objects.create(user=self.other, chat_id=3003)
+        wrong = other.subscriptions.create(pet=self.other_pet)
+        for backup in (self.primary.pk, wrong.pk):
+            page = self.client.post(self.settings_url, {**self.fields, "backup": backup})
+            self.assertTrue(page.context["form"].has_error("backup"))
+        self.client.force_login(self.family)
+        self.assertEqual(self.client.post(self.settings_url, self.fields).status_code, 404)
+
+
 class DeliveryTests(ReminderTestCase):
     def test_idle_poll_only_reads_queue_between_maintenance_runs(self):
         self.send()

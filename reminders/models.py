@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models.signals import post_save
+from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
@@ -67,6 +67,27 @@ class Subscription(models.Model):
         verbose_name_plural = "Подписки на питомцев"
 
 
+class FamilyRule(models.Model):
+    started_at = models.DateTimeField(default=timezone.now)
+    pet = models.OneToOneField(Pet, on_delete=models.CASCADE, related_name="family_rule")
+    responsible = models.ForeignKey(
+        Subscription, on_delete=models.CASCADE, related_name="+", verbose_name="Ответственный"
+    )
+    backup = models.ForeignKey(
+        Subscription, on_delete=models.CASCADE, related_name="+", verbose_name="Кого предупредить"
+    )
+    delay_minutes = models.PositiveSmallIntegerField(
+        "Задержка, мин", default=30, validators=[MinValueValidator(1), MaxValueValidator(719)]
+    )
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(responsible=models.F("backup")), name="different_family_members"
+            ),
+        ]
+
+
 class Reminder(models.Model):
     class State(models.TextChoices):
         PENDING = "pending", "В очереди"
@@ -78,6 +99,7 @@ class Reminder(models.Model):
     intake = models.ForeignKey(Intake, on_delete=models.CASCADE)
     repeat = models.BooleanField(default=False)
     automatic = models.BooleanField(default=False)
+    family_rule = models.ForeignKey(FamilyRule, null=True, on_delete=models.SET_NULL)
     due_at = models.DateTimeField()
     next_try = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
@@ -96,6 +118,14 @@ class Reminder(models.Model):
         indexes = [models.Index(fields=["state", "next_try"])]
         verbose_name = "напоминание"
         verbose_name_plural = "Напоминания"
+
+
+@receiver(pre_delete, sender=FamilyRule)
+def cancel_family_alerts(sender, instance, using, **kwargs):
+    # Keep sent receipts and deduplication keys if either member unsubscribes.
+    Reminder.objects.using(using).filter(
+        family_rule=instance, state=Reminder.State.PENDING
+    ).update(state=Reminder.State.FINISHED)
 
 
 @receiver(post_save, sender=IntakeCorrection)

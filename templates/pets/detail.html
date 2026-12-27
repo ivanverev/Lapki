@@ -102,6 +102,7 @@
           {% csrf_token %}{{ form.as_div }}
           <button>Открыть доступ</button>
         </form>
+        {% if members %}<a class="d-block mt-3" href="{% url 'family_settings' pet.pk %}">Семейные уведомления в Telegram →</a>{% endif %}
       </section>
     {% endif %}
   </div>

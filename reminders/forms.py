@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import TelegramAccount
+from .models import Subscription, TelegramAccount
 
 
 class RepeatForm(forms.ModelForm):
@@ -24,4 +24,26 @@ class DigestForm(forms.ModelForm):
         for key, when in list(data.items()):
             if when and (when.second or when.microsecond):
                 self.add_error(key, "Укажите время в часах и минутах.")
+        return data
+
+
+class MemberField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        return obj.account.user.get_username()
+
+
+class FamilyForm(forms.Form):
+    responsible = MemberField(label="Ответственный", queryset=Subscription.objects.none())
+    backup = MemberField(label="Кого предупредить", queryset=Subscription.objects.none())
+    delay_minutes = forms.IntegerField(label="Задержка, мин", min_value=1, max_value=719, initial=30)
+
+    def __init__(self, *args, members, **kwargs):
+        super().__init__(*args, **kwargs)
+        for key in ("responsible", "backup"):
+            self.fields[key].queryset = members
+
+    def clean(self):
+        data = super().clean()
+        if data.get("backup") and data["backup"] == data.get("responsible"):
+            self.add_error("backup", "Выберите другого участника семьи.")
         return data

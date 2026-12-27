@@ -231,9 +231,14 @@ def appointment_links(row):
 def card(reminder, action=None, repeat_at=None):
     row = reminder.intake
     title = "Повторное напоминание" if reminder.repeat else "Приём по графику"
+    if reminder.family_rule_id:
+        primary = escape(reminder.family_rule.responsible.account.user.get_username())
+        title = f"Нет отметки · Ответственный — {primary}"
     if repeat_at:
         title = f"⏰ Повтор в {timezone.localtime(repeat_at):%H:%M} · График не изменён"
     text = f"<b>{title}</b>\n{appointment(row)}"
+    if reminder.family_rule_id:
+        text += "\n\nУточните у ответственного, был ли приём. В журнале пока нет отметки."
     if row.prescription.directions:
         text += f"\n\n{escape(row.prescription.directions)}"
     buttons = []

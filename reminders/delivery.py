@@ -21,44 +21,62 @@ logger = logging.getLogger(__name__)
 def enqueue(now):
     # Join through the pet once, so each row is one (intake, recipient) pair.
     path = "prescription__course__pet__subscriptions"
+    rule = "prescription__course__pet__family_rule"
     scheduled = (
         Intake.objects.filter(
             status="planned",
-            planned_at__range=(now - GRACE, now),
+            planned_at__range=(now - BUTTON_TTL, now),
             prescription__published_at__lte=F("planned_at"),
             prescription__closed_at=None,
             prescription__course__deleted_at=None,
         )
         .annotate(
             recipient=F(path + "__pk"),
+            backup_id=F(rule + "__backup_id"),
+            rule_id=F(rule + "__pk"),
+            rule_start=F(rule + "__started_at"),
+            delay=F(rule + "__delay_minutes"),
             subscribed=F(path + "__started_at"),
             enabled=F(path + "__account__enabled_since"),
             active=F(path + "__account__user__is_active"),
         )
         .filter(active=True, subscribed__lte=F("planned_at"), enabled__lte=F("planned_at"))
+        .filter(
+            Q(planned_at__gte=now - GRACE)
+            | Q(backup_id=F("recipient"), rule_start__lte=F("planned_at"))
+        )
     )
     known = Reminder.objects.filter(
         subscription_id=OuterRef("recipient"), intake_id=OuterRef("pk"), repeat=False
     )
-    candidates = scheduled.filter(~Exists(known)).values_list("pk", "recipient", "planned_at")
+    candidates = scheduled.filter(~Exists(known)).values(
+        "pk", "recipient", "planned_at", "backup_id", "rule_id", "rule_start", "delay"
+    )
     # SQLite starts write transactions with BEGIN IMMEDIATE. Stay read-only when idle,
     # then recheck inside the transaction in case a subscription has been removed.
     if not candidates.exists():
         return
     with transaction.atomic():
-        Reminder.objects.bulk_create(
-            [
-                Reminder(intake_id=pk, subscription_id=sub, due_at=at, next_try=at)
-                for pk, sub, at in candidates[:200]
-            ],
-            ignore_conflicts=True,
-        )
+        jobs = []
+        for candidate in candidates[:200]:
+            at = candidate["planned_at"]
+            rule_id = None
+            if candidate["backup_id"] == candidate["recipient"] and candidate["rule_start"] <= at:
+                rule_id = candidate["rule_id"]
+                at += timedelta(minutes=candidate["delay"])
+            jobs.append(Reminder(
+                intake_id=candidate["pk"], subscription_id=candidate["recipient"],
+                family_rule_id=rule_id, due_at=at, next_try=at,
+            ))
+        Reminder.objects.bulk_create(jobs, ignore_conflicts=True)
 
 
 def detailed():
     return Reminder.objects.select_related(
         "subscription__account__user",
         "subscription__access",
+        "family_rule__responsible__account__user",
+        "family_rule__responsible__access",
         "intake__prescription__course__pet",
         "intake__marked_by",
     )
@@ -70,6 +88,19 @@ def has_access(reminder):
     pet = reminder.intake.prescription.course.pet
     if not user.is_active or sub.pet_id != pet.pk:
         return False
+    rule = reminder.family_rule
+    if rule:
+        primary = rule.responsible
+        if (
+            rule.pet_id != pet.pk or rule.backup_id != sub.pk
+            or primary.pet_id != pet.pk or not primary.account.user.is_active
+        ):
+            return False
+        if primary.account.user_id != pet.owner_id and (
+            not primary.access or primary.access.pet_id != pet.pk
+            or primary.access.user_id != primary.account.user_id
+        ):
+            return False
     if user.pk == pet.owner_id:
         return True
     access = sub.access
@@ -120,6 +151,7 @@ def claim_delivery(pk, now):
     if item.state == Reminder.State.PENDING and (
         not account.enabled_since
         or account.enabled_since > item.due_at
+        or (item.family_rule_id and account.enabled_since > item.intake.planned_at)
         or (item.automatic and (
             not account.auto_repeat or account.enabled_since > item.intake.planned_at
         ))

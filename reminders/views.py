@@ -97,7 +97,9 @@ def change(request, account, pets, token):
 @require_http_methods(["GET", "HEAD", "POST"])
 def reminders(request):
     account = TelegramAccount.objects.filter(user=request.user).first()
-    pets = list(Pet.objects.visible(request.user))
+    pets = list(Pet.objects.visible(request.user).select_related(
+        "family_rule__responsible__account__user", "family_rule__backup__account__user"
+    ))
     token = request.session.get(SESSION_KEY, "")
     repeat_form = RepeatForm(instance=account)
     digest_form = DigestForm(instance=account)
