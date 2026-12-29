@@ -1,28 +1,28 @@
 import secrets
 from datetime import time, timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
 from pets.models import Observation, Pet, PetAccess
+from treatment.demo import NAMES, TAG
 from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services.schedule import mark, midnight, publish
 
-NAMES = ("demo_owner", "demo_family")
-TAG = "Учебный пример Лапки"
-
 
 class Command(BaseCommand):
-    help = (
-        "Создать отдельные учебные аккаунты, график приёмов и дневник. Пароли выводятся один раз."
-    )
+    help = "Создать учебные аккаунты, график и дневник. В локальном демо пароли не нужны."
 
     def handle(self, *args, **options):
         with transaction.atomic():
             credentials = self.seed()
-        if credentials:
+        if getattr(settings, "LOCAL_DEMO", False):
+            if options["verbosity"]:
+                self.stdout.write("Учебные роли готовы.")
+        elif credentials:
             self.stdout.write("Локальные учебные аккаунты. Сохраните пароли в приватном месте.")
             for name, password in credentials.items():
                 self.stdout.write(f"{name}  {password}")
@@ -36,7 +36,8 @@ class Command(BaseCommand):
             if existing.filter(first_name=TAG).count() == 2:
                 return None
             raise CommandError("Имя демопользователя занято. Существующие аккаунты не изменены.")
-        credentials = {name: secrets.token_urlsafe(12) for name in NAMES}
+        demo = getattr(settings, "LOCAL_DEMO", False)
+        credentials = {name: None if demo else secrets.token_urlsafe(12) for name in NAMES}
         owner, family = [
             users.create_user(name, password=password, first_name=TAG)
             for name, password in credentials.items()

@@ -7,18 +7,29 @@
         <a class="brand" href="/"><b>{% icon 'paw-print' %}</b>Лапки</a>
         {% include "theme.html" %}
       </div>
-      <h1>{% if signup %}Создать аккаунт{% else %}Вход в кабинет{% endif %}</h1>
-      <p class="muted">Календарь назначений и дневник вашего питомца</p>
-      <form method="post">
-        {% csrf_token %}{{ form.as_div }}
-        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-        <button class="primary wide">
-          {% if signup %}Зарегистрироваться{% else %}Войти{% endif %} {% icon 'arrow-right' %}
-        </button>
-      </form>
-      <p>
-        {% if signup %}Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a>{% else %}Впервые здесь? <a href="{% url 'register' %}">Создать аккаунт</a>{% endif %}
-      </p>
+      {% if demo %}
+        <h1>Знакомство с «Лапками»</h1>
+        <p class="muted">У кошки Луны уже есть курс лечения и дневник. Выберите, от чьего имени открыть кабинет.</p>
+        <form method="post">
+          {% csrf_token %}
+          <button name="role" value="demo_owner" class="primary wide">Я владелец Луны {% icon 'arrow-right' %}</button>
+          <button name="role" value="demo_family" class="wide">Я помогаю с уходом</button>
+        </form>
+        <p class="muted">Учебные данные хранятся отдельно на этом компьютере. Чтобы сменить роль, выйдите из кабинета.</p>
+      {% else %}
+        <h1>{% if signup %}Создать аккаунт{% else %}Вход в кабинет{% endif %}</h1>
+        <p class="muted">Календарь назначений и дневник вашего питомца</p>
+        <form method="post">
+          {% csrf_token %}{{ form.as_div }}
+          {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+          <button class="primary wide">
+            {% if signup %}Зарегистрироваться{% else %}Войти{% endif %} {% icon 'arrow-right' %}
+          </button>
+        </form>
+        <p>
+          {% if signup %}Уже есть аккаунт? <a href="{% url 'login' %}">Войти</a>{% else %}Впервые здесь? <a href="{% url 'register' %}">Создать аккаунт</a>{% endif %}
+        </p>
+      {% endif %}
     </section>
     <div class="photo" role="img" aria-label="Домашний питомец"></div>
   </div>

@@ -1,0 +1,80 @@
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.urls import include, path
+
+from start import has_personal_database
+
+from .demo import NAMES, demo_login
+from .models import Intake
+
+urlpatterns = [path("local/", demo_login), path("", include("config.urls"))]
+
+
+class LauncherTests(SimpleTestCase):
+    def test_only_a_nonempty_personal_database_changes_the_default_mode(self):
+        with TemporaryDirectory() as tmp, patch("start.ROOT", Path(tmp)):
+            database = Path(tmp) / "db.sqlite3"
+            self.assertFalse(has_personal_database())
+            database.touch()
+            self.assertFalse(has_personal_database())
+            database.write_bytes(b"existing database")
+            self.assertTrue(has_personal_database())
+            self.assertEqual(database.read_bytes(), b"existing database")
+
+
+@override_settings(ROOT_URLCONF=__name__, LOCAL_DEMO=True, DEBUG=True)
+class LocalDemoTests(TestCase):
+    def setUp(self):
+        self.output = StringIO()
+        with patch("treatment.management.commands.seed_demo.secrets") as generator:
+            call_command("seed_demo", stdout=self.output)
+            generator.token_urlsafe.assert_not_called()
+
+    def test_repeat_start_and_role_selection(self):
+        before = list(Intake.objects.values_list("pk", "planned_at"))
+        call_command("seed_demo", stdout=self.output)
+        self.assertEqual(len(before), 15)
+        self.assertEqual(before, list(Intake.objects.values_list("pk", "planned_at")))
+        for name in NAMES:
+            self.assertNotIn(name, self.output.getvalue())
+            user = get_user_model().objects.get(username=name)
+            self.assertFalse(user.has_usable_password())
+            client = Client()
+            self.assertContains(client.get("/local/"), f'value="{name}"')
+            self.assertRedirects(client.post("/local/", {"role": name}), "/")
+            self.assertEqual(int(client.session["_auth_user_id"]), user.pk)
+
+    def test_only_local_demo_roles_can_use_the_shortcut(self):
+        params = {"role": NAMES[0]}
+        for flag in ({"DEBUG": False}, {"LOCAL_DEMO": False}):
+            with self.settings(**flag):
+                self.assertEqual(self.client.post("/local/", params).status_code, 404)
+        external = self.client.post("/local/", params, REMOTE_ADDR="192.0.2.1")
+        self.assertEqual(external.status_code, 404)
+        self.assertEqual(self.client.post("/local/", {"role": "admin"}).status_code, 404)
+        self.assertEqual(Client(enforce_csrf_checks=True).post("/local/", params).status_code, 403)
+        user = get_user_model().objects.get(username=NAMES[0])
+        for fields in (
+            {"first_name": ""},
+            {"is_staff": True},
+            {"is_superuser": True},
+            {"is_active": False},
+            {"password": "unrecognized-hash"},
+        ):
+            with self.subTest(fields=fields):
+                get_user_model().objects.filter(pk=user.pk).update(**fields)
+                self.assertEqual(self.client.post("/local/", params).status_code, 404)
+                self.assertNotIn("_auth_user_id", self.client.session)
+                user.save()
+
+    def test_personal_login_has_no_role_selector(self):
+        response = self.client.post("/login/", {"role": NAMES[0]})
+        self.assertContains(response, 'name="password"')
+        self.assertNotContains(response, 'name="role"')
+        self.assertNotIn("_auth_user_id", self.client.session)
