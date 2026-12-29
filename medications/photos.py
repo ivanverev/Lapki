@@ -52,7 +52,9 @@ def photo_for(item, index):
 def photo_info(item, entry):
     if not isinstance(entry, dict) or entry.get("record") != signature(item):
         return None
-    if "layout" in entry and entry["layout"] not in item.layouts:
+    # Earlier PDF imports used file_id instead of layout.
+    attachment = entry.get("layout") or entry.get("file_id")
+    if attachment and attachment not in item.layouts:
         return None
     digest = entry.get("digest")
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):

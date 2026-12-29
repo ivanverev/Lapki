@@ -67,19 +67,21 @@ def instruction(item):
 
 def package_layouts(product):
     # A registry entry may contain several sizes, and also PDF documents.
-    ids = []
+    ids, documents = [], []
     for field in ("secondaryLayoutList", "layoutList"):
         for layout in product.get(field) or []:
             file = layout.get("file") if isinstance(layout, dict) else None
             if not isinstance(file, dict):
                 continue
-            if not str(file.get("name")).lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            name = str(file.get("name")).lower()
+            if not name.endswith((".jpg", ".jpeg", ".png", ".webp", ".pdf")):
                 continue
             try:
-                ids.append(str(UUID(str(file.get("id")))))
+                target = documents if name.endswith(".pdf") else ids
+                target.append(str(UUID(str(file.get("id")))))
             except ValueError:
                 continue
-    return list(dict.fromkeys(ids))
+    return list(dict.fromkeys(ids + documents))
 
 
 def country_name(product):

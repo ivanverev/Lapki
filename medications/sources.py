@@ -77,7 +77,8 @@ SOURCES = {
 
 
 class Reader:
-    def __init__(self, host, delay=1):
+    def __init__(self, host, delay=1, timeout=15):
+        self.timeout = timeout
         self.host = host
         self.delay = delay
         self.next_request = 0
@@ -102,7 +103,7 @@ class Reader:
             time.sleep(wait)
         self.next_request = time.monotonic() + self.delay
         request = Request(url, headers={"User-Agent": AGENT})
-        with self.opener.open(request, timeout=15) as response:
+        with self.opener.open(request, timeout=self.timeout) as response:
             data = response.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Превышен размер файла.")

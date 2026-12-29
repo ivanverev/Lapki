@@ -1,10 +1,9 @@
-from io import BytesIO
 from itertools import islice
 from urllib.error import HTTPError
-from uuid import UUID
 
 from django.core.management.base import BaseCommand, CommandError
 
+from medications.downloads import GALEN, PhotoLoader, layouts, reviewed
 from medications.models import CatalogProposal, Medication
 from medications.normalize import RegistryError
 from medications.photos import (
@@ -12,8 +11,6 @@ from medications.photos import (
     photo_for,
     photo_index,
     save_thumbnail,
-    signature,
-    thumbnail,
 )
 from medications.proposals import proposal_key
 from medications.sources import READ_ERRORS, SOURCES, Reader
@@ -25,14 +22,18 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         mode = parser.add_mutually_exclusive_group()
-        mode.add_argument("--quick", action="store_true", help="Первая страница и до трёх макетов")
-        mode.add_argument("--photos-only", action="store_true", help="Догрузить макеты из реестра")
+        mode.add_argument(
+            "--quick", action="store_true", help="Первая страница и до трёх изображений"
+        )
+        mode.add_argument(
+            "--photos-only", action="store_true", help="Догрузить фотографии и макеты"
+        )
         mode.add_argument("--source", choices=SOURCES, help="Собрать товары для проверки")
         parser.add_argument(
             "--limit", type=int, help="Ограничить число обрабатываемых товаров или макетов"
         )
         parser.add_argument(
-            "--id", type=int, help="Загрузить макет конкретной карточки с --photos-only"
+            "--id", type=int, help="Загрузить изображение конкретной карточки с --photos-only"
         )
         parser.add_argument("--all", action="store_true", help="Все новые товары выбранного сайта")
         parser.add_argument(
@@ -76,11 +77,11 @@ class Command(BaseCommand):
         self.layouts(items, limit)
 
     def layouts(self, items, limit):
-        reader = Reader("galen.vetrf.ru")
+        loader = PhotoLoader()
         index = photo_index()
         attempted = saved = 0
         # Release the SQLite read cursor before any network waits.
-        candidates = items.exclude(layouts=[]).only(
+        candidates = items.only(
             *IDENTITY,
             "external_uuid",
             "source_id",
@@ -90,37 +91,23 @@ class Command(BaseCommand):
             "synced_at",
         )
         for item in candidates.order_by("-registered", "pk"):
-            if photo_for(item, index):
+            if photo_for(item, index) or not (reviewed(item) or layouts(item)):
                 continue
             attempted += 1
-            for file_id in item.layouts[:3]:
-                try:
-                    data = reader.read(f"/files/{UUID(file_id)}", limit=16_000_000)
-                    digest = save_thumbnail(thumbnail(BytesIO(data)))
-                except READ_ERRORS as exc:
-                    self.report_error(exc, f"№{item.pk} · {file_id}")
-                    continue
-                # Avoid overwriting a photo approved while the download was running.
-                written = Medication.objects.filter(
-                    pk=item.pk, synced_at=item.synced_at, illustration=item.illustration
-                ).update(
-                    illustration={
-                        "record": signature(item),
-                        "layout": file_id,
-                        "digest": digest,
-                        "kind": "label",
-                        "source": item.source_url,
-                    }
-                )
-                if written:
-                    self.stdout.write(f"Макет · №{item.pk} · {item.name}")
+            try:
+                if loader.load(item):
+                    self.stdout.write(f"Изображение · №{item.pk} · {item.name}")
                     saved += 1
-                break
+            except READ_ERRORS as exc:
+                if isinstance(exc, HTTPError) and GALEN not in loader.paused:
+                    self.stderr.write(f"Пропущено · №{item.pk} · HTTP {exc.code}")
+                else:
+                    self.report_error(exc, f"№{item.pk}")
             if limit and attempted >= limit:
                 break
-        self.stdout.write(f"Макетов загружено {saved} из {attempted}.")
+        self.stdout.write(f"Изображений загружено {saved} из {attempted}.")
         if saved < attempted:
-            raise CommandError("Часть макетов не сохранена. Повторите с --photos-only.")
+            raise CommandError("Часть изображений не сохранена. Повторите с --photos-only.")
 
     def scan(self, key, limit, offset):
         source = SOURCES[key]
