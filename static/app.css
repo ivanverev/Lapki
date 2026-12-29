@@ -78,32 +78,32 @@
 @media screen {
   :root[data-bs-theme="dark"] {
     color-scheme: dark;
-    --bg: #19191d;
-    --surface: #242429;
-    --subtle: #29292f;
-    --hover: #323239;
-    --ink: #f3f0ed;
-    --muted: #b7b5bf;
-    --primary: #f2b48d;
-    --primary-soft: #42332f;
-    --line: #3c3b42;
+    --bg: #181a1e;
+    --surface: #23262b;
+    --subtle: #292c31;
+    --hover: #30343b;
+    --ink: #f1f3f5;
+    --muted: #b4bac4;
+    --primary: #78dfba;
+    --primary-soft: #293e39;
+    --line: #3a3f46;
     --brand: var(--ink);
-    --nav: #d0cdd4;
-    --selected: #ffccac;
-    --on-primary: #302019;
-    --primary-hover: #ffd1b3;
+    --nav: #cbd0d7;
+    --selected: #96ebce;
+    --on-primary: #0e332b;
+    --primary-hover: #9ceccc;
     --focus: var(--primary);
-    --control-line: #5c5b65;
-    --control-hover: #ab8f81;
-    --field: #1d1d22;
-    --field-line: #75737f;
+    --control-line: #595f69;
+    --control-hover: #72ac9e;
+    --field: #1c1e23;
+    --field-line: #737b87;
     --danger: #ff9f9e;
-    --accent-bg: #382e2b;
-    --accent-line: #60473b;
-    --accent-text: #fff1e7;
-    --accent-muted: #dec1b0;
+    --accent-bg: #263332;
+    --accent-line: #405851;
+    --accent-text: var(--ink);
+    --accent-muted: #bdcec9;
     --progress: var(--primary);
-    --track: #684e42;
+    --track: #405e55;
     --amber-bg: #463a26;
     --amber: #f2cb80;
     --lilac-bg: #39334b;
@@ -116,8 +116,8 @@
     --due: var(--amber);
     --skipped-bg: #482d32;
     --skipped: #ffa5a6;
-    --cancelled-bg: #36353d;
-    --cancelled: #c5c3cc;
+    --cancelled-bg: #34383e;
+    --cancelled: #c1c6cd;
     --bell: var(--amber);
     --calendar-line: var(--line);
     --calendar-today: var(--primary);
@@ -549,6 +549,18 @@ button:hover,
   border-color: var(--control-hover);
   color: var(--primary-hover);
   text-decoration: none
+}
+
+.btn {
+  --bs-btn-active-bg: var(--hover);
+  --bs-btn-active-border-color: var(--control-hover);
+  --bs-btn-active-color: var(--primary-hover)
+}
+
+.btn.primary {
+  --bs-btn-active-bg: var(--primary);
+  --bs-btn-active-border-color: var(--primary);
+  --bs-btn-active-color: var(--on-primary)
 }
 
 .primary,
@@ -1484,6 +1496,16 @@ input[type=radio] {
   .cards {
     grid-template-columns: 1fr 1fr;
     gap: 8px
+  }
+
+  @media (max-width: 520px) {
+    .stats {
+      grid-template-columns: 1fr 1fr
+    }
+
+    .charts {
+      grid-template-columns: 1fr
+    }
   }
 
   .stats strong {
