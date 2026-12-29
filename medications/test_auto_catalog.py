@@ -72,6 +72,10 @@ class AutomaticCatalogTests(TestCase):
         filtered = self.client.post(self.endpoint(2), query_params={"q": "А14"})
         self.assertContains(filtered, 'class="med-card"', count=1)
         self.assertContains(filtered, "А14")
+        self.assertContains(filtered, 'value="сироп"')
+        self.assertNotContains(filtered, 'value="капли"')
+        self.assertContains(filtered, '<option value="no">Без рецепта</option>', html=True)
+        self.assertNotContains(filtered, 'value="unknown"')
         self.assertEqual(Medication.objects.count(), 30)
 
     def test_failed_or_repeated_page_preserves_previous_progress(self):

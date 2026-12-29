@@ -33,9 +33,17 @@
   {% elif registry.next and not registry.count %}
     <p class="empty">В назначении можно ввести название вручную.</p>
   {% else %}
-    <p class="empty">{% if registry.next %}Среди загруженных препаратов совпадений пока нет.{% else %}Ничего не найдено.{% endif %} <a data-med-reset href="{% url 'medications' %}">Сбросить фильтры</a> или <a href="{% url 'medication_propose' %}?name={{ request.GET.q|urlencode }}">предложить препарат</a>.</p>
+    <p class="empty">
+      {% if registry.next %}Среди загруженных препаратов совпадений пока нет.{% else %}Ничего не найдено.{% endif %}
+      {% if filters.species.value or filters.form.value or filters.group.value or filters.prescription.value %}
+        <a data-med-reset href="{% querystring species=None form=None group=None prescription=None page=None %}">Сбросьте фильтры</a>
+      {% else %}
+        Измените запрос
+      {% endif %}
+      или <a href="{% url 'medication_propose' %}?name={{ request.GET.q|urlencode }}">предложите препарат</a>.
+    </p>
   {% endif %}
 </section>
-{% if partial and streaming %}
-  <template id="med-options">{{ filters.species }}{{ filters.form }}{{ filters.group }}</template>
+{% if partial %}
+  <template id="med-options">{{ filters.species }}{{ filters.form }}{{ filters.group }}{{ filters.prescription }}</template>
 {% endif %}

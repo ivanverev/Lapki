@@ -130,6 +130,8 @@
   const drawer = document.getElementById("med-drawer");
   const open = document.getElementById("med-open");
   const active = document.getElementById("med-active");
+  const chips = form.querySelector(".med-chips");
+  const reset = filters.querySelector("[data-med-reset]");
   const error = document.getElementById("med-error");
   const output = form.querySelector(".med-output");
   const narrow = matchMedia("(max-width: 1000px)");
@@ -158,9 +160,52 @@
     });
   }
 
+  // Keep the buttons in place when a search or another page refreshes the options.
+  const chipButtons = selects.map(field => {
+    const button = chips.querySelector("template").content.firstElementChild.cloneNode(true);
+    const label = field.labels[0].textContent.trim();
+    button.querySelector(".med-chip-label").textContent = label;
+    button.addEventListener("click", () => {
+      field.value = "";
+      update();
+      (chips.querySelector(".med-chip:not([hidden])") || search).focus();
+    });
+    chips.querySelector("[data-med-reset]").before(button);
+    return button;
+  });
+
+  // Give long values an ellipsis without shortening the actual menu options.
+  function prepareSelect(field) {
+    if (!("HTMLSelectedContentElement" in window)) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.append(document.createElement("selectedcontent"));
+    field.prepend(button);
+  }
+  selects.forEach(prepareSelect);
+
   function updateActive() {
-    const count = selects.filter(field => field.value).length;
+    let count = 0;
+    selects.forEach((field, index) => {
+      const button = chipButtons[index];
+      button.hidden = !field.value;
+      if (button.hidden) return;
+      count++;
+      button.querySelector("strong").textContent = field.selectedOptions[0].label;
+      button.setAttribute("aria-label", "Снять фильтр " + button.textContent.trim());
+    });
+    chips.hidden = reset.hidden = !count;
+    reset.href = form.action + (search.value ? "?" + new URLSearchParams({ q: search.value }) : "");
     active.textContent = count ? String(count) : "";
+  }
+
+  // Keep the current selection and reset available while other choices are stale.
+  function pendingOptions(pending) {
+    for (const select of selects) {
+      for (const option of select.options) {
+        option.disabled = pending && !!option.value && !option.selected;
+      }
+    }
   }
 
   function showCount(value) {
@@ -293,17 +338,16 @@
       if (signal.aborted) return;
       const next = template.content.querySelector("#med-list");
       if (!next || (!remote && Number(next.dataset.page) !== page)) throw new Error();
-      const options = template.content.querySelector("#med-options")?.content;
-      if (options) {
-        for (const select of selects) {
-          const field = options.getElementById(select.id);
-          if (field) {
-            const value = select.value;
-            select.replaceChildren(...field.children);
-            select.value = value;
-          }
-        }
+      const options = template.content.querySelector("#med-options").content;
+      for (const select of selects) {
+        const field = options.getElementById(select.id);
+        // Moving options can change the selection in the source select.
+        const value = field.value;
+        select.replaceChildren(...field.children);
+        select.value = value;
+        prepareSelect(select);
       }
+      updateActive();
       indexCards(next);
       if (!before) {
         list.replaceWith(next);
@@ -321,6 +365,7 @@
       showCount(list.dataset.count);
     } catch {
       if (signal.aborted) return;
+      pendingOptions(false);
       status.textContent = "";
       error.hidden = false;
       if (!remote && page === 1) showCount("—");
@@ -365,6 +410,7 @@
     skeleton.hidden = false;
     status.textContent = "";
     output.setAttribute("aria-busy", "true");
+    pendingOptions(true);
     updateActive();
     showCount("…");
     if (delay) timer = setTimeout(() => load(1), delay);
@@ -391,10 +437,9 @@
     }
     if (!event.target.closest("[data-med-reset]")) return;
     event.preventDefault();
-    search.value = "";
     for (const field of selects) field.value = "";
-    if (!drawer.open) search.focus();
     update();
+    (drawer.open ? selects[0] : search).focus();
   });
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey));

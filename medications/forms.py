@@ -39,7 +39,25 @@ class ProposalForm(forms.ModelForm):
             ) from exc
 
 
+class FilterSelect(forms.Select):
+    """Keep an active filter visible but out of the menu when a search has no matches."""
+
+    unavailable = None
+
+    def create_option(self, *args, **kwargs):
+        option = super().create_option(*args, **kwargs)
+        if option["value"] == self.unavailable:
+            option["attrs"]["hidden"] = True
+        return option
+
+
 class Filters(forms.Form):
+    DISPENSING = {
+        "yes": (True, "По рецепту"),
+        "no": (False, "Без рецепта"),
+        "unknown": (None, "Не указан"),
+    }
+
     q = forms.CharField(
         label="Название или действующее вещество",
         required=False,
@@ -48,43 +66,64 @@ class Filters(forms.Form):
             attrs={"type": "search", "placeholder": "Название или действующее вещество"}
         ),
     )
-    species = forms.ChoiceField(label="Вид животного", required=False)
-    form = forms.ChoiceField(label="Форма выпуска", required=False)
-    group = forms.ChoiceField(label="Фармакологическая группа", required=False)
-    prescription = forms.ChoiceField(
-        label="Отпуск",
-        required=False,
-        choices=[
-            ("", "Любой"),
-            ("yes", "По рецепту"),
-            ("no", "Без рецепта"),
-            ("unknown", "Не указан"),
-        ],
-    )
+    species = forms.ChoiceField(label="Вид животного", required=False, widget=FilterSelect)
+    form = forms.ChoiceField(label="Форма выпуска", required=False, widget=FilterSelect)
+    group = forms.ChoiceField(label="Фармакологическая группа", required=False, widget=FilterSelect)
+    prescription = forms.ChoiceField(label="Отпуск", required=False, widget=FilterSelect)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        aliases = {v for names in SPECIES.values() for v in names}
-        self.fields["species"].choices = [
-            ("", "Все виды"),
-            ("cat", "Кошки"),
-            ("dog", "Собаки"),
-            *((v, v) for v in species_choices() if v.casefold() not in aliases),
-        ]
+        for name in ("species", "form", "group", "prescription"):
+            field = self.fields[name]
+            choices = self._choices(name, self._matching(self.data, exclude=name))
+            selected = self.data.get(name)
+            if selected and selected not in choices:
+                # A new search or a bookmarked URL can give an empty intersection.
+                catalog = self._choices(name, Medication.objects.all())
+                if selected in catalog:
+                    choices[selected] = catalog[selected]
+                    field.widget.unavailable = selected
+            field.choices = choices
+
+    def _choices(self, name, items):
+        if name == "species":
+            names = species_choices(items)
+            present = {value.casefold() for value in names}
+            choices = {"": "Все виды"}
+            for key, label in (("cat", "Кошки"), ("dog", "Собаки")):
+                if not present.isdisjoint(SPECIES[key]):
+                    choices[key] = label
+            aliases = {v for variants in SPECIES.values() for v in variants}
+            choices.update((v, v) for v in names if v and v.casefold() not in aliases)
+            return choices
+        if name == "prescription":
+            present = set(items.order_by().values_list(name, flat=True).distinct())
+            choices = {"": "Любой"}
+            for key, (value, label) in self.DISPENSING.items():
+                if value in present:
+                    choices[key] = label
+            return choices
+        values = items.order_by(name).values_list(name, flat=True).distinct()
+        return {"": "Все", **{v: v for v in values if v}}
+
+    def _matching(self, data, exclude=None):
+        query = data.get("q", "").strip()
+        if len(query) > self.fields["q"].max_length:
+            return Medication.objects.none()
+        items = Medication.objects.search(query)
+        if exclude != "species":
+            items = items.for_species(data.get("species"))
         for field in ("form", "group"):
-            values = Medication.objects.order_by(field).values_list(field, flat=True).distinct()
-            self.fields[field].choices = [("", "Все"), *((v, v) for v in values if v)]
+            if field != exclude and data.get(field):
+                items = items.filter(**{field: data[field]})
+        if exclude != "prescription" and data.get("prescription"):
+            if data["prescription"] not in self.DISPENSING:
+                return items.none()
+            value, _ = self.DISPENSING[data["prescription"]]
+            items = items.filter(prescription=value)
+        return items
 
     def results(self):
         if not self.is_valid():
             return Medication.objects.none()
-        data = self.cleaned_data
-        items = Medication.objects.search(data["q"]).for_species(data["species"])
-        for field in ("form", "group"):
-            if data[field]:
-                items = items.filter(**{field: data[field]})
-        if data["prescription"]:
-            items = items.filter(
-                prescription={"yes": True, "no": False, "unknown": None}[data["prescription"]]
-            )
-        return items
+        return self._matching(self.cleaned_data)

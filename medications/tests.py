@@ -3,6 +3,7 @@ from email.message import Message
 from io import BytesIO, StringIO
 from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -245,6 +246,18 @@ class CatalogTests(TestCase):
         self.assertEqual(self.client.get(url, params).json()["results"], [])
         result = self.client.get(url, {**params, "all": 1}).json()["results"]
         self.assertIn("Недостаточно", result[0]["note"])
+
+    def test_catalog_reset_links_keep_only_the_search_query(self):
+        normalize(record()).save()
+        search = {"q": "Нет & такого"}
+        params = {**search, "species": "cat", "form": "капли", "page": 2}
+        reset = f'data-med-reset href="?{urlencode(search)}"'
+        page = self.client.get(self.url, params)
+        self.assertContains(page, reset, count=2)
+        self.assertContains(page, "Сбросить все фильтры")
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+        self.assertContains(self.client.get(self.url, params, headers=headers), reset)
+        self.assertNotContains(self.client.get(self.url, search, headers=headers), "data-med-reset")
 
     def test_live_results_keep_filters_and_hide_producer(self):
         item = normalize(record(name="Капли <пример>"))

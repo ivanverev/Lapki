@@ -120,8 +120,10 @@ class Medication(models.Model):
         return "Вид питомца не указан среди целевых."
 
 
-def species_choices():
-    values = Medication.objects.order_by().values_list("species", flat=True).distinct()
+def species_choices(items=None):
+    if items is None:
+        items = Medication.objects.all()
+    values = items.order_by().values_list("species", flat=True).distinct()
     return sorted({name for names in values for name in names}, key=str.casefold)
 
 

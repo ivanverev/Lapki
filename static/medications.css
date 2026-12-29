@@ -30,7 +30,32 @@
 #med-open { border-color: transparent }
 #med-open:hover { border-color: var(--control-hover) }
 #med-active:empty { display: none }
-.med-search { grid-area: search; position: relative }
+.med-query { grid-area: search }
+.med-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.med-chips button {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.med-chip {
+  max-width: 100%;
+  background: var(--primary-soft);
+  color: var(--selected);
+  border-color: var(--accent-line);
+}
+.med-chip:hover { background: var(--hover); border-color: var(--primary) }
+.med-chip-label { font-weight: 500 }
+.med-chip .icon { width: 16px; height: 16px }
+.med-chips .plain:hover { text-decoration: underline }
+.med-search { position: relative }
 .med-search .icon {
   position: absolute;
   left: 15px;
@@ -54,7 +79,70 @@
 .med-filter-head h2 { font-size: 18px; margin-right: auto }
 .med-filter-head a { font-size: 13px }
 .med-filters label { font-size: 13px }
-.med-filters select { font-size: 14px; text-overflow: ellipsis }
+.med-filters select {
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.med-filters select:hover { border-color: var(--control-hover); background: var(--hover) }
+.med-filters select:focus { border-color: var(--focus) }
+.med-filters select:has(option:checked:not([value=""])) {
+  color: var(--selected);
+  font-weight: 700;
+  background: var(--primary-soft);
+}
+/* Use the native picker until the selected value has its own button. */
+@supports (appearance: base-select) {
+  .med-filters select:has(> button),
+  .med-filters select:has(> button)::picker(select) { appearance: base-select }
+  .med-filters select:has(> button) { display: flex; align-items: center; gap: 8px }
+  .med-filters select > button {
+    all: unset;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .med-filters select::picker-icon {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin: -4px 4px 0 auto;
+    border: solid var(--primary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .med-filters select:open { border-color: var(--primary) }
+  .med-filters select:open::picker-icon { transform: rotate(225deg); margin-top: 4px }
+  .med-filters select::picker(select) {
+    width: max(anchor-size(width), 320px);
+    max-width: calc(100vw - 44px);
+    max-height: min(360px, 45vh);
+    margin-block: 5px;
+    padding: 5px;
+    border: 1px solid var(--control-line);
+    border-radius: 13px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 8px 26px #153d3026;
+    overscroll-behavior: contain;
+  }
+  .med-filters option {
+    padding: 9px 10px;
+    border-radius: 8px;
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .med-filters option:hover { background: var(--hover) }
+  .med-filters option:checked {
+    background: var(--primary-soft);
+    color: var(--selected);
+    font-weight: 750;
+  }
+  .med-filters option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+  .med-filters option:disabled { color: var(--muted); cursor: default }
+}
 .med-catalog > .med-filters [data-med-close] { display: none }
 @media (min-width: 1001px) and (min-height: 560px) {
   .med-filters { position: sticky; top: 20px }
