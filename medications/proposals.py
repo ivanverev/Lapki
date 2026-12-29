@@ -1,0 +1,64 @@
+import hashlib
+import json
+from uuid import uuid4
+
+from django.db import transaction
+
+from .models import CatalogProposal, Medication, folded
+from .photos import directory, save_thumbnail, signature
+
+
+def proposal_key(*parts):
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def submit(form, user):
+    fields = {name: form.cleaned_data[name] for name in form.Meta.fields}
+    key = proposal_key(user.pk, *(folded(value) for value in fields.values()))
+    picture = form.cleaned_data["picture"]
+    if picture:
+        fields["digest"] = lambda: save_thumbnail(picture)
+    return CatalogProposal.objects.get_or_create(key=key, defaults={**fields, "author": user})
+
+
+@transaction.atomic
+def decide(pk, action, medication_id=None):
+    entry = CatalogProposal.objects.select_for_update().get(pk=pk)
+    if entry.state != CatalogProposal.State.PENDING:
+        raise ValueError("Предложение уже рассмотрено.")
+    if action == "reject":
+        entry.state = CatalogProposal.State.REJECTED
+        entry.save(update_fields=["state"])
+        return None
+
+    if action == "link":
+        item = Medication.objects.select_for_update().get(pk=medication_id)
+    elif action == "publish":
+        fields = {
+            name: getattr(entry, name)
+            for name in ("name", "form", "strength", "package", "producer")
+        }
+        if Medication.objects.filter(**fields).exists():
+            raise ValueError("Такая карточка уже есть. Используйте --link.")
+        item = Medication.objects.create(
+            external_uuid=uuid4(), from_registry=False, reference=entry.url, **fields
+        )
+    else:
+        raise ValueError("Неизвестное действие.")
+
+    if entry.digest:
+        file = directory() / f"{entry.digest}.webp"
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != entry.digest:
+            raise ValueError("Изображение отсутствует или повреждено.")
+        item.illustration = {
+            "record": signature(item),
+            "digest": entry.digest,
+            "source": entry.url,
+            "kind": "pack",
+            "contributed": True,
+        }
+        item.save(update_fields=["illustration"])
+    entry.medication = item
+    entry.state = CatalogProposal.State.ACCEPTED
+    entry.save(update_fields=["medication", "state"])
+    return item
