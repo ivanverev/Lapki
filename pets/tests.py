@@ -334,6 +334,17 @@ class DiaryTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 404)
         self.assertFalse(self.pet.observations.exists())
 
+    def test_diary_shows_reset_hint_only_with_weight_chart(self):
+        url = reverse("diary", args=[self.pet.pk])
+        self.assertNotContains(self.client.get(url), "weight-hint")
+        self.pet.observations.create(
+            author=self.owner, observed_at=timezone.now(), weight_kg=Decimal("4.000")
+        )
+        page = self.client.get(url)
+        self.assertContains(page, 'aria-describedby="weight-hint"')
+        self.assertContains(page, 'id="weight-hint"')
+        self.assertContains(page, "Дважды нажмите на график")
+
     def test_latest_weight_ignores_notes_without_weight_and_breaks_ties(self):
         now = timezone.now()
         measured_at = now - timedelta(hours=1)

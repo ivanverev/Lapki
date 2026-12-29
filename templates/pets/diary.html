@@ -14,8 +14,16 @@
       {% if pet.weight %}<strong>Последний замер · {{ pet.weight|weight }} кг</strong>{% endif %}
     </header>
     {% if charts.weight %}
-      <div id="weight" class="chart"></div>
-{% else %}<small>Добавьте вес в наблюдение, чтобы увидеть график.</small>{% endif %}
+      <div id="weight" class="chart" aria-describedby="weight-hint"></div>
+      <p class="notice chart-hint no-print" id="weight-hint">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>
+        </svg>
+        Дважды нажмите на график, чтобы вернуть исходный масштаб и диапазон дат.
+      </p>
+    {% else %}
+      <small>Добавьте вес в наблюдение, чтобы увидеть график.</small>
+    {% endif %}
   </section>
   <h2>История</h2>
   <div class="stack">
