@@ -84,6 +84,7 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static", ("plotly", Path(plotly.__file__).parent / "package_data")]
 MEDIA_ROOT = BASE_DIR / "media"
+MEDICATION_AUTO_PHOTOS = os.getenv("MEDICATION_AUTO_PHOTOS", "True").lower() in {"true", "1"}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "today"

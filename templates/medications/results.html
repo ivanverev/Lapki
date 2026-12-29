@@ -4,7 +4,8 @@
     <div class="med-grid">
       {% for m in page %}
         <a class="med-card" data-id="{{ m.pk }}" href="{% url 'medication' m.pk %}{% querystring page=None %}">
-          <span class="med-photo" aria-hidden="true">
+          <span class="med-photo" aria-hidden="true"
+                {% if m.lookup %}data-lookup="{% url 'medication_lookup' m.pk %}"{% endif %}>
             {% icon 'pill' %}
             {% if m.photo %}
               <img class="med-loading" data-photo-src="{{ m.photo.url }}" loading="lazy" decoding="async" alt="">

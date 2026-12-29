@@ -11,6 +11,7 @@ from django.views.decorators.vary import vary_on_headers
 
 from .forms import Filters, ProposalForm
 from .models import SPECIES, CatalogProposal, Medication, SyncRun
+from .on_demand import can_lookup
 from .photos import IDENTITY, directory, photo_for, photo_index
 from .presentation import summary
 from .proposals import submit
@@ -49,6 +50,7 @@ def catalog(request):
     index = photo_index()
     for item in page:
         item.photo = photo_for(item, index)
+        item.lookup = not item.photo and can_lookup(item)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return render(request, "medications/results.html", {"page": page, "partial": True})
     return render(
@@ -104,6 +106,7 @@ def propose(request):
 @require_GET
 def detail(request, pk):
     item = get_object_or_404(Medication, pk=pk)
+    photo = photo_for(item, photo_index())
     sections = [
         (
             "Общая информация",
@@ -134,7 +137,8 @@ def detail(request, pk):
             "section": "medications",
             "title": item.name,
             "item": item,
-            "photo": photo_for(item, photo_index()),
+            "photo": photo,
+            "lookup": not photo and can_lookup(item),
             "blocks": blocks,
         },
     )

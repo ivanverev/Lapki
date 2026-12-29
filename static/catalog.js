@@ -1,8 +1,121 @@
 "use strict";
 
 (() => {
+  const csrf = document.querySelector('[name="csrfmiddlewaretoken"]')?.value;
+  const waiting = new Set();
+  let running = false;
+
+  function display(frame, photo) {
+    const img = new Image();
+    img.decoding = "async";
+    if (frame.classList.contains("med-photo")) {
+      img.alt = "";
+      img.className = "med-loading";
+      img.dataset.photoSrc = photo.url;
+      frame.append(img);
+      showPhoto(frame);
+      return;
+    }
+    const figure = document.createElement("figure");
+    figure.className = "med-package";
+    img.alt = photo.caption + " — " + document.querySelector(".med-detail h1").textContent;
+    img.onerror = () => figure.remove();
+    const caption = document.createElement("figcaption");
+    if (photo.source) {
+      const link = document.createElement("a");
+      link.href = photo.source;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = photo.caption + " ↗";
+      caption.append(link);
+    } else caption.textContent = photo.caption;
+    const note = document.createElement("small");
+    note.textContent = "Дизайн, дозировка и фасовка могут отличаться.";
+    caption.append(note);
+    figure.append(img, caption);
+    frame.replaceWith(figure);
+    img.src = photo.url;
+  }
+
+  async function drain() {
+    if (running) return;
+    running = true;
+    while (waiting.size) {
+      const frame = waiting.values().next().value;
+      waiting.delete(frame);
+      if (!frame.isConnected || !frame.dataset.lookup) continue;
+      const bounds = frame.getBoundingClientRect();
+      if (bounds.bottom < 0 || bounds.top > innerHeight) continue;
+      frame.classList.add("med-looking");
+      let retry = false;
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 45000);
+      try {
+        const response = await fetch(frame.dataset.lookup, {
+          method: "POST",
+          mode: "same-origin",
+          headers: { "X-CSRFToken": csrf },
+          signal: request.signal
+        });
+        if (response.status === 202 && Number(frame.dataset.retries || 0) < 30) {
+          frame.dataset.retries = Number(frame.dataset.retries || 0) + 1;
+          retry = true;
+          await new Promise(resolve => setTimeout(resolve, 1200));
+          if (frame.isConnected) waiting.add(frame);
+        } else if (response.ok && !response.redirected) {
+          const { photo } = await response.json();
+          if (photo && frame.isConnected) display(frame, photo);
+        }
+      } catch {
+        // An unavailable source must not interrupt filtering or pagination.
+      } finally {
+        clearTimeout(timeout);
+        frame.classList.remove("med-looking");
+        if (!retry) {
+          lookups?.unobserve(frame);
+          waiting.delete(frame);
+          delete frame.dataset.lookup;
+          if (frame.classList.contains("med-preview")) frame.remove();
+        }
+      }
+    }
+    running = false;
+  }
+
+  const lookups = "IntersectionObserver" in window
+    ? new IntersectionObserver(entries => {
+        for (const { target, isIntersecting } of entries) {
+          if (isIntersecting) waiting.add(target);
+          else waiting.delete(target);
+        }
+        drain();
+      })
+    : null;
+
+  function watch(frame) {
+    if (!csrf) return;
+    frame.hidden = false;
+    if (lookups) lookups.observe(frame);
+    else requestAnimationFrame(checkVisible);
+  }
+
+  function checkVisible() {
+    for (const frame of document.querySelectorAll("[data-lookup]")) {
+      const rect = frame.getBoundingClientRect();
+      if (rect.bottom >= 0 && rect.top <= innerHeight) waiting.add(frame);
+    }
+    drain();
+  }
+
+  if (!lookups && csrf) {
+    window.addEventListener("scroll", checkVisible, { passive: true });
+    window.addEventListener("resize", checkVisible);
+  }
+
   const form = document.querySelector(".med-catalog");
   if (!form) {
+    const preview = document.querySelector(".med-preview");
+    if (preview) watch(preview);
     const photo = document.querySelector(".med-package img");
     if (photo) {
       const hide = () => photo.closest("figure")?.remove();
@@ -95,6 +208,8 @@
         continue;
       }
       seen.add(card.dataset.id);
+      const frame = card.querySelector("[data-lookup]");
+      if (frame) watch(frame);
       const img = card.querySelector("img[data-photo-src]");
       if (img) {
         if (photos) photos.observe(img.parentElement);
@@ -195,6 +310,8 @@
     controller?.abort();
     observer?.disconnect();
     photos?.disconnect();
+    lookups?.disconnect();
+    waiting.clear();
     controller = restore = null;
     seen.clear();
     list.hidden = more.hidden = error.hidden = true;

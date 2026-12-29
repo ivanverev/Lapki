@@ -156,6 +156,19 @@ html:has(#med-drawer[open]) { overflow: hidden }
   color: var(--photo-icon);
 }
 .med-photo .icon { width: 36px; height: 36px; stroke-width: 1.35; opacity: .55 }
+.med-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.med-preview[hidden] { display: none }
+@media (prefers-reduced-motion: no-preference) {
+  .med-looking .icon { animation: med-searching 1s ease-in-out infinite alternate }
+  @keyframes med-searching { from { opacity: .35 } to { opacity: .9 } }
+}
 .med-photo .med-loading { opacity: 0 }
 .med-photo img {
   position: absolute;
