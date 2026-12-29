@@ -269,6 +269,44 @@ class FamilyTests(TestCase):
                 if kind == "once":
                     self.assertEqual(rx.start_date, rx.end_date)
 
+    def test_single_draft_keeps_paused_rows_on_error_but_publishes_only_active_time(self):
+        url = reverse("new_rx", args=[self.c.pk])
+        data = self.draft_data(schedule="once", medicine_name="", **{
+            "slots-TOTAL_FORMS": 3, "slots-0-weekly_day": "1",
+            "slots-1-weekday": -1, "slots-1-local_time": "21:04",
+            "slots-1-DELETE": "on", "slots-1-paused": "1", "slots-1-weekly_day": "4",
+            "slots-2-weekday": 3, "slots-2-local_time": "12:00", "slots-2-DELETE": "on",
+        })
+        page = self.client.post(url, data)
+        self.assertTrue(page.context["form"].has_error("medicine_name"))
+        for key in ("0-weekly_day", "1-weekly_day", "1-paused", "1-local_time"):
+            self.assertContains(page, f'name="slots-{key}" value="{data["slots-" + key]}"')
+        self.assertNotContains(page, 'name="slots-2-paused" value="1"')
+        data["medicine_name"] = "Разовое"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        rx = self.c.prescriptions.get(schedule="once")
+        schedule.publish(rx.pk)
+        self.assertEqual(rx.intakes.get().planned_at, AT + timedelta(hours=9))
+
+    def test_equal_split_times_and_incomplete_cycle_match_preview_after_edit(self):
+        for kind, fields, days in [
+            ("split", {"slots-TOTAL_FORMS": 2, "slots-0-weekday": -2, "slots-1-weekday": -3,
+                       "slots-1-local_time": "09:00"}, range(8)),
+            ("cycle", {"active_days": 3, "break_days": 3}, [0, 1, 2, 6, 7]),
+        ]:
+            with self.subTest(kind=kind):
+                data = self.draft_data(schedule=kind, **fields)
+                self.client.post(reverse("new_rx", args=[self.c.pk]), data)
+                rx = self.c.prescriptions.get(schedule=kind)
+                edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
+                self.assertEqual(len(edit.context["slots"]), 2 if kind == "split" else 1)
+                expected = [AT + timedelta(days=d, hours=9) for d in days]
+                self.assertEqual(schedule.summary(rx), {
+                    "first": expected[0], "last": expected[-1], "count": len(expected),
+                })
+                schedule.publish(rx.pk)
+                self.assertEqual(list(rx.intakes.values_list("planned_at", flat=True)), expected)
+
     def test_schedule_rejects_incomplete_intervals_and_stale_preview(self):
         url = reverse("new_rx", args=[self.c.pk])
         for kind, changes in [

@@ -159,6 +159,11 @@ DAY_GROUPS = {-1: range(7), -2: range(5), -3: range(5, 7)}
 
 
 class SlotForm(forms.Form):
+    # Round-trip the editor state on validation errors. Only weekday/local_time
+    # of non-deleted rows participate in schedule validation and publication.
+    weekly_day = forms.CharField(required=False, widget=forms.HiddenInput)
+    split_day = forms.CharField(required=False, widget=forms.HiddenInput)
+    paused = forms.CharField(required=False, widget=forms.HiddenInput)
     weekday = forms.TypedChoiceField(
         label="Дни", coerce=int,
         choices=[(-1, "Каждый день"), (-2, "Будни"), (-3, "Выходные"), *DAYS],

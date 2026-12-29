@@ -6,7 +6,7 @@
   {% endif %}
 {% endblock %}
 {% block content %}
-  {% if slots %}<script defer src="{% static 'schedule.js' %}"></script>{% endif %}
+  {% if slots %}<script defer src="{% static 'schedule.js' %}?v=2"></script>{% endif %}
   {% if form.photo %}
     {% include "pets/crop.html" %}
     <script defer src="{% static 'crop.js' %}?v=avatar3"></script>

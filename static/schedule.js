@@ -34,15 +34,29 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector("#times-heading").textContent =
       kind === "hours" ? "Время первого приёма" : "Время приёма";
     add.hidden = single;
-    const rows = [...slots.children].filter(row => !row.hidden || row.dataset.paused);
+    // Paused rows still post their times so an invalid form can restore them.
+    // Rows removed by the user stay hidden in every mode.
+    const rows = [...slots.children].filter(row =>
+      !row.hidden || row.querySelector('[name$="-paused"]').value === "1"
+    );
     rows.forEach((row, i) => {
       const pause = single && i > 0;
       row.hidden = pause;
-      row.dataset.paused = pause ? "yes" : "";
+      row.querySelector('[name$="-paused"]').value = pause ? "1" : "";
       row.querySelector('[name$="-DELETE"]').checked = pause;
-      row.querySelector('[type="time"]').disabled = pause;
+      row.querySelector('[type="time"]').required = !pause;
       row.querySelector(".remove").hidden = single;
       const day = row.querySelector("select");
+      const weeklyDay = row.querySelector('[name$="-weekly_day"]');
+      const splitDay = row.querySelector('[name$="-split_day"]');
+      if (row.dataset.mode === "weekly") weeklyDay.value = day.value;
+      if (row.dataset.mode === "split") splitDay.value = day.value;
+      // On first render the bound select already contains the latest submitted choice.
+      if (row.dataset.mode && row.dataset.mode !== kind) {
+        if (kind === "weekly" && weeklyDay.value) day.value = weeklyDay.value;
+        if (split && splitDay.value) day.value = splitDay.value;
+      }
+      row.dataset.mode = kind;
       day.parentElement.hidden = !selectable;
       row.style.gridTemplateColumns = selectable ? "" : "1fr auto";
       for (const option of day.options) {
@@ -61,6 +75,13 @@ document.addEventListener("DOMContentLoaded", () => {
   add.addEventListener("click", () => {
     update();
     slots.lastElementChild.querySelector('[type="time"]').focus();
+  });
+  mode.form.addEventListener("formdata", event => {
+    // The disabled date stays available if validation fails. A successful
+    // one-off prescription always takes its end date from the start date.
+    if (mode.value === "once") {
+      event.formData.set("end_date", mode.form.elements.end_date.value);
+    }
   });
   mode.addEventListener("change", ensureRows);
   ensureRows();
