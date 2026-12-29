@@ -121,20 +121,26 @@ class Reader:
         self.delay = max(self.delay, self.rules.crawl_delay(AGENT) or 0)
 
     def products(self, source):
+        for url, _ in self.listings(source):
+            yield url
+
+    def listings(self, source):
         seen = set()
         for path in source.maps:
             parser = etree.XMLParser(resolve_entities=False, no_network=True)
             tree = etree.fromstring(self.read(path), parser)
-            for loc in tree.xpath(
-                '/*[local-name()="urlset"]/*[local-name()="url"]/*[local-name()="loc"]/text()'
-            ):
+            for node in tree.xpath('/*[local-name()="urlset"]/*[local-name()="url"]'):
+                loc = node.findtext("{*}loc")
+                if not loc:
+                    continue
                 try:
                     url = self.absolute(loc)
                 except (ValueError, ValidationError):
                     continue
                 if url not in seen and re.fullmatch(source.product, url.split(self.host, 1)[1]):
                     seen.add(url)
-                    yield url
+                    title = node.findtext(".//{*}title") or node.findtext(".//{*}caption")
+                    yield url, title or ""
         if not seen:
             raise ValueError("В карте сайта не найдено товаров.")
 

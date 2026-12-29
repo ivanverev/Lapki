@@ -6,13 +6,8 @@ from django.core.management.base import BaseCommand, CommandError
 from medications.downloads import GALEN, PhotoLoader, layouts, reviewed
 from medications.models import CatalogProposal, Medication
 from medications.normalize import RegistryError
-from medications.photos import (
-    IDENTITY,
-    photo_for,
-    photo_index,
-    save_thumbnail,
-)
-from medications.proposals import proposal_key
+from medications.photos import IDENTITY, photo_for, photo_index
+from medications.proposals import propose_product
 from medications.sources import READ_ERRORS, SOURCES, Reader
 from medications.sync import synchronize
 
@@ -124,16 +119,7 @@ class Command(BaseCommand):
                 except READ_ERRORS as exc:
                     self.report_error(exc, url)
                     continue
-                entry, created = CatalogProposal.objects.get_or_create(
-                    key=proposal_key(key, url),
-                    defaults={
-                        "source": key,
-                        "url": url,
-                        "name": name,
-                        "producer": source.producer,
-                        "digest": (lambda data=picture: save_thumbnail(data)) if picture else "",
-                    },
-                )
+                entry, created = propose_product(key, url, name, source.producer, picture)
                 if created:
                     saved += 1
                     status = "с фото" if entry.digest else "без фото"

@@ -12,6 +12,19 @@ def proposal_key(*parts):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def propose_product(key, url, name, producer, picture):
+    return CatalogProposal.objects.get_or_create(
+        key=proposal_key(key, url),
+        defaults={
+            "source": key,
+            "url": url,
+            "name": name,
+            "producer": producer,
+            "digest": (lambda: save_thumbnail(picture)) if picture else "",
+        },
+    )
+
+
 def submit(form, user):
     fields = {name: form.cleaned_data[name] for name in form.Meta.fields}
     key = proposal_key(user.pk, *(folded(value) for value in fields.values()))
