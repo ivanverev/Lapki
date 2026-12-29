@@ -1,4 +1,4 @@
-from html import escape
+from html import escape, unescape
 
 from django.utils import timezone
 
@@ -11,6 +11,12 @@ COMMANDS = {
     "settings": "Настроить напоминания",
     "help": "Как пользоваться ботом",
 }
+
+
+def visible_length(line):
+    """Count formatted list entries before adding the title and footer reserve."""
+    plain = unescape(line.replace("<b>", "").replace("</b>", ""))
+    return len(plain.encode("utf-16-le")) // 2
 
 
 def button(label, data, style=None):
@@ -127,7 +133,10 @@ def digest_menu(account, kinds):
     lines = [
         "<b>План и сводки</b> · Екатеринбург",
         "Выберите сообщения для подписанных питомцев. Изменить время можно на сайте.",
-        "Недельный отчёт приходит в понедельник, предупреждение об окончании — накануне.",
+        (
+            "Недельный отчёт приходит в понедельник. Об окончании курса предупрежу "
+            "накануне, для однодневного курса — в день приёма."
+        ),
     ]
     buttons = []
     for kind, (title, default) in kinds.items():
@@ -196,12 +205,14 @@ def appointment(row):
 def medications(rows):
     lines = ["💊 <b>Действующие назначения</b>"]
     buttons = []
+    length = visible_length(lines[0])
     for i, rx in enumerate(rows, start=1):
         line = (
             f"<b>{i}. {escape(rx.course.pet.name)}</b> · {escape(rx.medicine_name)}"
             f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y}"
         )
-        if i > 20 or len("\n\n".join(lines)) + len(line) > 3700:
+        length += 2 + visible_length(line)
+        if i > 20 or length > 3700:
             lines.append("Остальные назначения смотрите в карточках питомцев.")
             break
         lines.append(line)
@@ -289,16 +300,17 @@ def receipt(row):
 
 def today(rows, day):
     lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · Екатеринбург"]
-    length = len(lines[0])
+    length = visible_length(lines[0])
     for row in rows:
         rx = row.prescription
         line = (
             f"<b>{timezone.localtime(row.planned_at):%H:%M} · {escape(rx.course.pet.name)}</b>"
             f" · {row.label}\n{escape(rx.medicine_name)} · {escape(rx.dose_text)}"
         )
-        length += len(line)
+        # The 40th row signals overflow. Reserve room for the morning heading and footer.
+        length += 2 + visible_length(line)
         if len(lines) > 39 or length > 3700:
-            lines.append("Остальные приёмы смотрите на сайте.")
+            lines.append("Список сокращён. Остальные приёмы смотрите на сайте.")
             break
         lines.append(line)
     buttons = [[button("🔄 Обновить", "nav:refresh")]]

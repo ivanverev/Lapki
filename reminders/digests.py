@@ -115,7 +115,7 @@ def content(job, now):
     result = [f"<b>{title}</b>"]
     length = len(result[0])
     for line in lines:
-        length += len(line) + 1
+        length += messages.visible_length(line) + 1
         if length > 3700:
             result.append("Подробности смотрите на сайте.")
             break

@@ -1,6 +1,7 @@
 import json
 import re
 from datetime import date, time, timedelta
+from html import escape, unescape
 from io import BytesIO, StringIO
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -336,6 +337,57 @@ class ReminderAdminTests(ReminderTestCase):
 
 
 class DigestTests(ReminderTestCase):
+    def test_one_day_course_only_on_its_own_day(self):
+        pets = accounts.active_pets(self.connect())
+        self.assertFalse(digests.ending_courses(pets, DAY - timedelta(days=1)).exists())
+        self.assertEqual(list(digests.ending_courses(pets, DAY)), [self.course])
+        self.assertFalse(digests.ending_courses(pets, DAY + timedelta(days=1)).exists())
+
+    def test_maximum_form_values_survive_today_and_morning_plan(self):
+        name, medicine, dose = "'" * 80, "'" * 512, "'" * 100
+        response = self.client.post(reverse("new_pet"), {
+            "submission_id": uuid4(), "name": name, "species": "cat",
+        })
+        self.assertEqual(response.status_code, 302)
+        pet = Pet.objects.get(name=name)
+        course = pet.courses.create(title="План", start_date=DAY, end_date=DAY)
+        response = self.client.post(reverse("new_rx", args=[course.pk]), {
+            "submission_id": uuid4(), "medicine_name": medicine, "dose_text": dose,
+            "start_date": DAY, "end_date": DAY, "schedule": "daily",
+            "slots-TOTAL_FORMS": 1, "slots-INITIAL_FORMS": 0,
+            "slots-0-weekday": -1, "slots-0-local_time": "08:55",
+        })
+        self.assertEqual(response.status_code, 302)
+        schedule.publish(course.prescriptions.get().pk)
+        account = self.connect()
+        accounts.set_subscriptions(account, [pet.pk])
+        account.subscriptions.update(started_at=AT)
+        job = Digest(account=account, day=DAY, kind="morning", due_at=AT)
+        for text, _ in (bot.today(account), digests.content(job, AT)):
+            self.assertIn("08:55 · " + escape(name), text)
+            self.assertIn(escape(medicine) + " · " + escape(dose), text)
+            self.assertNotIn("Остальные", text)
+
+    def test_plans_escape_html_and_only_omit_whole_rows(self):
+        account = self.connect()
+        self.rx.medicine_name = "<b>&" + "'" * 509
+        self.rx.dose_text = "🐾" * 99 + ">"
+        self.rx.save(update_fields=["medicine_name", "dose_text"])
+        job = Digest(account=account, day=DAY, kind="morning", due_at=AT)
+        for size in (2, 40):
+            if size == 40:
+                Intake.objects.bulk_create([
+                    Intake(prescription=self.rx, planned_at=AT + timedelta(minutes=i))
+                    for i in range(1, 39)
+                ])
+            for text, _ in (bot.today(account), digests.content(job, AT)):
+                shown = text.count(escape(self.rx.medicine_name))
+                self.assertGreaterEqual(shown, 2)
+                self.assertEqual(text.count(escape(self.rx.dose_text)), shown)
+                self.assertNotIn("<b>&", text)
+                self.assertEqual("Остальные" in text, size == 40)
+                self.assertLessEqual(len(unescape(text).encode("utf-16-le")) // 2, 4096)
+
     def test_plans_summaries_and_once_per_day(self):
         account = self.connect()
         self.client.post(self.url, {
