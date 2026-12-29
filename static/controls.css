@@ -1,0 +1,151 @@
+/* Shared controls retain the form's native values, labels and validation. */
+select:not([multiple]) {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+select option { background: var(--surface); color: var(--ink) }
+select option:disabled { color: var(--muted) }
+select:disabled { cursor: default; opacity: .65 }
+select:enabled:hover,
+.date-field:has(> button:hover) > input[type=text]:not([type=hidden]),
+.clock-field:has(> button:hover) > input[type=time]:not([type=hidden]) {
+  border-color: var(--control-hover);
+  background-color: var(--hover);
+}
+select:focus-visible, .date-field:focus-within, .clock-field:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+:is(.date-field, .clock-field) input:focus { outline: none }
+.date-field:has(.clock-field):focus-within { outline: none }
+.date-field:has(.clock-field) > input[type=text]:focus { outline: 2px solid var(--focus) }
+
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]),
+  select:not([multiple]):not([size])::picker(select) { appearance: base-select }
+  select:not([multiple]):not([size]) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  select > button {
+    all: unset;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  select::picker-icon {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin: -4px 5px 0 auto;
+    border: solid var(--primary);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  select:open { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft) }
+  select:open::picker-icon { transform: rotate(225deg); margin-top: 4px }
+  select::picker(select) {
+    width: max(anchor-size(width), 190px);
+    max-width: calc(100vw - 32px);
+    max-height: min(360px, 45dvh);
+    margin-block: 5px;
+    padding: 5px;
+    border: 1px solid var(--control-line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 10px 28px var(--backdrop);
+    font: inherit;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--control-hover) transparent;
+  }
+  .med-filters select::picker(select) { width: max(anchor-size(width), 320px) }
+  select:not([multiple]):not([size]) option {
+    padding: 10px;
+    min-height: 40px;
+    border-radius: 9px;
+    font-weight: 500;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  select option:enabled:hover { background: var(--hover) }
+  select:not([multiple]):not([size]) option:checked {
+    background: var(--primary-soft);
+    color: var(--selected);
+    font-weight: 750;
+  }
+  select option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+  select option::checkmark { color: var(--primary) }
+}
+
+.clock-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px;
+  position: relative;
+  min-width: 0;
+}
+.clock-field input[type=time]:not([type=hidden]) {
+  grid-area: 1 / 1 / 2 / 3;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  padding-right: 40px;
+}
+.clock-field input::-webkit-calendar-picker-indicator { display: none }
+.clock-field > button {
+  grid-area: 1 / 2;
+  min-height: 40px;
+  padding: 0;
+  align-self: center;
+  z-index: 1;
+  background: transparent;
+  color: var(--primary);
+  border: none;
+}
+.clock-field > button:enabled:hover { background: var(--primary-soft) }
+.clock-field input:disabled + button { opacity: .5 }
+.clock-picker { width: min(300px, calc(100vw - 16px)) }
+.clock-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+.clock-list {
+  margin-top: 8px;
+  padding: 4px;
+  height: min(213px, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  background: var(--subtle);
+  scrollbar-color: var(--control-hover) transparent;
+}
+.clock-list button {
+  width: 100%;
+  color: var(--ink);
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.clock-list button:enabled:hover { background: var(--hover) }
+.clock-list button[aria-pressed=true] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.clock-picker .date-bottom .primary { color: var(--on-primary); padding-inline: 12px }
+.date-picker .date-tools > button { background: var(--primary-soft); color: var(--selected) }
+.date-picker .date-tools > button:enabled:hover { background: var(--accent-line) }
+.date-picker .date-days button:not([aria-pressed=true]):enabled:hover { background: var(--accent-line) }
+.date-picker .date-days button[aria-current] { color: var(--selected); font-weight: 800 }
+.date-picker .date-days button[aria-current][aria-pressed=true] { color: var(--on-primary) }
+@media (max-width: 560px) {
+  select, .date-picker .date-tools select, .clock-field input { font-size: 16px }
+}

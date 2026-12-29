@@ -154,7 +154,7 @@
     if (moveFocus) grid.querySelector('[tabindex="0"]').focus();
   }
   function jump(y, m, moveFocus = false) {
-    if (y < 1 || y > 9999 || (y === 9999 && m > 11)) return;
+    if (y < 2 || y > 9999 || (y === 9999 && m > 11)) return;
     const last = date(y, m + 1, 0).getUTCDate();
     show(iso(date(y, m, Math.min(last, focus.getUTCDate()))), moveFocus);
   }
@@ -183,7 +183,7 @@
     if (Object.hasOwn(offsets, event.key)) {
       event.preventDefault();
       const d = shift(focus, offsets[event.key]);
-      if (d.getUTCFullYear() <= 9999) show(iso(d), true);
+      if (d.getUTCFullYear() >= 2 && d.getUTCFullYear() <= 9999) show(iso(d), true);
     } else if (event.key === "PageUp" || event.key === "PageDown") {
       event.preventDefault();
       const step = event.key === "PageUp" ? -1 : 1;
@@ -260,7 +260,7 @@
       lower = field.min;
       if (source.name === "end_date") {
         const start = partner(field, "start_date")?.source.value;
-        if (start && start > lower) lower = start;
+        if (start && start > lower && start <= field.max) lower = start;
       }
       const current = now().slice(0, 10);
       upper = time && current < field.max ? current : field.max;
@@ -284,7 +284,10 @@
       }
       sync(field);
     };
-    if (time) time.oninput = () => sync(field);
+    if (time) {
+      time.oninput = () => sync(field);
+      time.onfocus = () => sync(field);
+    }
     sync(field);
   }
   window.addEventListener("pageshow", () => fields.forEach(sync));

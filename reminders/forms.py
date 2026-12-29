@@ -41,6 +41,7 @@ class FamilyForm(forms.Form):
         super().__init__(*args, **kwargs)
         for key in ("responsible", "backup"):
             self.fields[key].queryset = members
+            self.fields[key].empty_label = "Выберите участника"
 
     def clean(self):
         data = super().clean()

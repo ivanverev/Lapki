@@ -65,6 +65,8 @@ class PetForm(SaveOnceForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
+        species = self.fields["species"]
+        species.choices = [("", "Выберите вид"), *list(species.choices)[1:]]
         for key in ("sex", "neuter_status"):
             field = self.fields[key]
             field.choices = [("", "Не указано"), *list(field.choices)[1:]]
@@ -135,6 +137,12 @@ class ObservationValidationMixin:
 
 
 class ObservationForm(ObservationValidationMixin, SaveOnceForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for key in ("appetite", "activity"):
+            field = self.fields[key]
+            field.choices = [("", "Не указано"), *list(field.choices)[1:]]
+
     class Meta:
         model = Observation
         fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]

@@ -10,7 +10,7 @@
   padding-right: 41px;
   font-variant-numeric: tabular-nums;
 }
-.date-field button {
+.date-field > button {
   grid-area: 1 / 2;
   z-index: 1;
   background: transparent;
@@ -19,12 +19,12 @@
   min-height: 40px;
   align-self: center;
 }
-.date-field button:hover { background: var(--primary-soft) }
+.date-field > button:hover { background: var(--primary-soft) }
 .date-field:has(input[type=time]) {
   grid-template-columns: minmax(0, 1fr) 42px minmax(110px, 30%);
   column-gap: 0;
 }
-.date-field input[type=time]:not([type=hidden]) {
+.date-field .clock-field {
   grid-area: 1 / 3;
   width: calc(100% - 8px);
   margin-left: 8px;
@@ -62,7 +62,7 @@ html:has(.date-picker[open]) { overflow: hidden }
 }
 .date-picker button:disabled { opacity: .36; cursor: default }
 .date-picker button:focus-visible { outline-offset: -3px }
-.date-tools button { flex: 0 0 35px; font-size: 24px; font-weight: 500 }
+.date-tools > button { flex: 0 0 35px; font-size: 24px; font-weight: 500 }
 .date-picker .date-tools input[type=number]:not([type=hidden]),
 .date-picker .date-tools select {
   min-width: 0;
@@ -106,7 +106,7 @@ html:has(.date-picker[open]) { overflow: hidden }
 }
 @media (max-width: 400px) {
   .date-field:has(input[type=time]) { grid-template-columns: minmax(0, 1fr) 42px }
-  .date-field input[type=time]:not([type=hidden]) {
+  .date-field .clock-field {
     grid-area: 2 / 1 / 3 / 3;
     width: 100%;
     margin: 8px 0 0;
