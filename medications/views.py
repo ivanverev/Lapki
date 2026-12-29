@@ -1,20 +1,30 @@
 import hashlib
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db import DatabaseError
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.cache import cache_control
-from django.views.decorators.http import require_GET, require_http_methods, require_safe
+from django.views.decorators.cache import cache_control, never_cache
+from django.views.decorators.http import (
+    require_GET,
+    require_http_methods,
+    require_POST,
+    require_safe,
+)
 from django.views.decorators.vary import vary_on_headers
 
+from .client import PAGE_SIZE
 from .forms import Filters, ProposalForm
 from .models import SPECIES, CatalogProposal, Medication, SyncRun
+from .normalize import RegistryError
 from .on_demand import can_lookup
 from .photos import IDENTITY, directory, photo_for, photo_index
 from .presentation import summary
 from .proposals import submit
+from .sync import extend_catalog, registry_progress
 
 SUMMARY = (
     "from_registry",
@@ -34,8 +44,30 @@ SUMMARY = (
 
 
 @require_GET
-@vary_on_headers("X-Requested-With")
+@vary_on_headers("X-Requested-With", "X-Catalog-Stream")
 def catalog(request):
+    return catalog_results(
+        request, partial=request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
+
+
+@require_POST
+@never_cache
+def load_registry_page(request, number):
+    if not settings.MEDICATION_AUTO_CATALOG:
+        raise Http404
+    try:
+        extend_catalog(number)
+    except (RegistryError, DatabaseError):
+        return JsonResponse({"error": "Не удалось загрузить страницу реестра."}, status=503)
+    return catalog_results(request, partial=True, extending=True)
+
+
+def catalog_results(request, *, partial, extending=False):
+    registry = registry_progress() if settings.MEDICATION_AUTO_CATALOG else {}
+    streaming = (
+        extending or bool(registry.get("next")) or request.headers.get("X-Catalog-Stream") == "1"
+    )
     filters = Filters(request.GET)
     items = filters.results().only(
         "external_uuid",
@@ -46,27 +78,31 @@ def catalog(request):
         "layouts",
         "from_registry",
     )
-    page = Paginator(items, 16).get_page(request.GET.get("page"))
+    # Imported names can sort before cards already rendered. Keep the current
+    # stream in insertion order, including the final batch and any local pages.
+    if streaming:
+        items = items.order_by("pk")
+    page = Paginator(items, PAGE_SIZE if streaming else 16).get_page(request.GET.get("page"))
     index = photo_index()
     for item in page:
         item.photo = photo_for(item, index)
         item.lookup = not item.photo and can_lookup(item)
-    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return render(request, "medications/results.html", {"page": page, "partial": True})
-    return render(
-        request,
-        "medications/list.html",
-        {
-            "section": "medications",
-            "title": "Медикаменты",
-            "filters": filters,
-            "last_sync": SyncRun.objects.filter(
-                dry_run=False, error="", finished__isnull=False
-            ).first(),
-            "page": page,
-            "empty": not page.paginator.count and not Medication.objects.exists(),
-        },
+    context = {
+        "page": page,
+        "partial": partial,
+        "filters": filters,
+        "registry": registry,
+        "streaming": streaming,
+    }
+    if partial:
+        return render(request, "medications/results.html", context)
+    context.update(
+        section="medications",
+        title="Медикаменты",
+        last_sync=SyncRun.objects.filter(dry_run=False, error="", finished__isnull=False).first(),
+        empty=not page.paginator.count and not Medication.objects.exists(),
     )
+    return render(request, "medications/list.html", context)
 
 
 @require_http_methods(["GET", "POST"])

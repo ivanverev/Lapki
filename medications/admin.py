@@ -41,6 +41,7 @@ class SyncRunAdmin(HistoryAdmin):
         "started",
         "finished",
         "dry_run",
+        "registry_page",
         "pages",
         "total",
         "created",

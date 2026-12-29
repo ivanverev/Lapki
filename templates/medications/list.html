@@ -2,10 +2,10 @@
 {% load static %}
 {% block styles %}
   <link rel="stylesheet" href="{% static 'medications.css' %}?v=photos2">
-  {% if not empty %}<script defer src="{% static 'catalog.js' %}?v=photos2"></script>{% endif %}
+  <script defer src="{% static 'catalog.js' %}?v=registry1"></script>
 {% endblock %}
 {% block content %}
-  {% if empty %}
+  {% if empty and not registry.next %}
     <header><h1>Медикаменты</h1></header>
     <section class="panel stack">
       <h2>{% icon 'pill' %} Каталог пока пуст</h2>
@@ -14,6 +14,9 @@
       <div><a class="btn" href="{% url 'pets' %}">К питомцам {% icon 'chevron-right' %}</a></div>
     </section>
   {% else %}
+    {% if empty %}
+      <noscript><p>Каталог пока пуст. Для загрузки из «Галена» включите JavaScript. В назначении можно ввести название вручную.</p></noscript>
+    {% endif %}
     <form class="med-catalog" action="{% url 'medications' %}" method="get" autocomplete="off">
       <div class="med-heading">
         <h1>Медикаменты</h1>
@@ -51,10 +54,10 @@
       </section>
       {% include "medications/output.html" %}
     </form>
-    {% if last_sync %}
+    {% if last_sync and not registry.next %}
       <small class="med-sync">
         Обновлено {{ last_sync.finished|date:"d.m.Y" }}.
-        {% if last_sync.processed < last_sync.total %}
+        {% if not registry.total and last_sync.processed < last_sync.total %}
           Последняя загрузка частичная · {{ last_sync.processed }} из {{ last_sync.total }} записей.
         {% endif %}
       </small>

@@ -34,7 +34,7 @@ def retry_delay(header, attempt):
     return delay
 
 
-def fetch(page):
+def fetch(page, *, interactive=False):
     body = {
         "pageDetails": {"itemsPerPage": PAGE_SIZE, "pageNumber": page},
         "productType": "pharm",
@@ -52,10 +52,11 @@ def fetch(page):
         },
     )
     client = build_opener(NoRedirect())
-    for attempt in range(3):
+    attempts = 1 if interactive else 3
+    for attempt in range(attempts):
         retry_after = None
         try:
-            with client.open(request, timeout=20) as response:
+            with client.open(request, timeout=10 if interactive else 20) as response:
                 if (
                     response.status != 200
                     or response.headers.get_content_type() != "application/json"
@@ -75,7 +76,9 @@ def fetch(page):
             retry_after = exc.headers.get("Retry-After") if exc.headers else None
         except (OSError, URLError, HTTPException) as exc:
             reason = f"Ошибка соединения ({getattr(exc, 'reason', type(exc).__name__)})"
-        if attempt < 2:
+        if interactive:
+            raise RegistryError(reason)
+        if attempt < attempts - 1:
             time.sleep(retry_delay(retry_after, attempt))
     raise RegistryError(f"{reason} после трёх попыток.")
 
@@ -88,6 +91,7 @@ def validate_page(data, page, total):
     last = (count + PAGE_SIZE - 1) // PAGE_SIZE
     if (
         not 0 < count <= 15000
+        or not 1 <= page <= last
         or (total and count != total)
         or data["pageNumber"] != page
         or data["lastPageNumber"] != last

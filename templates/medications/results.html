@@ -1,5 +1,12 @@
 <section id="med-list" aria-label="Результаты поиска" data-count="{{ page.paginator.count }}"
+         {% if streaming %}data-stream="1" data-full="{% if page|length == page.paginator.per_page %}1{% else %}0{% endif %}"{% endif %}
+         {% if registry.next %}data-extend="{% url 'medication_load_page' registry.next %}"
+           {% if not registry.count %}data-start="1"{% endif %}
+         {% endif %}
          data-page="{{ page.number }}" data-next="{% if page.has_next %}{{ page.next_page_number }}{% endif %}">
+  {% if registry.next and registry.total %}
+    <p class="med-sync" role="status">В каталоге {{ registry.count }} из {{ registry.total }} записей «Галена». Поиск по загруженным препаратам.</p>
+  {% endif %}
   {% if page %}
     <div class="med-grid">
       {% for m in page %}
@@ -23,7 +30,12 @@
         {% if page.has_next %}<a class="btn" href="{% querystring page=page.next_page_number %}">Загрузить ещё</a>{% endif %}
       </div>
     </noscript>
+  {% elif registry.next and not registry.count %}
+    <p class="empty">В назначении можно ввести название вручную.</p>
   {% else %}
-    <p class="empty">Ничего не найдено. <a data-med-reset href="{% url 'medications' %}">Сбросить фильтры</a> или <a href="{% url 'medication_propose' %}?name={{ request.GET.q|urlencode }}">предложить препарат</a>.</p>
+    <p class="empty">{% if registry.next %}Среди загруженных препаратов совпадений пока нет.{% else %}Ничего не найдено.{% endif %} <a data-med-reset href="{% url 'medications' %}">Сбросить фильтры</a> или <a href="{% url 'medication_propose' %}?name={{ request.GET.q|urlencode }}">предложить препарат</a>.</p>
   {% endif %}
 </section>
+{% if partial and streaming %}
+  <template id="med-options">{{ filters.species }}{{ filters.form }}{{ filters.group }}</template>
+{% endif %}

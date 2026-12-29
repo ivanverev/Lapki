@@ -181,6 +181,12 @@
       }, { rootMargin: "0px 0px 450px" })
     : null;
 
+  const registryObserver = observer
+    ? new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) loadMore();
+      })
+    : null;
+
   function showPhoto(frame) {
     const img = frame.querySelector("img[data-photo-src]");
     if (!img) return;
@@ -218,8 +224,10 @@
     }
   }
 
-  function ready() {
-    const hasNext = !!list.dataset.next;
+  function ready(added = true) {
+    const remote = !list.dataset.next && !!list.dataset.extend;
+    const hasNext = !!list.dataset.next || remote;
+    more.textContent = remote ? "Загрузить ещё из «Галена»" : "Загрузить ещё";
     more.hidden = !hasNext;
     status.textContent = !hasNext && seen.size ? "Все препараты загружены" : "";
     if (restore) {
@@ -235,30 +243,43 @@
         // Account for navigation.js restoring the previous page scroll after font loading.
         if (document.readyState === "complete") requestAnimationFrame(scroll);
         else window.addEventListener("pageshow", () => document.fonts.ready.then(scroll), { once: true });
-      } else if (hasNext && Number(list.dataset.next) <= restore.page) {
+      } else if (list.dataset.next && Number(list.dataset.next) <= restore.page) {
         loadMore();
         return;
       } else {
         restore = null;
       }
     }
-    if (hasNext) observer?.observe(more);
+    // A sparse filter must not start a scan of the entire registry.
+    if (list.dataset.start && csrf) load(1, true);
+    else if (list.dataset.next) observer?.observe(more);
+    else if (remote && added && seen.size && more.getBoundingClientRect().top > innerHeight) {
+      registryObserver?.observe(more);
+    }
   }
 
-  async function load(page) {
+  async function load(page, remote = false) {
     if (controller) return;
     observer?.disconnect();
+    registryObserver?.disconnect();
     more.hidden = error.hidden = true;
     output.setAttribute("aria-busy", "true");
-    status.textContent = page > 1 ? "Загружаем препараты…" : "Идёт поиск…";
+    status.textContent = remote ? "Загружаем препараты из «Галена»…"
+      : page > 1 ? "Загружаем препараты…" : "Идёт поиск…";
     const url = query();
     if (page > 1) url.searchParams.set("page", page);
+    const headers = { "X-Requested-With": "XMLHttpRequest" };
+    if (list.dataset.stream) headers["X-Catalog-Stream"] = "1";
+    if (remote) {
+      url.pathname = list.dataset.extend;
+      headers["X-CSRFToken"] = csrf;
+    }
+    const before = seen.size;
     controller = new AbortController();
     const { signal } = controller;
     try {
       const response = await fetch(url, {
-        signal,
-        headers: { "X-Requested-With": "XMLHttpRequest" }
+        signal, headers, method: remote ? "POST" : "GET", mode: "same-origin"
       });
       if (signal.aborted) return;
       if (response.redirected) {
@@ -271,14 +292,30 @@
       template.innerHTML = await response.text();
       if (signal.aborted) return;
       const next = template.content.querySelector("#med-list");
-      if (!next || Number(next.dataset.page) !== page) throw new Error();
+      if (!next || (!remote && Number(next.dataset.page) !== page)) throw new Error();
+      const options = template.content.querySelector("#med-options")?.content;
+      if (options) {
+        for (const select of selects) {
+          const field = options.getElementById(select.id);
+          if (field) {
+            const value = select.value;
+            select.replaceChildren(...field.children);
+            select.value = value;
+          }
+        }
+      }
       indexCards(next);
-      if (page === 1) {
+      if (!before) {
         list.replaceWith(next);
         list = next;
-        history.replaceState(history.state, "", url);
+        if (!remote && page === 1) history.replaceState(history.state, "", url);
       } else {
         list.querySelector(".med-grid").append(...next.querySelectorAll(".med-card"));
+        const progress = next.querySelector(".med-sync");
+        list.querySelector(".med-sync")?.remove();
+        if (progress) list.prepend(progress);
+        delete list.dataset.extend;
+        delete list.dataset.start;
         Object.assign(list.dataset, next.dataset);
       }
       showCount(list.dataset.count);
@@ -286,22 +323,29 @@
       if (signal.aborted) return;
       status.textContent = "";
       error.hidden = false;
-      if (page === 1) showCount("—");
-      error.querySelector("button").onclick = () => load(page);
+      if (!remote && page === 1) showCount("—");
+      error.querySelector("span").textContent = remote
+        ? "Не удалось получить препараты из «Галена». Попробуйте позже."
+        : "Не удалось загрузить препараты.";
+      error.querySelector("button").onclick = () => load(page, remote);
       if (drawer.open) drawer.close();
     } finally {
       if (!signal.aborted) {
         controller = null;
         skeleton.hidden = true;
         output.removeAttribute("aria-busy");
-        if (error.hidden && !list.hidden) ready();
+        if (error.hidden && !list.hidden) ready(seen.size > before);
       }
     }
   }
 
   function loadMore() {
-    if (!controller && !list.hidden && error.hidden && list.dataset.next) {
+    if (controller || list.hidden || !error.hidden) return;
+    if (list.dataset.next) {
       load(Number(list.dataset.next));
+    } else if (list.dataset.extend && csrf) {
+      const page = Number(list.dataset.page);
+      load(list.dataset.full === "1" ? page + 1 : page, true);
     }
   }
 
@@ -309,6 +353,7 @@
     clearTimeout(timer);
     controller?.abort();
     observer?.disconnect();
+    registryObserver?.disconnect();
     photos?.disconnect();
     lookups?.disconnect();
     waiting.clear();
@@ -366,5 +411,6 @@
   document.getElementById("med-submit").hidden = true;
   skeleton.hidden = true;
   indexCards(list);
+  if (list.dataset.start && csrf && !seen.size) skeleton.hidden = false;
   ready();
 })();

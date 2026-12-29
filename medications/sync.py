@@ -2,6 +2,8 @@ import time
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from . import client
@@ -9,24 +11,25 @@ from .models import Medication, SyncRun
 from .normalize import RegistryError, normalize
 
 
-def start_run(dry_run):
+def start_run(dry_run, registry_page=None):
     # The unique constraint serializes workers without locking SQLite during HTTP.
     try:
         with transaction.atomic():
             now = timezone.now()
-            SyncRun.objects.filter(finished=None, started__lt=now - timedelta(hours=6)).update(
-                finished=now, error="Истекло время выполнения."
-            )
-            return SyncRun.objects.create(dry_run=dry_run)
+            SyncRun.objects.filter(finished=None).filter(
+                Q(started__lt=now - timedelta(hours=6))
+                | Q(registry_page__isnull=False, started__lt=now - timedelta(minutes=2))
+            ).update(finished=now, error="Истекло время выполнения.")
+            return SyncRun.objects.create(dry_run=dry_run, registry_page=registry_page)
     except IntegrityError as exc:
         raise RegistryError("Синхронизация уже выполняется.") from exc
 
 
 def collect(run, max_pages, delay, fetch, progress):
     catalog = {}
-    page = last = 1
-    while page <= last and (max_pages is None or page <= max_pages):
-        if page > 1:
+    page = last = run.registry_page or 1
+    while page <= last and (max_pages is None or run.pages < max_pages):
+        if run.pages:
             time.sleep(delay)
         try:
             run.total, last, records = client.validate_page(fetch(page), page, run.total)
@@ -37,7 +40,7 @@ def collect(run, max_pages, delay, fetch, progress):
                 catalog[item.external_uuid] = item
         except RegistryError as exc:
             raise RegistryError(f"Страница {page}. {exc}") from exc
-        run.pages = page
+        run.pages += 1
         if progress:
             progress(f"Гален · страница {page} из {last} · записей {len(catalog)}")
         page += 1
@@ -49,6 +52,8 @@ def apply_catalog(run, catalog, preview):
     if not SyncRun.objects.select_for_update().filter(pk=run.pk, finished=None).exists():
         raise RegistryError("Истекло время выполнения синхронизации.")
     existing = Medication.objects.in_bulk(catalog, field_name="external_uuid")
+    if run.registry_page and len(existing) == len(catalog):
+        raise RegistryError("Реестр повторил загруженную страницу.")
     fields = [
         f.name
         for f in Medication._meta.concrete_fields
@@ -88,8 +93,7 @@ def apply_catalog(run, catalog, preview):
     run.save()
 
 
-def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
-    run = start_run(dry_run)
+def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
     try:
         catalog = collect(run, max_pages, delay, fetch or client.fetch, progress)
         apply_catalog(run, catalog, preview)
@@ -100,3 +104,41 @@ def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=N
         )
         raise
     return run
+
+
+def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
+    return execute(
+        start_run(dry_run),
+        max_pages=max_pages,
+        delay=delay,
+        preview=preview,
+        fetch=fetch,
+        progress=progress,
+    )
+
+
+def registry_progress():
+    # A later quick import must not rewind a longer successful import.
+    last = (
+        SyncRun.objects.filter(dry_run=False, error="", finished__isnull=False, pages__gt=0)
+        .annotate(following=Coalesce("registry_page", 1) + F("pages"))
+        .order_by("-following", "-finished")
+        .first()
+    )
+    count = Medication.objects.filter(from_registry=True).count()
+    if not count:
+        return {"next": 1, "count": 0, "total": 0}
+    if not last:
+        return {"next": None, "count": count, "total": 0}
+    more = count < last.total and (last.following - 1) * client.PAGE_SIZE < last.total
+    return {"next": last.following if more else None, "count": count, "total": last.total}
+
+
+def extend_catalog(expected):
+    # Reserve exactly the next page, then release the DB transaction before HTTP.
+    with transaction.atomic():
+        page = registry_progress()["next"]
+        if not page or page != expected:
+            return
+        run = start_run(False, registry_page=page)
+    execute(run, max_pages=1, fetch=lambda n: client.fetch(n, interactive=True))

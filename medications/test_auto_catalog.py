@@ -1,0 +1,112 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from . import client
+from .models import Medication, SyncRun
+from .normalize import RegistryError
+from .sync import registry_progress, synchronize
+from .tests import page, record
+
+
+@override_settings(MEDICATION_AUTO_CATALOG=True, MEDICATION_AUTO_PHOTOS=True)
+class AutomaticCatalogTests(TestCase):
+    def setUp(self):
+        self.catalog = reverse("medications")
+        self.user = get_user_model().objects.create_user("reader")
+        self.client.force_login(self.user)
+        self.records = [record(name=f"Я{i}") for i in range(15)]
+        self.records += [record(name=f"А{i}", form="сироп") for i in range(17)]
+        self.fetch = self.enterContext(
+            patch.object(client, "fetch", side_effect=lambda n, **kwargs: page(self.records, n))
+        )
+
+    def endpoint(self, n):
+        return reverse("medication_load_page", args=[n])
+
+    def test_only_authenticated_csrf_post_can_extend_the_catalog(self):
+        url = self.endpoint(1)
+        self.assertContains(self.client.get(self.catalog), f'data-extend="{url}"')
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(Client().post(url).status_code, 302)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.user)
+        self.assertEqual(strict.post(url).status_code, 403)
+        self.client.post(self.endpoint(3))
+        self.fetch.assert_not_called()
+        self.assertFalse(SyncRun.objects.exists())
+
+    def test_first_visit_resume_stale_tab_and_finish(self):
+        first = self.client.post(self.endpoint(1))
+        self.assertContains(first, 'class="med-card"', count=15)
+        self.assertContains(first, "15 из 32")
+        self.assertContains(first, "data-lookup=")
+        self.assertNotContains(first, 'value="сироп"')
+        self.assertContains(self.client.get(self.catalog), self.endpoint(2))
+        self.client.post(self.endpoint(1))
+        self.fetch.assert_called_once_with(1, interactive=True)
+        second = self.client.post(self.endpoint(2) + "?page=2")
+        self.assertContains(second, 'value="сироп"')
+        self.assertContains(second, "30 из 32")
+        self.assertContains(second, 'class="med-card"', count=15)
+        self.assertNotContains(second, "Я0")
+        final = self.client.post(self.endpoint(3) + "?page=3")
+        self.assertContains(final, 'class="med-card"', count=2)
+        self.assertContains(final, "А16")
+        self.assertNotContains(final, "data-extend=")
+        self.assertNotContains(self.client.get(self.catalog), "data-extend=")
+        self.client.post(self.endpoint(4))
+        self.assertEqual(self.fetch.call_count, 3)
+        self.assertEqual(Medication.objects.count(), 32)
+
+    def test_filtering_does_not_trigger_a_registry_scan(self):
+        self.client.post(self.endpoint(1))
+        result = self.client.get(self.catalog, {"q": "А14"})
+        self.assertContains(result, "Среди загруженных")
+        self.assertContains(result, self.endpoint(2))
+        self.assertEqual(self.fetch.call_count, 1)
+        filtered = self.client.post(self.endpoint(2), query_params={"q": "А14"})
+        self.assertContains(filtered, 'class="med-card"', count=1)
+        self.assertContains(filtered, "А14")
+        self.assertEqual(Medication.objects.count(), 30)
+
+    def test_failed_or_repeated_page_preserves_previous_progress(self):
+        self.client.post(self.endpoint(1))
+        repeated = page([*self.records[:15], *self.records[:15], *self.records[30:]], 2)
+        self.fetch.side_effect = [RegistryError("offline"), repeated, page(self.records, 2)]
+        for _ in range(2):
+            self.assertEqual(self.client.post(self.endpoint(2)).status_code, 503)
+            self.assertEqual(Medication.objects.count(), 15)
+            self.assertEqual(registry_progress()["next"], 2)
+        self.assertContains(self.client.post(self.endpoint(2)), "30 из 32")
+
+    def test_partial_import_resumes_without_counting_local_cards_or_previews(self):
+        Medication.objects.create(
+            name="Местный", from_registry=False, external_uuid=record()["uuid"]
+        )
+        synchronize(max_pages=1)
+        synchronize(dry_run=True, delay=0)
+        self.assertEqual(registry_progress(), {"next": 2, "count": 15, "total": 32})
+        self.client.post(self.endpoint(2))
+        synchronize(max_pages=1)
+        self.assertEqual(registry_progress()["next"], 3)
+        self.assertEqual(Medication.objects.count(), 31)
+
+    def test_expired_web_lock_and_active_import(self):
+        lock = SyncRun.objects.create(registry_page=1)
+        self.assertEqual(self.client.post(self.endpoint(1)).status_code, 503)
+        self.fetch.assert_not_called()
+        SyncRun.objects.filter(pk=lock.pk).update(started=timezone.now() - timedelta(minutes=3))
+        self.assertContains(self.client.post(self.endpoint(1)), "15 из 32")
+        lock.refresh_from_db()
+        self.assertTrue(lock.error)
+
+    @override_settings(MEDICATION_AUTO_CATALOG=False)
+    def test_disabled_on_offline_hosts(self):
+        self.assertNotContains(self.client.get(self.catalog), "data-extend=")
+        self.assertEqual(self.client.post(self.endpoint(1)).status_code, 404)
+        self.fetch.assert_not_called()

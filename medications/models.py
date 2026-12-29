@@ -129,6 +129,7 @@ class SyncRun(models.Model):
     started = models.DateTimeField("Начало", default=timezone.now)
     finished = models.DateTimeField("Завершение", null=True)
     dry_run = models.BooleanField("Предпросмотр", default=False)
+    registry_page = models.PositiveIntegerField("Страница автозагрузки", null=True, blank=True)
     pages = models.PositiveIntegerField("Страниц", default=0)
     total = models.PositiveIntegerField("Всего в источнике", default=0)
     created = models.PositiveIntegerField("Новых", default=0)
