@@ -35,6 +35,9 @@ class Tables:
         self.created = local(timezone.now())
         self.prescriptions = {rx.pk: rx for rx in report["prescriptions"]}
         self.courses = {rx.course_id: rx.course for rx in self.prescriptions.values()}
+        self.groups = {
+            pk: group for group in report["by_medicine"] for pk in group["prescription_ids"]
+        }
         self.weight = next(
             (n.weight_kg for n in reversed(report["notes"]) if n.weight_kg is not None), None
         )
@@ -71,21 +74,24 @@ class Tables:
         for m in self.report["by_medicine"]:
             yield m["name"], m["total"], m["taken"], m["skipped"], m["due"], m["percent"]
 
+    def medicine_name(self, rx):
+        return rx.medicine_name + self.groups.get(rx.pk, {}).get("suffix", "")
+
     def history(self, *, with_progress=False):
-        progress = {
-            pk: m["percent"] for m in self.report["by_medicine"] for pk in m["prescription_ids"]
-        }
         for _, entries in self.report["timeline"]:
             for event in entries:
                 if "row" in event:
                     row = event["row"]
                     rx = self.prescriptions[row.prescription_id]
                     values = (
-                        local(row.planned_at), rx.course.title, rx.medicine_name, rx.dose_text,
+                        local(row.planned_at), rx.course.title, self.medicine_name(rx), rx.dose_text,
                         row.label, local(row.actual_at), event["delay"], row.revision,
                         str(row.marked_by) if row.marked_by else "", local(row.marked_at),
                     )
-                    yield (*values, progress.get(rx.pk)) if with_progress else values
+                    if with_progress:
+                        yield (*values, self.groups.get(rx.pk, {}).get("percent"))
+                    else:
+                        yield values
 
     def notes(self):
         for note in self.report["notes"]:

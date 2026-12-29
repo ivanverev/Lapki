@@ -1,3 +1,4 @@
+import csv
 from datetime import date, time, timedelta
 from decimal import Decimal
 from html import escape
@@ -724,11 +725,15 @@ class FamilyTests(TestCase):
         self.assertEqual(self.c.end_date, DAY + timedelta(days=7))
 
     def test_progress_per_medicine_and_day_plan(self):
+        item = Medication.objects.create(external_uuid=uuid4(), name="Пример")
+        self.rx.medication = item
+        self.rx.save(update_fields=["medication"])
         row = self.publish()
         schedule.mark(row.pk, self.owner, "taken", NOW)
         for name, status in [(" пример ", "skipped"), ("Другой", "planned"), ("X", "cancelled")]:
             rx = self.c.prescriptions.create(
-                medicine_name=name, start_date=DAY, end_date=DAY, published_at=NOW
+                medicine_name=name, start_date=DAY, end_date=DAY, published_at=NOW,
+                medication=item if name.strip().casefold() == "пример" else None,
             )
             rx.intakes.create(planned_at=NOW, status=status)
         report = build_report(self.pet, DAY, DAY, self.c)
@@ -740,6 +745,66 @@ class FamilyTests(TestCase):
         self.assertContains(day, "Выполнение по препаратам")
         self.assertEqual(day.context["by_medicine"][0]["upcoming"], 1)
         self.assertContains(self.client.get(reverse("print_report", args=[self.pet.pk])), "50%")
+
+    def test_same_name_manual_and_catalog_ids_across_views_and_exports(self):
+        items = [Medication.objects.create(external_uuid=uuid4(), name="Пример") for _ in range(2)]
+        rows = []
+        for i, item in enumerate([None, None, items[0], items[1], items[0]]):
+            rx = self.c.prescriptions.create(
+                medicine_name="Пример", dose_text=f"Доза {i}", medication=item,
+                start_date=DAY, end_date=DAY, published_at=AT,
+            )
+            rows.append(rx.intakes.create(planned_at=AT + timedelta(hours=i)))
+        rows[0].prescription.intakes.create(planned_at=NOW + timedelta(seconds=1))
+        for row in rows[:4]:
+            schedule.mark(row.pk, self.family, "skipped")
+        for row in (rows[0], rows[2]):
+            schedule.correct_mark(
+                row.pk, self.owner, revision=0, reason="Поправка", status="taken", actual_at=NOW
+            )
+        schedule.close(rows[1].prescription_id)
+        deleted = self.pet.courses.create(title="Удалённый", start_date=DAY, end_date=DAY)
+        extra = deleted.prescriptions.create(
+            medicine_name="Пример", medication=items[0], start_date=DAY, end_date=DAY,
+            published_at=AT,
+        )
+        schedule.mark(extra.intakes.create(planned_at=NOW).pk, self.owner, "taken", NOW)
+        self.client.post(reverse("delete_course", args=[deleted.pk]), {
+            "confirm": "delete", "history": "yes",
+        })
+
+        today = self.client.get("/").context
+        self.assertEqual((today["taken"], today["total"]), (2, 6))
+        self.assertEqual([m["percent"] for m in today["by_medicine"]], [50, 0, 50, 0])
+        card = self.client.get(reverse("pet", args=[self.pet.pk])).context["medication_groups"]
+        by_id = {rx.pk: rx.percent for group in card.values() for rx in group}
+        self.assertEqual([by_id[r.prescription_id] for r in rows], [50, 0, 100, 0, 0])
+        self.assertNotIn(extra.pk, by_id)
+
+        params = {"start_date": DAY, "end_date": DAY}
+        page = self.client.get(reverse("report", args=[self.pet.pk]), params)
+        groups = page.context["by_medicine"]
+        self.assertEqual(page.context["percent"], 40)
+        self.assertEqual([m["percent"] for m in groups], [100, 0, 50, 0])
+        self.assertEqual([m["total"] for m in groups], [1, 1, 2, 1])
+        self.assertEqual(len({m["name"] for m in groups}), 4)
+        self.assertEqual(groups[2]["prescription_ids"], {rows[i].prescription_id for i in (2, 4)})
+        for ext in ("csv", "docx", "xlsx"):
+            url = reverse("export_report", args=[self.pet.pk, ext])
+            body = b"".join(self.client.get(url, params).streaming_content)
+            if ext == "csv":
+                text = body.decode("utf-8-sig")
+                records = list(csv.DictReader(StringIO(text), delimiter=";"))
+                self.assertEqual(
+                    [float(r["Выполнение по препарату, %"]) for r in records],
+                    [100, 0, 50, 0, 50, 100],
+                )
+            else:
+                with ZipFile(BytesIO(body)) as archive:
+                    xml = "word/document.xml" if ext == "docx" else "xl/sharedStrings.xml"
+                    text = archive.read(xml).decode()
+            for group in groups:
+                self.assertIn(group["name"], text)
 
     def test_local_midnight_exclusive_stop_and_course_filter(self):
         other = Course.objects.create(

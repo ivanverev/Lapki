@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from treatment.models import Course, Intake
-from treatment.services.reporting import medicine_progress
+from treatment.services.reporting import calculate_adherence, medicine_progress
 from treatment.services.schedule import midnight
 
 from . import accounts, messages, telegram
@@ -63,23 +63,28 @@ def ending_courses(pets, day):
     ).select_related("pet").distinct()
 
 
+def completion(taken, total, percent):
+    value = f"{percent:g}".replace(".", ",")
+    return f"{taken} из {total} ({value}%)"
+
+
 def statistics(rows, weekly, now):
-    groups = medicine_progress(rows, as_of=now if weekly else None)
-    taken = sum(m["taken"] for m in groups)
-    skipped = sum(m["skipped"] for m in groups)
-    due = sum(m["due"] for m in groups)
-    upcoming = sum(m["upcoming"] for m in groups)
-    total = taken + skipped + due
-    if total:
-        yield f"Выполнено {taken} из {total} ({100 * taken / total:.0f}%) · Пропущено {skipped} · Без отметки {due}"
-    if upcoming:
-        yield f"Предстоит сегодня · {upcoming}"
+    rows = list(rows)
+    groups = medicine_progress(rows, as_of=now)
+    summary = calculate_adherence(groups)
+    counts = summary["counts"]
+    if summary["total"]:
+        done = completion(counts["taken"], summary["total"], summary["percent"])
+        yield f"Выполнено {done} · Пропущено {counts['skipped']} · Без отметки {counts['due']}"
+    if not weekly:
+        upcoming = sum(row.status == Intake.Status.PLANNED and row.planned_at > now for row in rows)
+        if upcoming:
+            yield f"Предстоит сегодня · {upcoming}"
     for group in groups:
-        name = escape(group["name"])
-        count = group["total"] - group["upcoming"]
-        if count:
+        if group["total"]:
+            done = completion(group["taken"], group["total"], group["percent"])
             yield (
-                f"{escape(group['pet'].name)} · {name} — {group['taken']} из {count}"
+                f"{escape(group['pet'].name)} · {escape(group['name'])} — {done}"
                 f" · без отметки {group['due']}"
             )
 

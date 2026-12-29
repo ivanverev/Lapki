@@ -69,7 +69,7 @@ def xlsx_file(data, stream):
             "Медикаменты",
             ["Препарат", "Курс", "Доза", "С", "По", "График", "Указания", "Статус", "Закрыто"],
             [35, 30, 20, 17, 17, 36, 54, 22, 23],
-            ((rx.medicine_name, rx.course.title, rx.dose_text, rx.start_date, rx.end_date,
+            ((data.medicine_name(rx), rx.course.title, rx.dose_text, rx.start_date, rx.end_date,
               schedule_text(rx), rx.directions, rx.state, local(rx.closed_at))
              for rx in data.prescriptions.values()),
         )

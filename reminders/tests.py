@@ -415,6 +415,19 @@ class DigestTests(ReminderTestCase):
         self.assertIn("21.12 – 27.12", self.received()[-1]["text"])
         self.assertIn("50%", self.received()[-1]["text"])
 
+    def test_statistics_use_requested_cutoff_and_report_precision(self):
+        self.connect()
+        schedule.mark(self.row.pk, self.family, "taken", AT)
+        for minute in (1, 2):
+            self.rx.intakes.create(planned_at=AT + timedelta(minutes=minute))
+        rows = self.rx.intakes.all()
+        self.clock.return_value = AT + timedelta(hours=9)
+        lines = list(digests.statistics(rows, False, AT + timedelta(minutes=2)))
+        self.assertIn("Выполнено 1 из 3 (33,3%)", lines[0])
+        self.assertIn("Предстоит сегодня · 1", lines)
+        self.assertIn("1 из 3 (33,3%)", lines[-1])
+        self.assertIn("без отметки 2", lines[-1])
+
     def test_menu_toggles_and_revocation_before_delivery(self):
         account = self.connect(family=True)
         for n, action in enumerate(("digests", "on_morning", "off_morning", "on_evening"), 1):

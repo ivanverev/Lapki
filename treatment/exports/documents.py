@@ -62,7 +62,7 @@ def sections(data):
     for rx in data.prescriptions.values():
         state = rx.state + (" " + display(local(rx.closed_at)) if rx.closed_at else "")
         prescriptions.append((
-            f"{rx.medicine_name}\n{rx.course.title}", rx.dose_text,
+            f"{data.medicine_name(rx)}\n{rx.course.title}", rx.dose_text,
             f"{display(rx.start_date)} – {display(rx.end_date)}\n{state}",
             schedule_text(rx), rx.directions,
         ))

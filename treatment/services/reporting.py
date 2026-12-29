@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from statistics import median
@@ -99,7 +99,8 @@ def medicine_progress(rows, *, as_of=None):
             continue
         rx = row.prescription
         name = " ".join(rx.medicine_name.split())
-        key = (rx.course.pet_id, rx.medication_id or name.casefold())
+        # A manual name cannot establish identity, even within the same course.
+        key = (rx.course.pet_id, rx.medication_id, None if rx.medication_id else rx.pk)
         group = groups.setdefault(key, {
             "name": name, "pet": rx.course.pet, "taken": 0, "skipped": 0, "due": 0,
             "upcoming": 0, "prescription_ids": set(),
@@ -111,7 +112,13 @@ def medicine_progress(rows, *, as_of=None):
             group["due" if as_of else row.state] += 1
         else:
             group[row.status] += 1
-    for group in groups.values():
+    names = Counter((g["pet"].pk, g["name"].casefold()) for g in groups.values())
+    for (pet_id, medication_id, rx_id), group in groups.items():
+        group["suffix"] = ""
+        if names[pet_id, group["name"].casefold()] > 1:
+            source = f"каталог №{medication_id}" if medication_id else f"назначение №{rx_id}"
+            group["suffix"] = f" · {source}"
+            group["name"] += group["suffix"]
         total = sum(group[key] for key in ("taken", "skipped", "due", "upcoming"))
         group["total"] = total
         group["percent"] = round(100 * group["taken"] / total, 1) if total else None
