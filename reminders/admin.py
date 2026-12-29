@@ -1,6 +1,15 @@
 from django.contrib import admin
 
-from .models import BotUpdate, DispatchStatus, Pairing, Reminder, Subscription, TelegramAccount
+from .models import (
+    BotUpdate,
+    Digest,
+    DispatchStatus,
+    FamilyRule,
+    Pairing,
+    Reminder,
+    Subscription,
+    TelegramAccount,
+)
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -32,6 +41,39 @@ class AccountAdmin(ReadOnlyAdmin):
 class SubscriptionAdmin(ReadOnlyAdmin):
     list_display = ("account", "pet", "started_at")
     search_fields = ("account__user__username", "pet__name")
+
+
+@admin.register(Digest)
+class DigestAdmin(ReadOnlyAdmin):
+    list_display = ("user", "kind", "day", "due_at", "state", "attempts")
+    list_filter = ("kind", "state")
+    list_select_related = ("account__user",)
+    search_fields = ("account__user__username", "kind")
+    fields = ("user", "kind", "day", "due_at", "state", "next_try", "attempts")
+    readonly_fields = ("user",)
+
+    @admin.display(description="Получатель")
+    def user(self, obj):
+        return obj.account.user
+
+
+@admin.register(FamilyRule)
+class FamilyRuleAdmin(ReadOnlyAdmin):
+    list_display = ("pet", "primary_user", "backup_user", "delay_minutes", "started_at")
+    list_select_related = ("pet", "responsible__account__user", "backup__account__user")
+    search_fields = (
+        "pet__name", "responsible__account__user__username", "backup__account__user__username",
+    )
+    fields = list_display
+    readonly_fields = ("primary_user", "backup_user")
+
+    @admin.display(description="Ответственный")
+    def primary_user(self, obj):
+        return obj.responsible.account.user
+
+    @admin.display(description="Кого предупредить")
+    def backup_user(self, obj):
+        return obj.backup.account.user
 
 
 @admin.register(Reminder)

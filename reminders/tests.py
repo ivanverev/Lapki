@@ -6,7 +6,10 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
+from django.apps import apps
+from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import OperationalError
@@ -284,6 +287,52 @@ class LinkTests(ReminderTestCase):
         self.assertContains(self.client.get(self.url), "Рассылка не запускалась")
         delivery.dispatch()
         self.assertNotContains(self.client.get(self.url), "не запускалась")
+
+
+class ReminderAdminTests(ReminderTestCase):
+    def test_project_models_have_lists_and_search(self):
+        for app in ("pets", "treatment", "medications", "reminders"):
+            for model in apps.get_app_config(app).get_models():
+                with self.subTest(model=model):
+                    if model._meta.label == "medications.CatalogProposal":
+                        self.assertFalse(admin.site.is_registered(model))
+                        continue
+                    model_admin = admin.site.get_model_admin(model)
+                    self.assertTrue(model_admin.list_display)
+                    self.assertTrue(model_admin.search_fields)
+
+    def test_digest_and_rule_require_view_and_are_read_only_even_for_superuser(self):
+        account = self.connect()
+        rule = FamilyRule.objects.create(
+            pet=self.pet, responsible=account.subscriptions.get(),
+            backup=self.connect(family=True).subscriptions.get(),
+        )
+        digest = Digest.objects.create(
+            account=account, kind="morning", day=DAY, due_at=AT, next_try=AT,
+        )
+        self.owner.is_staff = True
+        self.owner.save()
+        for obj in (rule, digest):
+            name = obj._meta.model_name
+            base = f"admin:reminders_{name}_"
+            listing = reverse(base + "changelist")
+            detail = reverse(base + "change", args=[obj.pk])
+            self.assertEqual(self.client.get(listing).status_code, 403)
+            self.assertEqual(self.client.get(detail).status_code, 403)
+            self.owner.user_permissions.add(Permission.objects.get(
+                content_type__app_label="reminders", codename="view_" + name,
+            ))
+            self.assertEqual(self.client.get(listing, {"q": "owner"}).context["cl"].result_count, 1)
+            self.assertEqual(self.client.get(detail).status_code, 200)
+        self.owner.is_superuser = True
+        self.owner.save()
+        for obj in (rule, digest):
+            base = f"admin:reminders_{obj._meta.model_name}_"
+            self.assertEqual(self.client.get(reverse(base + "add")).status_code, 403)
+            for action in ("change", "delete"):
+                url = reverse(base + action, args=[obj.pk])
+                self.assertEqual(self.client.post(url, {"post": "yes"}).status_code, 403)
+            obj.refresh_from_db()
 
 
 class DigestTests(ReminderTestCase):
