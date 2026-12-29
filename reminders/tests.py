@@ -19,7 +19,16 @@ from treatment.models import Course, Intake, Prescription, PrescriptionSlot
 from treatment.services import schedule
 
 from . import accounts, bot, delivery, digests, messages, telegram
-from .models import BotUpdate, DispatchStatus, Pairing, Reminder, Subscription, TelegramAccount
+from .models import (
+    BotUpdate,
+    Digest,
+    DispatchStatus,
+    FamilyRule,
+    Pairing,
+    Reminder,
+    Subscription,
+    TelegramAccount,
+)
 
 DAY = date(2026, 12, 21)
 AT = schedule.midnight(DAY) + timedelta(minutes=5)
@@ -374,6 +383,79 @@ class FamilyAlertTests(ReminderTestCase):
         bot.handle_update(callback(alert, "confirm_taken", 2))
         self.row.refresh_from_db()
         self.assertEqual(self.row.marked_by, self.family)
+
+    def start_before_intake(self):
+        self.clock.return_value = AT - timedelta(minutes=5)
+        self.client.post(self.settings_url, self.fields)
+
+    def dispatch_twice_at(self, minutes):
+        self.clock.return_value = AT + timedelta(minutes=minutes)
+        delivery.dispatch()
+        delivery.dispatch()
+        return [m["chat_id"] for m in self.received()]
+
+    def test_outage_preserves_independent_backup_window(self):
+        self.start_before_intake()
+        self.assertEqual(self.dispatch_twice_at(30), [2002])
+        text = self.received()[0]["text"]
+        self.assertIn("Нет отметки", text)
+        self.assertIn("Уточните", text)
+        self.assertNotIn("доставлено", text.lower())
+        self.assertFalse(Reminder.objects.filter(subscription=self.primary).exists())
+
+    def test_both_grace_periods_include_last_minute(self):
+        self.start_before_intake()
+        self.assertEqual(self.dispatch_twice_at(15), [1001])
+        self.assertEqual(self.dispatch_twice_at(45), [1001, 2002])
+
+    def test_outage_after_both_windows(self):
+        self.start_before_intake()
+        self.assertEqual(self.dispatch_twice_at(46), [])
+
+    def test_pause_only_affects_responsible_person(self):
+        self.start_before_intake()
+        accounts.set_enabled(self.primary.account, False)
+        self.assertEqual(self.dispatch_twice_at(0), [])
+        self.assertEqual(self.dispatch_twice_at(30), [2002])
+
+    def test_disconnecting_responsible_cancels_alert(self):
+        self.enable()
+        self.primary.account.delete()
+        self.assertEqual(self.dispatch_twice_at(30), [1001])
+        self.assertFalse(FamilyRule.objects.exists())
+
+    def test_another_member_marks_before_alert(self):
+        self.enable()
+        PetAccess.objects.create(user=self.other, pet=self.pet)
+        schedule.mark(self.row.pk, self.other, "taken", AT)
+        self.assertEqual(self.dispatch_twice_at(30), [1001])
+
+    def test_delay_change_before_worker_does_not_send_immediate_backup(self):
+        self.start_before_intake()
+        self.clock.return_value = AT + timedelta(minutes=1)
+        self.client.post(self.settings_url, {**self.fields, "delay_minutes": 10})
+        for minute in (1, 10, 30):
+            self.assertEqual(self.dispatch_twice_at(minute), [1001])
+        self.assertEqual(self.dispatch_twice_at(480), [1001, 1001])
+        self.assertEqual(self.dispatch_twice_at(490), [1001, 1001, 2002])
+
+    def test_delay_change_after_dispatch_only_applies_to_next_intake(self):
+        self.enable()
+        self.clock.return_value += timedelta(minutes=1)
+        self.client.post(self.settings_url, {**self.fields, "delay_minutes": 10})
+        for minute in (1, 10, 30):
+            self.assertEqual(self.dispatch_twice_at(minute), [1001])
+        self.assertEqual(self.dispatch_twice_at(490), [1001, 1001, 2002])
+
+    def test_revoking_responsible_access_during_outage_cancels_backup(self):
+        self.clock.return_value = AT - timedelta(minutes=1)
+        self.client.post(self.settings_url, {
+            **self.fields, "responsible": self.backup.pk, "backup": self.primary.pk,
+        })
+        self.clock.return_value = AT + timedelta(minutes=2)
+        self.access.delete()
+        self.assertEqual(self.dispatch_twice_at(2), [])
+        self.assertEqual(self.dispatch_twice_at(30), [])
 
     def test_shared_skip_prevents_alert(self):
         self.enable()

@@ -58,6 +58,8 @@ class Subscription(models.Model):
     # Revoking family access also removes that member's subscription and buttons.
     access = models.ForeignKey(PetAccess, on_delete=models.CASCADE, null=True)
     started_at = models.DateTimeField(default=timezone.now)
+    # Keep the cancellation boundary even if the worker has not queued the alert yet.
+    skip_through = models.DateTimeField(null=True, editable=False)
 
     class Meta:
         constraints = [
@@ -81,6 +83,8 @@ class FamilyRule(models.Model):
     )
 
     class Meta:
+        verbose_name = "правило семейных уведомлений"
+        verbose_name_plural = "Правила семейных уведомлений"
         constraints = [
             models.CheckConstraint(
                 condition=~models.Q(responsible=models.F("backup")), name="different_family_members"
@@ -122,6 +126,11 @@ class Reminder(models.Model):
 
 @receiver(pre_delete, sender=FamilyRule)
 def cancel_family_alerts(sender, instance, using, **kwargs):
+    # Otherwise a delayed worker could send an ordinary reminder to the former
+    # backup during the 15-minute window, bypassing the cancelled family rule.
+    Subscription.objects.using(using).filter(pk=instance.backup_id).update(
+        skip_through=timezone.now()
+    )
     # Keep sent receipts and deduplication keys if either member unsubscribes.
     Reminder.objects.using(using).filter(
         family_rule=instance, state=Reminder.State.PENDING
@@ -151,6 +160,8 @@ class Digest(models.Model):
     state = models.CharField(max_length=10, choices=Reminder.State, default=Reminder.State.PENDING)
 
     class Meta:
+        verbose_name = "сводка Telegram"
+        verbose_name_plural = "Сводки Telegram"
         constraints = [
             models.UniqueConstraint(fields=["account", "kind", "day"], name="one_daily_digest"),
         ]

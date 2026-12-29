@@ -37,10 +37,12 @@ def enqueue(now):
             rule_start=F(rule + "__started_at"),
             delay=F(rule + "__delay_minutes"),
             subscribed=F(path + "__started_at"),
+            skip_through=F(path + "__skip_through"),
             enabled=F(path + "__account__enabled_since"),
             active=F(path + "__account__user__is_active"),
         )
         .filter(active=True, subscribed__lte=F("planned_at"), enabled__lte=F("planned_at"))
+        .filter(Q(skip_through=None) | Q(planned_at__gt=F("skip_through")))
         .filter(
             Q(planned_at__gte=now - GRACE)
             | Q(backup_id=F("recipient"), rule_start__lte=F("planned_at"))
