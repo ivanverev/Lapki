@@ -1,6 +1,42 @@
 from django import forms
+from django.core.exceptions import ValidationError
+from PIL import Image
 
-from .models import SPECIES, Medication, species_choices
+from .models import SPECIES, CatalogProposal, Medication, species_choices
+from .photos import thumbnail, validate_source
+
+
+class ProposalForm(forms.ModelForm):
+    url = forms.URLField(
+        label="Ссылка на препарат",
+        required=False,
+        max_length=1000,
+        assume_scheme="https",
+        validators=[validate_source],
+    )
+    picture = forms.FileField(
+        label="Фото упаковки",
+        required=False,
+        help_text="JPG, PNG или WebP до 5 МБ. Используйте своё фото без личных данных.",
+        widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+    )
+
+    class Meta:
+        model = CatalogProposal
+        fields = ("name", "producer", "form", "strength", "package", "url")
+
+    def clean_picture(self):
+        picture = self.cleaned_data["picture"]
+        if not picture:
+            return None
+        if picture.size > 5_000_000:
+            raise ValidationError("Файл больше 5 МБ.")
+        try:
+            return thumbnail(picture)
+        except (ValueError, OSError, Image.DecompressionBombError, SyntaxError) as exc:
+            raise ValidationError(
+                "Выберите статичное изображение JPG, PNG или WebP до 40 Мп."
+            ) from exc
 
 
 class Filters(forms.Form):

@@ -1,14 +1,22 @@
+import hashlib
+
+from django.contrib import messages
 from django.core.paginator import Paginator
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
-from django.views.decorators.http import require_GET
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import cache_control
+from django.views.decorators.http import require_GET, require_http_methods, require_safe
 from django.views.decorators.vary import vary_on_headers
 
-from .forms import Filters
-from .models import SPECIES, Medication, SyncRun
+from .forms import Filters, ProposalForm
+from .models import SPECIES, CatalogProposal, Medication, SyncRun
+from .photos import IDENTITY, directory, photo_for, photo_index
 from .presentation import summary
+from .proposals import submit
 
 SUMMARY = (
+    "from_registry",
     "name",
     "form",
     "strength",
@@ -28,10 +36,21 @@ SUMMARY = (
 @vary_on_headers("X-Requested-With")
 def catalog(request):
     filters = Filters(request.GET)
-    items = filters.results().only("name", "is_current", "expires")
+    items = filters.results().only(
+        "external_uuid",
+        *IDENTITY,
+        "is_current",
+        "expires",
+        "illustration",
+        "layouts",
+        "from_registry",
+    )
     page = Paginator(items, 16).get_page(request.GET.get("page"))
+    index = photo_index()
+    for item in page:
+        item.photo = photo_for(item, index)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return render(request, "medications/results.html", {"page": page})
+        return render(request, "medications/results.html", {"page": page, "partial": True})
     return render(
         request,
         "medications/list.html",
@@ -44,6 +63,40 @@ def catalog(request):
             ).first(),
             "page": page,
             "empty": not page.paginator.count and not Medication.objects.exists(),
+        },
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def propose(request):
+    history = CatalogProposal.objects.filter(author=request.user).select_related("medication")
+    form = ProposalForm(
+        request.POST if request.method == "POST" else None,
+        request.FILES or None,
+        initial={"name": request.GET.get("name", "")[:300]},
+    )
+    if form.is_valid():
+        if history.filter(state=CatalogProposal.State.PENDING).count() >= 10:
+            form.add_error(None, "У вас уже 10 предложений на проверке.")
+        else:
+            _, created = submit(form, request.user)
+            if created:
+                messages.success(
+                    request,
+                    "Предложение отправлено. В назначении уже можно ввести название вручную.",
+                )
+            else:
+                messages.info(request, "Вы уже отправляли это предложение.")
+            return redirect("medication_propose")
+    return render(
+        request,
+        "medications/propose.html",
+        {
+            "section": "medications",
+            "title": "Предложить препарат",
+            "form": form,
+            "back": reverse("medications"),
+            "history": history.order_by("-pk")[:10],
         },
     )
 
@@ -81,9 +134,28 @@ def detail(request, pk):
             "section": "medications",
             "title": item.name,
             "item": item,
+            "photo": photo_for(item, photo_index()),
             "blocks": blocks,
         },
     )
+
+
+@require_safe
+@cache_control(private=True, max_age=86400)
+def medication_photo(request, pk, digest):
+    item = get_object_or_404(
+        Medication.objects.only("external_uuid", *IDENTITY, "illustration", "layouts"), pk=pk
+    )
+    photo = photo_for(item, photo_index())
+    if not photo or digest != photo["digest"]:
+        raise Http404
+    try:
+        data = (directory() / f"{digest}.webp").read_bytes()
+    except OSError as exc:
+        raise Http404 from exc
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise Http404
+    return HttpResponse(data, content_type="image/webp")
 
 
 @require_GET

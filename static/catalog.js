@@ -2,6 +2,15 @@
 
 (() => {
   const form = document.querySelector(".med-catalog");
+  if (!form) {
+    const photo = document.querySelector(".med-package img");
+    if (photo) {
+      const hide = () => photo.closest("figure")?.remove();
+      photo.addEventListener("error", hide, { once: true });
+      if (photo.complete && !photo.naturalWidth) hide();
+    }
+    return;
+  }
   const search = form.querySelector('input[type="search"]');
   const filters = form.querySelector(".med-filters");
   const selects = [...filters.querySelectorAll("select")];
@@ -59,6 +68,26 @@
       }, { rootMargin: "0px 0px 450px" })
     : null;
 
+  function showPhoto(frame) {
+    const img = frame.querySelector("img[data-photo-src]");
+    if (!img) return;
+    img.onload = () => img.classList.remove("med-loading");
+    img.onerror = () => img.remove();
+    img.src = img.dataset.photoSrc;
+    delete img.dataset.photoSrc;
+  }
+
+  // Observe the fixed-size frame, so a failed image never shifts the grid.
+  const photos = "IntersectionObserver" in window
+    ? new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          photos.unobserve(entry.target);
+          if (entry.target.isConnected) showPhoto(entry.target);
+        }
+      }, { rootMargin: "200px 0px" })
+    : null;
+
   function indexCards(container) {
     for (const card of container.querySelectorAll(".med-card")) {
       if (seen.has(card.dataset.id)) {
@@ -66,7 +95,11 @@
         continue;
       }
       seen.add(card.dataset.id);
-      for (const img of card.querySelectorAll("img")) img.loading = "lazy";
+      const img = card.querySelector("img[data-photo-src]");
+      if (img) {
+        if (photos) photos.observe(img.parentElement);
+        else showPhoto(img.parentElement);
+      }
     }
   }
 
@@ -161,6 +194,7 @@
     clearTimeout(timer);
     controller?.abort();
     observer?.disconnect();
+    photos?.disconnect();
     controller = restore = null;
     seen.clear();
     list.hidden = more.hidden = error.hidden = true;

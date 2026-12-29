@@ -6,6 +6,7 @@
   const id = document.getElementById("id_medication");
   const all = document.getElementById("med-all");
   const status = document.getElementById("med-status");
+  const propose = document.getElementById("med-propose");
   const results = document.getElementById("med-results");
   const choice = document.getElementById("med-choice");
   let timer, controller;
@@ -14,6 +15,7 @@
     clearTimeout(timer);
     controller?.abort();
     status.textContent = "";
+    propose.hidden = true;
     results.replaceChildren();
   }
 
@@ -48,6 +50,10 @@
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (signal.aborted) return;
+      if (!data.results.length) {
+        propose.search = new URLSearchParams({ name: q });
+        propose.hidden = false;
+      }
       status.textContent = data.results.length
         ? "Найдено вариантов · " + data.results.length
         : "Нет совпадений. " + (all && !all.checked ? "Попробуйте поиск по всем видам." : "Можно оставить своё название.");

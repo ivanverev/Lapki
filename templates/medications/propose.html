@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="narrow stack">
+    <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Медикаменты</a>
+    <h1>Предложить препарат</h1>
+    <p>Пока мы проверяем карточку, введите название в назначении вручную. После одобрения данные и фото появятся в общем каталоге.</p>
+    {% if history %}
+      <div class="panel stack">
+        <h2>Мои предложения</h2>
+        {% for entry in history %}
+          <div>
+            {% if entry.medication %}<a href="{% url 'medication' entry.medication_id %}">{{ entry.name }}</a>{% else %}{{ entry.name }}{% endif %}
+            <small> · {{ entry.get_state_display }} · {{ entry.created|date:"d.m.Y" }}</small>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <form class="panel stack" method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      <small>Обязательно только название. Форма выпуска и фасовка помогут найти нужный вариант.</small>
+      {{ form.as_div }}
+      <div class="actions">
+        <button type="submit" class="primary" data-save>Отправить на проверку</button>
+        <a class="btn" href="{{ back }}">К каталогу</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

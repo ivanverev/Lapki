@@ -5,6 +5,7 @@
     <label class="mt-2"><input type="checkbox" id="med-all"> Искать по всем видам животных</label>
   {% endif %}
   <div id="med-status" role="status"></div>
+  <a id="med-propose" href="{% url 'medication_propose' %}" target="_blank" rel="noopener" hidden>Предложить препарат ↗</a>
   <div id="med-results" role="group" aria-label="Подсказки из каталога"></div>
   <div id="med-choice" class="notice" {% if not selected %}hidden{% endif %}>
     <a target="_blank" rel="noopener" {% if selected %}href="{{ selected.url }}"{% endif %}>Карточка препарата ↗</a>
@@ -14,4 +15,4 @@
     <button type="button" class="mt-2">Ввести вручную</button>
   </div>
 </div>
-<script defer src="{% static 'medications.js' %}"></script>
+<script defer src="{% static 'medications.js' %}?v=propose"></script>

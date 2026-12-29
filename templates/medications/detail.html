@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% load static tz %}
-{% block styles %}<link rel="stylesheet" href="{% static 'medications.css' %}?v=theme2">{% endblock %}
+{% block styles %}
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=photos1">
+  {% if photo %}<script defer src="{% static 'catalog.js' %}?v=photos1"></script>{% endif %}
+{% endblock %}
 {% block content %}
   <div class="med-detail">
     <a class="back" href="{% url 'medications' %}{% querystring %}">{% icon 'arrow-left' %} Медикаменты</a>
@@ -11,11 +14,20 @@
     <div class="stack">
       <div class="notice">
         <strong>Целевые виды животных</strong>
-        <div>{{ item.species|join:", "|default:"Виды животных в реестре не указаны." }}</div>
+        <div>{{ item.species|join:", "|default:"Нет сведений о видах животных." }}</div>
         {% include "medications/notice.html" %}
       </div>
       {% for title, fields in blocks %}
         <section class="panel">
+          {% if forloop.first and photo %}
+            <figure class="med-package">
+              <img src="{{ photo.url }}" alt="{{ photo.caption }} — {{ item.name }}" decoding="async">
+              <figcaption>
+                {% if photo.source %}<a href="{{ photo.source }}" target="_blank" rel="noopener noreferrer">{{ photo.caption }} ↗</a>{% else %}{{ photo.caption }}{% endif %}
+                <small>Дизайн, дозировка и фасовка могут отличаться.</small>
+              </figcaption>
+            </figure>
+          {% endif %}
           <h2>{{ title }}</h2>
           <dl>
             {% for label,value in fields %}
@@ -26,6 +38,7 @@
         </section>
       {% endfor %}
       <section class="panel stack">
+        {% if item.from_registry %}
         <h2>Оригинальная инструкция</h2>
         {% for doc in item.instructions %}
           <div>{{ doc.name|default:"Инструкция" }}{% if doc.language %} · {{ doc.language }}{% endif %}{% if doc.date %} · {{ doc.date }}{% endif %}</div>
@@ -36,6 +49,11 @@
         </div>
         <small>Изменено в реестре · {{ item.updated_at|timezone:"Europe/Moscow"|date:"d.m.Y"|default:"Нет сведений" }}<br>
           Загружено в «Лапки» · {{ item.synced_at|date:"d.m.Y H:i" }}</small>
+        {% else %}
+          <h2>Источник</h2>
+          {% if item.reference %}<a href="{{ item.reference }}" target="_blank" rel="noopener noreferrer">Страница препарата ↗</a>{% else %}<p>Предложение пользователя</p>{% endif %}
+          <small>Добавлено в «Лапки» · {{ item.synced_at|date:"d.m.Y H:i" }}</small>
+        {% endif %}
       </section>
     </div>
   </div>

@@ -1,22 +1,23 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=scroll1">
-  {% if not empty %}<script defer src="{% static 'catalog.js' %}?v=scroll1"></script>{% endif %}
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=photos1">
+  {% if not empty %}<script defer src="{% static 'catalog.js' %}?v=photos1"></script>{% endif %}
 {% endblock %}
 {% block content %}
   {% if empty %}
     <header><h1>Медикаменты</h1></header>
     <section class="panel stack">
       <h2>{% icon 'pill' %} Каталог пока пуст</h2>
-      <p>Препараты появятся после первой загрузки из реестра. В назначении можно ввести название вручную.</p>
+      <p>В назначении можно ввести название вручную или предложить препарат для общего каталога.</p>
+      <a href="{% url 'medication_propose' %}">Предложить препарат</a>
       <div><a class="btn" href="{% url 'pets' %}">К питомцам {% icon 'chevron-right' %}</a></div>
     </section>
   {% else %}
     <form class="med-catalog" action="{% url 'medications' %}" method="get" autocomplete="off">
       <div class="med-heading">
         <h1>Медикаменты</h1>
-        <span class="muted">Ветеринарные препараты из реестра «Гален»</span>
+        <a href="{% url 'medication_propose' %}">Предложить препарат</a>
       </div>
       <div class="med-search">
         <label class="visually-hidden" for="{{ filters.q.id_for_label }}">{{ filters.q.label }}</label>

@@ -5,11 +5,11 @@
       {% for m in page %}
         <a class="med-card" data-id="{{ m.pk }}" href="{% url 'medication' m.pk %}{% querystring page=None %}">
           <span class="med-photo" aria-hidden="true">
-            <svg class="icon" viewBox="0 0 24 24">
-              <rect x="3" y="3" width="18" height="18" rx="3"/>
-              <circle cx="8.5" cy="8.5" r="1.7"/>
-              <path d="m4 18 5-5 3 3 4-5 5 5"/>
-            </svg>
+            {% icon 'pill' %}
+            {% if m.photo %}
+              <img class="med-loading" data-photo-src="{{ m.photo.url }}" loading="lazy" decoding="async" alt="">
+              {% if not partial %}<noscript><img src="{{ m.photo.url }}" alt=""></noscript>{% endif %}
+            {% endif %}
           </span>
           <strong>{{ m.name }}</strong>
           {% if m.warning %}<small class="med-warning">{{ m.warning }}</small>{% endif %}
@@ -23,6 +23,6 @@
       </div>
     </noscript>
   {% else %}
-    <p class="empty">Ничего не найдено. Измените запрос или <a data-med-reset href="{% url 'medications' %}">сбросьте фильтры</a>.</p>
+    <p class="empty">Ничего не найдено. <a data-med-reset href="{% url 'medications' %}">Сбросить фильтры</a> или <a href="{% url 'medication_propose' %}?name={{ request.GET.q|urlencode }}">предложить препарат</a>.</p>
   {% endif %}
 </section>
