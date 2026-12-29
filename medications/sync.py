@@ -22,7 +22,7 @@ def start_run(dry_run):
         raise RegistryError("Синхронизация уже выполняется.") from exc
 
 
-def collect(run, max_pages, delay, fetch):
+def collect(run, max_pages, delay, fetch, progress):
     catalog = {}
     page = last = 1
     while page <= last and (max_pages is None or page <= max_pages):
@@ -38,6 +38,8 @@ def collect(run, max_pages, delay, fetch):
         except RegistryError as exc:
             raise RegistryError(f"Страница {page}. {exc}") from exc
         run.pages = page
+        if progress:
+            progress(f"Гален · страница {page} из {last} · записей {len(catalog)}")
         page += 1
     return catalog
 
@@ -50,7 +52,8 @@ def apply_catalog(run, catalog, preview):
     fields = [
         f.name
         for f in Medication._meta.concrete_fields
-        if f.name not in ("id", "external_uuid", "synced_at")
+        if f.name
+        not in ("id", "external_uuid", "synced_at", "illustration", "reference", "from_registry")
     ]
     new, changed, unchanged = [], [], []
     now = timezone.now()
@@ -59,6 +62,8 @@ def apply_catalog(run, catalog, preview):
         item.synced_at = now
         if not old:
             new.append(item)
+        elif not old.from_registry:
+            raise RegistryError("UUID совпал с локальной карточкой.")
         elif old.updated_at and not item.updated_at:
             raise RegistryError("В обновляемой записи отсутствует прежняя дата изменения.")
         elif old.updated_at and item.updated_at and item.updated_at < old.updated_at:
@@ -83,10 +88,10 @@ def apply_catalog(run, catalog, preview):
     run.save()
 
 
-def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=None):
+def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
     run = start_run(dry_run)
     try:
-        catalog = collect(run, max_pages, delay, fetch or client.fetch)
+        catalog = collect(run, max_pages, delay, fetch or client.fetch, progress)
         apply_catalog(run, catalog, preview)
     except (Exception, KeyboardInterrupt) as exc:
         error = str(exc) if isinstance(exc, RegistryError) else type(exc).__name__

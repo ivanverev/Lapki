@@ -26,6 +26,8 @@ class MedicationAdmin(HistoryAdmin):
 
     @admin.display(description="Источник")
     def source(self, item):
+        if not item.from_registry:
+            return "Вне реестра"
         return format_html('<a href="{}">Гален</a>', item.source_url)
 
     def get_search_results(self, request, queryset, search_term):

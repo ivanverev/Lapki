@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -23,6 +24,10 @@ class MedicationQuerySet(models.QuerySet):
 
 class Medication(models.Model):
     external_uuid = models.UUIDField("UUID записи", unique=True)
+    from_registry = models.BooleanField("Из реестра", default=True)
+    reference = models.URLField("Источник вне реестра", max_length=1000, blank=True)
+    layouts = models.JSONField("Макеты упаковки", default=list, blank=True)
+    illustration = models.JSONField("Изображение", default=dict, blank=True)
     source_id = models.UUIDField("ID карточки", null=True, blank=True)
     name = models.CharField("Торговое наименование", max_length=512, db_index=True)
     chemical_name = models.TextField("МНН или химическое название", blank=True)
@@ -85,10 +90,14 @@ class Medication(models.Model):
 
     @property
     def source_url(self):
+        if not self.from_registry:
+            return self.reference
         return f"{REGISTRY}/{self.source_id}" if self.source_id else REGISTRY
 
     @property
     def warning(self):
+        if not self.from_registry:
+            return "Добавлено вне реестра. Регистрация не подтверждена."
         if self.is_current is False:
             return "Регистрация не действует или приостановлена. Проверьте статус в реестре."
         if self.expires and self.expires < timezone.localdate():
@@ -143,3 +152,29 @@ class SyncRun(models.Model):
     @property
     def processed(self):
         return self.created + self.updated + self.unchanged
+
+
+class CatalogProposal(models.Model):
+    class State(models.TextChoices):
+        PENDING = "pending", "На проверке"
+        ACCEPTED = "accepted", "Добавлено"
+        REJECTED = "rejected", "Отклонено"
+
+    key = models.CharField(max_length=64, unique=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    source = models.CharField(max_length=30, default="user")
+    name = models.CharField("Название", max_length=300)
+    producer = models.CharField("Производитель", max_length=250, blank=True)
+    form = models.CharField("Форма выпуска", max_length=150, blank=True)
+    strength = models.CharField("Дозировка выпуска", max_length=150, blank=True)
+    package = models.CharField("Фасовка", max_length=150, blank=True)
+    url = models.URLField("Страница препарата", max_length=1000, blank=True)
+    digest = models.CharField(max_length=64, blank=True)
+    state = models.CharField(max_length=12, choices=State, default=State.PENDING)
+    medication = models.ForeignKey(Medication, null=True, on_delete=models.PROTECT)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pk"]
+        verbose_name = "предложение для каталога"
+        verbose_name_plural = "Предложения для каталога"

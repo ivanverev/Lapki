@@ -65,6 +65,23 @@ def instruction(item):
     }
 
 
+def package_layouts(product):
+    # A registry entry may contain several sizes, and also PDF documents.
+    ids = []
+    for field in ("secondaryLayoutList", "layoutList"):
+        for layout in product.get(field) or []:
+            file = layout.get("file") if isinstance(layout, dict) else None
+            if not isinstance(file, dict):
+                continue
+            if not str(file.get("name")).lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                continue
+            try:
+                ids.append(str(UUID(str(file.get("id")))))
+            except ValueError:
+                continue
+    return list(dict.fromkeys(ids))
+
+
 def country_name(product):
     country = product.get("originCountry")
     if label(country):
@@ -157,6 +174,7 @@ def normalize(entry):
         expires=parse_date(entry.get("endValidityDate")),
         updated_at=parse_date(entry.get("updateDate"), timestamp=True),
         instructions=[instruction(row) for row in rows(product.get("instructionList"))],
+        layouts=package_layouts(product),
         **{field: string(product.get(key)) for field, key in TEXT_FIELDS.items()},
     )
     item.prepare_search()
