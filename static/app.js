@@ -1,7 +1,7 @@
 "use strict";
 
 function protectSaveButton(button) {
-  const label = button.textContent;
+  button.dataset.saveLabel = button.textContent;
   button.form.addEventListener("submit", event => {
     if (event.defaultPrevented) return;
     if (button.disabled) {
@@ -11,11 +11,14 @@ function protectSaveButton(button) {
     button.disabled = true;
     button.textContent = "Сохранение…";
   });
-  window.addEventListener("pageshow", () => {
-    button.disabled = false;
-    button.textContent = label;
-  });
 }
+
+window.addEventListener("pageshow", () => {
+  document.querySelectorAll("button[data-save-label]").forEach(button => {
+    button.disabled = false;
+    button.textContent = button.dataset.saveLabel;
+  });
+});
 
 function restoreSubmissionId(field) {
   // При возврате назад браузер может восстановить текст в заново загруженной форме.
@@ -56,8 +59,22 @@ function chartPalette(traces, dark) {
   };
 }
 
+function setupForms(root) {
+  root.querySelectorAll("button[data-save]").forEach(protectSaveButton);
+  const time = root.querySelector("#id_actual_at");
+  if (!time) return;
+  const update = () => {
+    const skip = root.querySelector('input[name=status]:checked')?.value === "skipped";
+    time.disabled = skip;
+    time.parentElement.hidden = skip;
+  };
+  root.querySelectorAll('input[name=status]').forEach(r => r.onchange = update);
+  update();
+}
+
+document.addEventListener("intake:updated", event => setupForms(event.target));
 document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll("button[data-save]").forEach(protectSaveButton);
+  setupForms(document);
   const submissionId = document.querySelector('input[name="submission_id"]');
   if (submissionId) restoreSubmissionId(submissionId);
   const courses = document.querySelector("#calendar-courses");
@@ -144,16 +161,6 @@ document.addEventListener("DOMContentLoaded", () => {
       total.value = Number(total.value) + 1;
       slots.lastElementChild.querySelector("select").focus();
     };
-  }
-  const time = document.querySelector("#id_actual_at");
-  if (time) {
-    const update = () => {
-      const skip = document.querySelector('input[name=status]:checked')?.value === "skipped";
-      time.disabled = skip;
-      time.parentElement.hidden = skip;
-    };
-    document.querySelectorAll('input[name=status]').forEach(r => r.onchange = update);
-    update();
   }
   document.querySelector("#print")?.addEventListener("click", () => window.print());
   const data = document.querySelector("#charts");

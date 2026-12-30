@@ -1252,6 +1252,8 @@ class BotTests(ReminderTestCase):
         self.assertEqual(self.row.status, "planned")
 
     def test_confirm_taken_from_bot_and_sync_other_chat(self):
+        url = reverse("intake_state", args=[self.row.pk])
+        version = self.client.get(url).json()["version"]
         self.connect()
         self.connect(family=True)
         delivery.dispatch()
@@ -1273,6 +1275,11 @@ class BotTests(ReminderTestCase):
         self.assertTrue(any("Выполнен" in m["text"] and m["chat_id"] == 1001 for m in edited))
         self.assertEqual(len(self.received("answerCallbackQuery")), 4)
         self.assertContains(self.client.get(reverse("intake", args=[self.row.pk])), "family")
+        state = self.client.get(url, headers={"X-Intake-Version": version}).json()
+        self.assertEqual(
+            (state["status"], state["marked_by"], state["revision"]), ("taken", "family", 0)
+        )
+        self.assertNotIn("Сохранить отметку", state["html"])
 
     def test_skip_and_replayed_update_do_not_overwrite(self):
         item = self.send()

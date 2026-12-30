@@ -1,0 +1,148 @@
+"use strict";
+
+(() => {
+  const intake = document.getElementById("intake");
+  const card = document.getElementById("intake-card");
+  const message = document.getElementById("intake-message");
+  const retry = document.getElementById("intake-retry");
+  const interval = 3000;
+  let lastCheck = new Date();
+  let timer, pending;
+  let stopped = false;
+
+  function announce(text) {
+    if (message.textContent === text) return;
+    message.classList.toggle("notice", Boolean(text));
+    message.textContent = text;
+  }
+
+  function lock(value) {
+    const save = card.querySelector("[data-save]");
+    if (save) {
+      save.disabled = value;
+      save.classList.toggle("opacity-50", value);
+    }
+  }
+
+  function unavailable() {
+    lock(true);
+    retry.hidden = false;
+    const time = lastCheck.toLocaleString("ru-RU", { timeZone: "Asia/Yekaterinburg" });
+    announce("Не удалось обновить приём. Последняя проверка — " + time +
+      " (Екатеринбург). Перед сохранением проверьте статус ещё раз.");
+  }
+
+  function replaceCard(html, notice) {
+    const moveFocus = card.contains(document.activeElement) || document.querySelector("dialog[open]") ||
+      document.activeElement === retry;
+    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+    card.innerHTML = html;
+    const reminders = card.querySelector("template[data-reminders-label]");
+    const badge = reminders?.content.querySelector(".bell-count");
+    for (const link of document.querySelectorAll(".reminders-link")) {
+      link.querySelector(".bell-count")?.remove();
+      if (badge) link.append(badge.cloneNode(true));
+      if (link.hasAttribute("aria-label")) {
+        link.setAttribute("aria-label", reminders?.dataset.remindersLabel || "Напоминания");
+      }
+    }
+    reminders?.remove();
+    card.dispatchEvent(new Event("intake:updated", { bubbles: true }));
+    announce(notice);
+    if (moveFocus) message.focus();
+  }
+
+  function denyAccess() {
+    stopped = true;
+    retry.hidden = true;
+    replaceCard("", "Приём недоступен. Проверьте вход в аккаунт и доступ к питомцу.");
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    pending?.abort();
+    pending = null;
+  }
+
+  function schedule() {
+    if (!stopped && !document.hidden) timer = setTimeout(check, interval);
+  }
+
+  async function check() {
+    if (stopped || document.hidden || pending) return;
+    clearTimeout(timer);
+    const request = new AbortController();
+    pending = request;
+    const timeout = setTimeout(() => request.abort(), 5000);
+    try {
+      const response = await fetch(intake.dataset.stateUrl, {
+        cache: "no-store",
+        redirect: "manual",
+        headers: { "X-Intake-Version": intake.dataset.version },
+        signal: request.signal
+      });
+      if (pending !== request) return;
+      // LoginRequiredMiddleware redirects expired sessions to the login page.
+      if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) {
+        denyAccess();
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (pending !== request) return;
+      if (String(data.viewer) !== document.body.dataset.user) {
+        denyAccess();
+        return;
+      }
+      if (data.version !== intake.dataset.version) {
+        if (!data.html) throw new Error();
+        const author = data.marked_by ? " · " + data.marked_by : "";
+        const action = data.revision ? "Отметка исправлена. " : "Приём обновлён. ";
+        const time = data.actual_at ? " · " + data.actual_at.slice(11, 16) : "";
+        const notice = data.archived ? "Курс удалён. Приём доступен только для чтения." :
+          action + data.label + time + author;
+        replaceCard(data.html, notice);
+        intake.dataset.version = data.version;
+      } else if (!retry.hidden) {
+        announce("Статус проверен. " + data.label);
+      }
+      lastCheck = new Date();
+      retry.hidden = true;
+      lock(false);
+    } catch {
+      if (pending === request) unavailable();
+    } finally {
+      clearTimeout(timeout);
+      if (pending === request) {
+        pending = null;
+        schedule();
+      }
+    }
+  }
+
+  card.addEventListener("submit", event => {
+    if (!retry.hidden || stopped) event.preventDefault();
+    else if (!event.defaultPrevented) pause();
+  });
+  retry.addEventListener("click", check);
+  function resume() {
+    lock(true);
+    check();
+  }
+  document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
+  window.addEventListener("pagehide", pause);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward") {
+      resume();
+    }
+  });
+  window.addEventListener("offline", () => {
+    if (stopped) return;
+    pause();
+    unavailable();
+    schedule();
+  });
+  window.addEventListener("online", check);
+  if (navigator.onLine) schedule();
+  else unavailable();
+})();

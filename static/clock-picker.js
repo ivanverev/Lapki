@@ -152,6 +152,9 @@
     });
   }
   document.querySelectorAll('input[type="time"]').forEach(attach);
+  document.addEventListener("intake:updated", event => {
+    event.target.querySelectorAll('input[type="time"]').forEach(attach);
+  });
   const slots = document.querySelector("#slots");
   if (slots) new MutationObserver(() => {
     slots.querySelectorAll('input[type="time"]').forEach(attach);

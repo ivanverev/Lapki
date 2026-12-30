@@ -1,0 +1,53 @@
+<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}</p>
+{% if refreshing %}
+  <template data-reminders-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}">
+    {% include "bell.html" with badge=True %}
+  </template>
+{% endif %}
+<header>
+  <h1>{{ row.prescription }}</h1>
+  <span class="badge-state {{ snapshot.state }}">{{ snapshot.label }}</span>
+</header>
+<section class="panel stack">
+  <h2>{{ row.prescription.dose_text }}</h2>
+  {% if row.prescription.directions %}<div class="multiline">{{ row.prescription.directions }}</div>{% endif %}
+  {% if form %}
+    <form method="post" class="stack">
+      {% csrf_token %}{{ form.as_div }}
+      <button class="primary" type="submit" data-save>Сохранить отметку</button>
+    </form>
+  {% elif row.marked_by %}
+    <div>
+      {% if row.actual_at %}
+        <div>Фактическое время · <strong>{{ row.actual_at|date:"d.m.Y H:i" }}</strong></div>
+      {% endif %}
+      <small>{% if row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</small>
+    </div>
+    {% if correction %}
+      <details {% if correction.is_bound %}open{% endif %}>
+        <summary class="btn">{% icon 'pencil' %} Исправить отметку</summary>
+        <form method="post" class="stack mt-3"
+              action="{% url 'correct_intake' row.pk %}?back={{ back|urlencode:'' }}">
+          {% csrf_token %}{{ correction.as_div }}
+          <button class="primary" type="submit" data-save>Сохранить исправление</button>
+        </form>
+      </details>
+    {% endif %}
+  {% elif snapshot.state == "upcoming" %}
+    <p>Поставить отметку можно с планового времени приёма.</p>
+  {% endif %}
+  {% if row.prescription.course.deleted_at %}
+    <small>Курс удалён. Отметка доступна только для чтения.</small>
+  {% else %}
+    <a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a>
+  {% endif %}
+</section>
+{% if history %}
+  <section class="stack mt-4">
+    <h2>История исправлений</h2>
+    {% for change in history %}
+      {% include "correction.html" %}
+    {% endfor %}
+    <a href="{% url 'correction_log' row.prescription.course.pet_id %}">Все исправления питомца →</a>
+  </section>
+{% endif %}

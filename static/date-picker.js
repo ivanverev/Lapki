@@ -1,8 +1,8 @@
 "use strict";
 
 (() => {
-  const sources = [...document.querySelectorAll('input[type="date"], input[type="datetime-local"]')];
-  if (!sources.length || !window.HTMLDialogElement?.prototype.showModal) return;
+  const selector = 'input[type="date"], input[type="datetime-local"]';
+  if (!document.querySelector(selector + ", #intake") || !window.HTMLDialogElement?.prototype.showModal) return;
 
   // Work with civil dates. UTC arithmetic keeps DST and browser offsets out of the grid.
   const pad = n => String(n).padStart(2, "0");
@@ -203,7 +203,7 @@
   window.addEventListener("resize", position);
   dialog.onclose = () => active.toggle.setAttribute("aria-expanded", "false");
 
-  for (const source of sources) {
+  function attach(source) {
     const withTime = source.type === "datetime-local";
     const original = source.value;
     const labels = [...source.labels];
@@ -290,6 +290,13 @@
     }
     sync(field);
   }
+  document.querySelectorAll(selector).forEach(attach);
+  document.addEventListener("intake:updated", event => {
+    for (const source of fields.keys()) {
+      if (!source.isConnected) fields.delete(source);
+    }
+    event.target.querySelectorAll(selector).forEach(attach);
+  });
   window.addEventListener("pageshow", () => fields.forEach(sync));
   document.addEventListener("reset", () => queueMicrotask(() => fields.forEach(sync)));
 })();

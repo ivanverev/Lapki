@@ -1,54 +1,13 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
-  <section class="narrow">
+  <section class="narrow" id="intake"
+           data-state-url="{% url 'intake_state' row.pk %}?back={{ back|urlencode:'' }}"
+           data-version="{{ snapshot.version }}">
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
-    <p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}</p>
-    <header>
-      <h1>{{ row.prescription }}</h1>
-      <span class="badge-state {{ row.state }}">{{ row.label }}</span>
-    </header>
-    <section class="panel stack">
-      <h2>{{ row.prescription.dose_text }}</h2>
-      {% if row.prescription.directions %}<div class="multiline">{{ row.prescription.directions }}</div>{% endif %}
-      {% if form %}
-        <form method="post" class="stack">
-          {% csrf_token %}{{ form.as_div }}
-          <button class="primary" type="submit" data-save>Сохранить отметку</button>
-        </form>
-      {% elif row.marked_by %}
-        <div>
-          {% if row.actual_at %}
-            <div>Фактическое время · <strong>{{ row.actual_at|date:"d.m.Y H:i" }}</strong></div>
-          {% endif %}
-          <small>{% if row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</small>
-        </div>
-        {% if correction %}
-          <details {% if correction.is_bound %}open{% endif %}>
-            <summary class="btn">{% icon 'pencil' %} Исправить отметку</summary>
-            <form method="post" class="stack mt-3"
-                  action="{% url 'correct_intake' row.pk %}?back={{ back|urlencode:'' }}">
-              {% csrf_token %}{{ correction.as_div }}
-              <button class="primary" type="submit" data-save>Сохранить исправление</button>
-            </form>
-          </details>
-        {% endif %}
-      {% elif row.state == "upcoming" %}
-        <p>Поставить отметку можно с планового времени приёма.</p>
-      {% endif %}
-      {% if row.prescription.course.deleted_at %}
-        <small>Курс удалён. Отметка доступна только для чтения.</small>
-      {% else %}
-        <a href="{% url 'rx' row.prescription_id %}">Открыть назначение →</a>
-      {% endif %}
-    </section>
-    {% if history %}
-      <section class="stack mt-4">
-        <h2>История исправлений</h2>
-        {% for change in history %}
-          {% include "correction.html" %}
-        {% endfor %}
-        <a href="{% url 'correction_log' row.prescription.course.pet_id %}">Все исправления питомца →</a>
-      </section>
-    {% endif %}
+    <div role="status" aria-atomic="true" id="intake-message" tabindex="-1"></div>
+    <button type="button" class="mb-3" id="intake-retry" hidden>Проверить ещё раз</button>
+    <div id="intake-card">{% include "intake_card.html" %}</div>
   </section>
+  <script defer src="{% static 'intake.js' %}?v=1"></script>
 {% endblock %}

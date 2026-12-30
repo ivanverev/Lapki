@@ -1,4 +1,6 @@
+import json
 from datetime import timedelta
+from hashlib import sha256
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -6,16 +8,18 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from pets.models import Pet
 from pets.queries import visible_pets
 
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
-from .models import Intake, IntakeCorrection
+from .models import STATUS_LABELS, Intake, IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
 from .services.reporting import build_report
 from .services.schedule import correct_mark, mark
@@ -52,7 +56,7 @@ def intake_back(request):
     return back
 
 
-def intake(request, pk):
+def visible_intake(request, pk):
     row = get_object_or_404(
         Intake.objects.select_related("prescription__course__pet", "marked_by"),
         pk=pk,
@@ -62,14 +66,53 @@ def intake(request, pk):
         request.method == "POST" or row.status not in ("taken", "skipped")
     ):
         raise Http404
+    return row
+
+
+def intake_snapshot(row, user):
+    state = row.state
+    snapshot = {
+        "viewer": user.pk,
+        "status": row.status,
+        "state": state,
+        "label": STATUS_LABELS[state],
+        "revision": row.revision,
+        "marked_by": str(row.marked_by) if row.marked_by_id else None,
+        "actual_at": timezone.localtime(row.actual_at).isoformat() if row.actual_at else None,
+        "marked_at": timezone.localtime(row.marked_at).isoformat() if row.marked_at else None,
+        "archived": bool(row.prescription.course.deleted_at),
+        "can_mark": state == "due",
+        "can_correct": row.can_correct(user),
+    }
+    # The first mark leaves revision at zero. Time and access can change independently too.
+    snapshot["version"] = sha256(json.dumps(snapshot).encode()).hexdigest()
+    return snapshot
+
+
+@never_cache
+@require_GET
+def intake_state(request, pk):
+    try:
+        row = visible_intake(request, pk)
+    except Http404:
+        return JsonResponse({}, status=404)
+    snapshot = intake_snapshot(row, request.user)
+    version = request.headers.get("X-Intake-Version")
+    if version and version != snapshot["version"]:
+        context = intake_context(row, snapshot, intake_back(request))
+        context["refreshing"] = True
+        snapshot["html"] = render_to_string("intake_card.html", context, request=request)
+    return JsonResponse(snapshot)
+
+
+@never_cache
+def intake(request, pk):
+    row = visible_intake(request, pk)
     back = intake_back(request)
     form = None
-    if row.state == "due":
-        form = MarkForm(
-            request.POST if request.method == "POST" else None,
-            initial={"status": "taken", "actual_at": timezone.localtime()},
-        )
-        if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and row.state == "due":
+        form = MarkForm(request.POST)
+        if form.is_valid():
             if mark(row.pk, request.user, **form.cleaned_data):
                 messages.success(request, "Отметка сохранена.")
                 return redirect(back)
@@ -80,29 +123,34 @@ def intake(request, pk):
     return intake_page(request, row, back, form=form)
 
 
-def intake_page(request, row, back, *, form=None, correction=None):
-    if correction is None and row.can_correct(request.user):
+def intake_context(row, snapshot, back, *, form=None, correction=None):
+    if form is None and snapshot["can_mark"]:
+        form = MarkForm(initial={"status": "taken", "actual_at": timezone.localtime()})
+    if correction is None and snapshot["can_correct"]:
         correction = CorrectionForm(
             initial={"revision": row.revision, "status": row.status, "actual_at": row.actual_at}
         )
     history = (
         row.corrections.select_related("previous_marked_by", "changed_by") if row.revision else []
     )
-    return render(
-        request,
-        "intake.html",
-        {
-            "title": "Приём",
-            "section": "calendar",
-            "row": row,
-            "form": form,
-            "back": back,
-            "correction": correction,
-            "history": history,
-        },
-    )
+    return {
+        "title": "Приём",
+        "section": "calendar",
+        "row": row,
+        "snapshot": snapshot,
+        "form": form,
+        "back": back,
+        "correction": correction,
+        "history": history,
+    }
 
 
+def intake_page(request, row, back, **forms):
+    context = intake_context(row, intake_snapshot(row, request.user), back, **forms)
+    return render(request, "intake.html", context)
+
+
+@never_cache
 @require_POST
 def correct_intake(request, pk):
     row = get_object_or_404(accessible(request.user), pk=pk)

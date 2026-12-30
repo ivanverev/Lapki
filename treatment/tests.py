@@ -522,6 +522,114 @@ class FamilyTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             PetAccess.objects.create(pet=self.pet, user=self.family)
 
+    def test_open_intake_sees_family_mark_before_owner_submits(self):
+        row = self.publish()
+        url = reverse("intake", args=[row.pk])
+        family = Client()
+        family.force_login(self.family)
+        owner_page = self.client.get(url)
+        self.assertContains(owner_page, "Сохранить отметку")
+        self.assertContains(family.get(url), "Сохранить отметку")
+        data = {"status": "taken", "actual_at": "2025-01-06T08:04"}
+        self.assertEqual(family.post(url, data).status_code, 302)
+
+        state_url = reverse("intake_state", args=[row.pk])
+        self.assertContains(owner_page, state_url)
+        version = owner_page.context["snapshot"]["version"]
+        response = self.client.get(state_url, headers={"X-Intake-Version": version})
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertIn("private", response["Cache-Control"])
+        result = response.json()
+        self.assertNotEqual(result["version"], version)
+        self.assertEqual(result["revision"], 0)
+        self.assertEqual(result["status"], "taken")
+        self.assertEqual(result["marked_by"], "family")
+        self.assertEqual(result["actual_at"], "2025-01-06T08:04:00+05:00")
+        self.assertEqual(result["marked_at"], NOW.isoformat())
+        self.assertFalse(result["can_mark"])
+        self.assertTrue(result["can_correct"])
+        self.assertNotIn("Сохранить отметку", result["html"])
+        self.assertIn("Исправить отметку", result["html"])
+        current = self.client.get(state_url, headers={"X-Intake-Version": result["version"]})
+        self.assertNotIn("html", current.json())
+        self.assertFalse(family.get(state_url).json()["can_correct"])
+        self.assertContains(self.client.post(url, {"status": "skipped"}), "уже отмечен")
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.marked_by), ("taken", self.family))
+
+    def test_state_tracks_skip_correction_and_archive_without_reloading_history(self):
+        row = self.publish()
+        url = reverse("intake_state", args=[row.pk])
+        due = self.client.get(url).json()
+        self.assertEqual(due["state"], "due")
+        self.assertTrue(due["can_mark"])
+        self.assertFalse(due["can_correct"])
+        schedule.mark(row.pk, self.family, "skipped")
+        skipped = self.client.get(url, headers={"X-Intake-Version": due["version"]}).json()
+        self.assertEqual(skipped["status"], "skipped")
+        self.assertIsNone(skipped["actual_at"])
+        self.assertNotIn("Фактическое время", skipped["html"])
+        self.assertTrue(skipped["can_correct"])
+
+        schedule.correct_mark(
+            row.pk,
+            self.owner,
+            revision=0,
+            reason="Сверили <дневник>",
+            status="taken",
+            actual_at=NOW,
+        )
+        self.client.force_login(self.family)
+        corrected = self.client.get(url, headers={"X-Intake-Version": skipped["version"]}).json()
+        self.assertEqual((corrected["revision"], corrected["marked_by"]), (1, "owner"))
+        self.assertFalse(corrected["can_correct"])
+        self.assertIn("Сверили &lt;дневник&gt;", corrected["html"])
+        self.assertNotIn("Исправить отметку", corrected["html"])
+        headers = {"X-Intake-Version": corrected["version"]}
+        # Session, user and a single joined intake lookup. No form, history or badge queries.
+        with self.assertNumQueries(3):
+            self.assertNotIn("html", self.client.get(url, headers=headers).json())
+        self.c.deleted_at = NOW
+        self.c.save(update_fields=["deleted_at"])
+        archived = self.client.get(url, headers=headers).json()
+        self.assertIn("только для чтения", archived["html"])
+        self.client.force_login(self.owner)
+        self.assertFalse(self.client.get(url).json()["can_correct"])
+        other = self.rx.intakes.last()
+        self.assertEqual(self.client.get(reverse("intake_state", args=[other.pk])).status_code, 404)
+
+    def test_state_requires_current_access_and_is_read_only(self):
+        row = self.publish()
+        url = reverse("intake_state", args=[row.pk])
+        self.assertEqual(Client().get(url).status_code, 302)
+        self.assertEqual(self.client.post(url, {"status": "skipped"}).status_code, 405)
+        self.client.force_login(self.family)
+        version = self.client.get(url).json()["version"]
+        self.access.delete()
+        for user in (self.family, self.other):
+            self.client.force_login(user)
+            response = self.client.get(url, headers={"X-Intake-Version": version})
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {})
+            self.assertIn("no-store", response["Cache-Control"])
+
+    def test_state_updates_when_planned_time_arrives_or_event_is_cancelled(self):
+        self.publish()
+        row = self.rx.intakes.last()
+        url = reverse("intake_state", args=[row.pk])
+        future = self.client.get(url).json()
+        self.assertFalse(future["can_mark"])
+        self.assertEqual(future["state"], "upcoming")
+        headers = {"X-Intake-Version": future["version"]}
+        with patch("django.utils.timezone.now", return_value=row.planned_at):
+            due = self.client.get(url, headers=headers).json()
+            self.assertTrue(due["can_mark"])
+            self.assertIn("Сохранить отметку", due["html"])
+        schedule.close(self.rx.pk)
+        cancelled = self.client.get(url, headers=headers).json()
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.assertNotIn("Сохранить отметку", cancelled["html"])
+
     def test_first_mark_wins_even_after_republication(self):
         row = self.publish()
         url = reverse("intake", args=[row.pk])
