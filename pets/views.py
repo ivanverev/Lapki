@@ -301,15 +301,25 @@ def diary(request, pk):
     )
 
 
+def save_observation(form, user):
+    # ModelForm validation has already copied the submitted fields onto instance.
+    # Reload permissions and the saved values together under the write lock.
+    note = form.instance
+    with pet_transaction():
+        animal = get_object_or_404(Pet.objects.select_for_update(), pk=note.pet_id)
+        if animal.owner_id != user.pk:
+            get_object_or_404(animal.access.select_for_update(), user=user)
+        if note.pk:
+            current = get_object_or_404(
+                animal.observations.select_for_update(), pk=note.pk, author=user
+            )
+            if "review" in form.data or current.revision != form.cleaned_data["revision"]:
+                return current, False
+        return form.save_once(pet=animal, author=user)
+
+
+@never_cache
 def observation(request, pk, entry=None):
-    if request.method == "POST":
-        with transaction.atomic():
-            get_object_or_404(Pet.objects.select_for_update().only("pk"), pk=pk)
-            return _observation(request, pk, entry)
-    return _observation(request, pk, entry)
-
-
-def _observation(request, pk, entry):
     animal = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
     editing = entry is not None
     submitted = request.method == "POST"
@@ -319,13 +329,16 @@ def _observation(request, pk, entry):
         else Observation(pet=animal, author=request.user)
     )
     form = ObservationForm(request.POST if submitted else None, instance=note)
+    context = {"form": form}
     if submitted and form.is_valid():
-        _, saved = form.save_once(pet=animal, author=request.user)
-        if saved:
-            messages.success(request, "Наблюдение сохранено.")
-        else:
-            messages.info(request, "Это наблюдение уже сохранено в дневнике.")
-        return redirect("diary", pk)
+        current, saved = save_observation(form, request.user)
+        if saved or not editing:
+            if saved:
+                messages.success(request, "Наблюдение сохранено.")
+            else:
+                messages.info(request, "Это наблюдение уже сохранено в дневнике.")
+            return redirect("diary", pk)
+        context = form.review_changes(current)
     return render(
         request,
         "form.html",
@@ -333,7 +346,7 @@ def _observation(request, pk, entry):
             "section": "diary",
             "title": "Изменить наблюдение" if editing else "Новое наблюдение",
             "subtitle": f"{animal.name} · Время Екатеринбурга",
-            "form": form,
             "back": reverse("diary", args=[pk]),
+            **context,
         },
     )

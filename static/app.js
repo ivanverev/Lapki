@@ -79,6 +79,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (submissionId) restoreFormToken(submissionId, "submissionId");
   const petRevision = document.querySelector('[data-view="edit_pet"] input[name="revision"]');
   if (petRevision) restoreFormToken(petRevision, "petRevision");
+  const observationRevision = document.querySelector('[data-view="edit_observation"] input[name="revision"]');
+  if (observationRevision) restoreFormToken(observationRevision, "observationRevision");
   const courses = document.querySelector("#calendar-courses");
   if (courses) setupCalendarFilters(courses);
   const visibility = document.querySelector("#visibility");

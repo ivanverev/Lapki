@@ -392,7 +392,9 @@ class DiaryTests(TestCase):
         entry = self.pet.observations.get()
         self.assertEqual(entry.weight_kg, Decimal("4.025"))
         edit = reverse("edit_observation", args=[self.pet.pk, entry.pk])
-        self.assertContains(self.client.get(edit), 'value="4,025"')
+        page = self.client.get(edit)
+        self.assertContains(page, 'value="4,025"')
+        data["revision"] = page.context["form"]["revision"].value()
         page = self.client.post(edit, {**data, "weight_kg": "0.001"}, follow=True)
         self.assertContains(page, "0,001 кг")
         entry.refresh_from_db()
@@ -462,9 +464,11 @@ class DiaryTests(TestCase):
     def test_member_edits_own_note_and_cannot_change_pet_or_author(self):
         note = self.pet.observations.create(author=self.family, note="Первая запись")
         other = Pet.objects.create(name="Мира", species="cat", owner=self.owner)
+        url = reverse("edit_observation", args=[self.pet.pk, note.pk])
         result = self.client.post(
-            reverse("edit_observation", args=[self.pet.pk, note.pk]),
+            url,
             {
+                "revision": self.client.get(url).context["form"]["revision"].value(),
                 "note": "Исправлено",
                 "observed_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
                 "author": self.owner.pk,
@@ -537,9 +541,11 @@ class ObservationAdminTests(TestCase):
         self.assertFalse(Observation.objects.exists())
         self.assertEqual(self.client.post(url, {**fields, "note": "Note"}).status_code, 302)
         entry = Observation.objects.get()
-        response = self.client.post(
-            reverse("admin:pets_observation_change", args=[entry.pk]), fields
+        url = reverse("admin:pets_observation_change", args=[entry.pk])
+        fields["edit_version"] = (
+            self.client.get(url).context["adminform"].form["edit_version"].value()
         )
+        response = self.client.post(url, fields)
         self.assertIn("__all__", response.context["adminform"].form.errors)
         entry.refresh_from_db()
         self.assertEqual(entry.note, "Note")

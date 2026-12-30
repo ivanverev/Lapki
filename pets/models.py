@@ -22,16 +22,13 @@ def age_unit(number, forms):
     return f"{number} {word}"
 
 
-class PetQuerySet(models.QuerySet):
-    def visible(self, user):
-        return self.filter(Q(owner=user) | Q(access__user=user)).distinct()
-
+class RevisionQuerySet(models.QuerySet):
     def update(self, **kwargs):
-        # QuerySet.update() bypasses Pet.save(), including for related managers.
+        # QuerySet.update() bypasses save(), including for related managers.
         if not kwargs:
             return 0
         if "revision" in kwargs:
-            raise ValueError("Pet revisions are managed automatically.")
+            raise ValueError(f"{self.model.__name__} revisions are managed automatically.")
         revision = models.F("revision")
         return super().update(
             revision=models.Case(
@@ -43,9 +40,44 @@ class PetQuerySet(models.QuerySet):
         )
 
 
-class Pet(models.Model):
-    submission_id = models.UUIDField(null=True, editable=False)
+class RevisionedModel(models.Model):
     revision = models.PositiveBigIntegerField(default=1, editable=False)
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, using=None, update_fields=None, **kwargs):
+        if self._state.adding or self.pk is None:
+            return super().save(*args, using=using, update_fields=update_fields, **kwargs)
+
+        using = using or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            current = type(self).objects.using(using).select_for_update().get(pk=self.pk)
+            if self.revision != current.revision:
+                raise ValueError(f"Cannot save an outdated {self._meta.model_name}.")
+            if update_fields is not None:
+                update_fields = set(update_fields)
+            changed = any(
+                field.value_from_object(self) != field.value_from_object(current)
+                for field in self._meta.concrete_fields
+                if field.editable
+                and field.attname in self.__dict__
+                and (update_fields is None or {field.name, field.attname} & update_fields)
+            )
+            if changed:
+                self.revision += 1
+                if update_fields is not None:
+                    update_fields.add("revision")
+            return super().save(*args, using=using, update_fields=update_fields, **kwargs)
+
+
+class PetQuerySet(RevisionQuerySet):
+    def visible(self, user):
+        return self.filter(Q(owner=user) | Q(access__user=user)).distinct()
+
+
+class Pet(RevisionedModel):
+    submission_id = models.UUIDField(null=True, editable=False)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pets"
     )
@@ -86,30 +118,6 @@ class Pet(models.Model):
 
     def __str__(self):
         return self.name
-
-    def save(self, *args, using=None, update_fields=None, **kwargs):
-        if self._state.adding or self.pk is None:
-            return super().save(*args, using=using, update_fields=update_fields, **kwargs)
-
-        using = using or router.db_for_write(type(self), instance=self)
-        with transaction.atomic(using=using):
-            current = Pet.objects.using(using).select_for_update().get(pk=self.pk)
-            if self.revision != current.revision:
-                raise ValueError("Cannot save an outdated pet.")
-            if update_fields is not None:
-                update_fields = set(update_fields)
-            changed = any(
-                field.value_from_object(self) != field.value_from_object(current)
-                for field in self._meta.concrete_fields
-                if field.editable
-                and field.attname in self.__dict__
-                and (update_fields is None or {field.name, field.attname} & update_fields)
-            )
-            if changed:
-                self.revision += 1
-                if update_fields is not None:
-                    update_fields.add("revision")
-            return super().save(*args, using=using, update_fields=update_fields, **kwargs)
 
     @property
     def age(self):
@@ -161,7 +169,7 @@ class PetAccess(models.Model):
         return f"{self.pet} · {self.user}"
 
 
-class Observation(models.Model):
+class Observation(RevisionedModel):
     class Level(models.TextChoices):
         LOW = "low", "Ниже обычного"
         NORMAL = "normal", "Как обычно"
@@ -182,6 +190,7 @@ class Observation(models.Model):
     appetite = models.CharField("Аппетит", choices=Level, max_length=8, blank=True)
     activity = models.CharField("Активность", choices=Level, max_length=8, blank=True)
     note = models.TextField("Комментарий", blank=True, max_length=3000)
+    objects = RevisionQuerySet.as_manager()
 
     class Meta:
         ordering = ["-observed_at", "-pk"]

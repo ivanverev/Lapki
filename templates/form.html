@@ -19,6 +19,8 @@
       {% csrf_token %}
       {% if review %}
         {% include "pets/conflict.html" %}
+      {% elif reviewed and section == "diary" %}
+        <p class="notice" role="status">В актуальное наблюдение перенесены только отмеченные поля. Проверьте данные перед сохранением.</p>
       {% elif reviewed %}
         <p class="notice" role="status">В актуальную карточку перенесены только отмеченные поля. Проверьте данные перед сохранением. Чтобы заменить фото, выберите его заново.</p>
       {% endif %}
@@ -58,7 +60,7 @@
       {% else %}{{ form.as_div }}{% endif %}
       <div class="actions">
         <button class="primary" type="submit" data-save>{% if review %}Проверить правки{% else %}{{ submit|default:"Сохранить" }}{% endif %}</button>
-        {% if form.revision.errors %}<a class="btn" href="{{ request.path }}">Открыть актуальную карточку</a>{% endif %}
+        {% if form.revision.errors %}<a class="btn" href="{{ request.path }}">{% if section == "diary" %}Открыть актуальное наблюдение{% else %}Открыть актуальную карточку{% endif %}</a>{% endif %}
         <a class="btn" href="{{ back }}">Отмена</a>
       </div>
     </form>

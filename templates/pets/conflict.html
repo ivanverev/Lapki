@@ -1,14 +1,18 @@
 <input type="hidden" name="review" value="{{ review }}">
 <div role="alert">
-  <h2>Карточка уже изменилась</h2>
-  <p>Ваши правки не сохранены. Отметьте только те поля, которые хотите перенести из своей формы. В остальных останутся текущие значения.</p>
+  <h2>{% if section == "diary" %}Наблюдение уже изменилось{% else %}Карточка уже изменилась{% endif %}</h2>
+  {% if section == "diary" and not differences %}
+    <p>Все значения совпадают с записью в дневнике. Повторно сохранять их не нужно.</p>
+  {% else %}
+    <p>Ваши правки не сохранены. Отметьте только те поля, которые хотите перенести из своей формы. В остальных останутся текущие значения.</p>
+  {% endif %}
 </div>
 {% for difference in differences %}
   <div class="border-bottom pb-3">
     <h3>{{ difference.label }}</h3>
     <div class="row my-2">
       <div class="col-sm-6">
-        <small>Сейчас в карточке</small>
+        <small>{% if section == "diary" %}Сейчас в дневнике{% else %}Сейчас в карточке{% endif %}</small>
         <div>{{ difference.current|default:"Не указано"|linebreaksbr }}</div>
       </div>
       <div class="col-sm-6">

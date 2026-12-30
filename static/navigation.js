@@ -85,8 +85,8 @@
       return;
     }
     if (!saved || location.hash || view === "reminders") return;
-    // Keep the conflict and the new draft visible after submitting a long pet form.
-    if (view === "edit_pet" && document.querySelector("main form [role=alert], main form [role=status], main form .errorlist")) return;
+    // Keep the conflict and the new draft visible after submitting a long form.
+    if (["edit_pet", "edit_observation"].includes(view) && document.querySelector("main form [role=alert], main form [role=status], main form .errorlist")) return;
     // Keep publication feedback visible after a POST from the bottom of a long preview.
     if (view === "rx" && document.querySelector("main > [role=status]")) return;
     const restore = () => window.scrollTo({ top: saved.y, behavior: "instant" });
