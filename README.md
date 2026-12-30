@@ -234,6 +234,14 @@
 .\.venv\Scripts\python.exe manage.py test
 ```
 
+Для [браузерных тестов отчёта](treatment/test_report_browser.py) дополнительно установите Playwright и Chromium. Без Playwright Django пропускает эти тесты. Вместо установки Chromium можно задать `$env:PLAYWRIGHT_CHROMIUM_CHANNEL = "chrome"`, если установлен Google Chrome.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install playwright==1.66.1
+.\.venv\Scripts\python.exe -m playwright install chromium --only-shell
+.\.venv\Scripts\python.exe manage.py test treatment.test_report_browser
+```
+
 [Тесты локального входа](treatment/test_demo.py), [питомцев](pets/tests.py), [лечения](treatment/tests.py), [каталога](medications/tests.py), [фильтров](medications/test_filters.py), [автозагрузки реестра](medications/test_auto_catalog.py), [локальных изображений](medications/test_photos.py), [превью инструкций](medications/test_leaflets.py), [загрузки файлов](medications/test_downloads.py), [поиска при просмотре](medications/test_on_demand.py), [предложений и парсеров](medications/test_catalog.py) и [напоминаний](reminders/tests.py) работают с отдельной тестовой базой. Запросы к Telegram и «Галену» имитируются. [GitHub Actions](.github/workflows/ci.yml) запускает эти проверки и Ruff при отправке коммитов и открытии pull request.
 
 ## Развёртывание

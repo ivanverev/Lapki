@@ -210,10 +210,11 @@ def correction_log(request, pk):
 
 def report_params(request):
     today = timezone.localdate()
-    params = request.GET.copy()
-    params.setdefault("start_date", (today - timedelta(days=29)).isoformat())
-    params.setdefault("end_date", today.isoformat())
-    return params
+    return {
+        "start_date": request.GET.get("start_date", (today - timedelta(days=29)).isoformat()),
+        "end_date": request.GET.get("end_date", today.isoformat()),
+        "course": request.GET.get("course", ""),
+    }
 
 
 def report_input(request, pk, params, *, with_filters=False):
@@ -231,31 +232,38 @@ def report_input(request, pk, params, *, with_filters=False):
         form.add_error("course", form.fields["course"].error_messages["invalid_choice"])
         return pet, form, None
     if with_filters:
-        field = form.fields["course"]
-        field.choices = [("", field.empty_label)] + [
-            (c.pk, field.label_from_instance(c)) for c in data.courses
-        ]
+        form = ReportForm.from_report(data)
     return data.pet, form, data
 
 
+@never_cache
 @require_GET
 def export(request, pk, extension):
     from .exports import FORMATS, download
 
     if extension not in FORMATS:
         raise Http404
-    _, form, data = report_input(request, pk, report_params(request))
+    params = report_params(request)
+    pet, form, data = report_input(request, pk, params)
     if data is None:
+        if request.get_preferred_type(["application/json", "text/html"]) == "text/html":
+            response = report_page(request, pet, form, params, data)
+            response.status_code = 400
+            return response
         error = form.errors.get("course", ["Проверьте период и выбранный курс."])[0]
         return JsonResponse({"error": error}, status=400)
     return download(summarize(data), extension)
 
 
+@never_cache
 def report(request, pk, printing=False):
     params = report_params(request)
     pet, form, data = report_input(request, pk, params, with_filters=not printing)
+    return report_page(request, pet, form, params, data, printing=printing and data is not None)
+
+
+def report_page(request, pet, form, params, data, *, printing=False):
     context = {
-        "export_query": params.urlencode(),
         "title": "Отчёт для ветеринара",
         "section": "reports",
         "pet": pet,
@@ -263,9 +271,7 @@ def report(request, pk, printing=False):
         "printing": printing,
         "form": form,
         "switch_query": urlencode({k: params[k] for k in ("start_date", "end_date")}),
-        "other_url": reverse("report" if printing else "print_report", args=[pk])
-        + "?"
-        + params.urlencode(),
+        "report_url": reverse("report", args=[pet.pk], query=params),
     }
     if data is not None:
         context.update(summarize(data))

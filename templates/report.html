@@ -1,59 +1,77 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  {% if start and not printing %}
-    <link rel="stylesheet" href="{% static 'export.css' %}">
-    <script defer src="{% static 'export.js' %}"></script>
+  {% if printing %}
+    <noscript><style>#print { display: none }</style></noscript>
+  {% elif start %}
+    <link rel="stylesheet" href="{% static 'export.css' %}?v=2">
+    <script defer src="{% static 'export.js' %}?v=2"></script>
   {% endif %}
 {% endblock %}
 {% block content %}
   <header>
     <h1>Отчёт для ветеринара</h1>
-    {% if start %}
+    {% if printing %}
       <div class="actions no-print">
-      {% if printing %}<a class="btn" href="{{ other_url }}">К отчёту</a>
-      <button class="primary" id="print">{% icon 'printer' %} Печать / PDF</button>
-      {% else %}
-        <a class="btn" href="{{ other_url }}">{% icon 'printer' %} Версия для печати</a>
+        <a class="btn" href="{{ report_url }}">К отчёту</a>
+        <button class="primary" id="print">{% icon 'printer' %} Печать / PDF</button>
+        <noscript>Для печати используйте меню браузера или Ctrl+P.</noscript>
+      </div>
+    {% endif %}
+  </header>
+  {% if not printing %}
+    <div id="report-pets">
+      {% include "pets/switch.html" with target="report" query=switch_query %}
+    </div>
+    <form id="report-filters" class="panel filters space no-print" method="get" action="{% url 'report' pet.pk %}">
+      {{ form.as_div }}
+      <button class="primary">Сформировать</button>
+    </form>
+  {% endif %}
+{% if start %}
+  {% if not printing %}
+    <p id="report-stale" role="status" hidden>
+      <strong>Отчёт на экране устарел.</strong> Файл и версия для печати будут сформированы по новым фильтрам.
+    </p>
+    <noscript>
+      <p class="notice no-print">После изменения фильтров на экране остаётся прежний отчёт до нажатия «Сформировать». Скачивание и печать используют значения из формы.</p>
+    </noscript>
+  {% endif %}
+  <header class="report-heading" data-start="{{ start|date:'Y-m-d' }}" data-end="{{ end|date:'Y-m-d' }}" data-course="{{ course.pk|default:'' }}">
+    <div>
+      <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
+      <div>{{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {% if course %}{{ course.title }}{% else %}Все курсы{% endif %}</div>
+      <small>Данные на <time datetime="{{ as_of|date:'c' }}">{{ as_of|date:"d.m.Y H:i:s" }}</time> · Время Екатеринбурга</small>
+    </div>
+    {% if not printing %}
+      <div class="actions no-print">
+        <button form="report-filters" formaction="{% url 'print_report' pet.pk %}" id="report-print">
+          {% icon 'printer' %} <span>Версия для печати</span>
+        </button>
         <details id="export">
           <summary class="btn primary">
             <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             <span>Скачать отчёт</span>
           </summary>
           <div class="export-formats">
-            <a href="{% url 'export_report' pet.pk 'pdf' %}?{{ export_query }}" download>
+            <button form="report-filters" formaction="{% url 'export_report' pet.pk 'pdf' %}">
               <b>PDF</b><span>PDF<small>Документ для врача</small></span>
-            </a>
-            <a href="{% url 'export_report' pet.pk 'docx' %}?{{ export_query }}" download>
+            </button>
+            <button form="report-filters" formaction="{% url 'export_report' pet.pk 'docx' %}">
               <b>W</b><span>Word (DOCX)<small>Редактируемый документ</small></span>
-            </a>
-            <a href="{% url 'export_report' pet.pk 'xlsx' %}?{{ export_query }}" download>
+            </button>
+            <button form="report-filters" formaction="{% url 'export_report' pet.pk 'xlsx' %}">
               <b>X</b><span>Excel (XLSX)<small>Таблицы и диаграммы</small></span>
-            </a>
-            <a href="{% url 'export_report' pet.pk 'csv' %}?{{ export_query }}" download>
+            </button>
+            <button form="report-filters" formaction="{% url 'export_report' pet.pk 'csv' %}">
               <b>CSV</b><span>CSV<small>Приёмы и наблюдения</small></span>
-            </a>
+            </button>
           </div>
         </details>
-      {% endif %}
-  </div>
-{% endif %}
-</header>
-{% if start and not printing %}<p role="status" id="export-status" class="notice no-print" hidden></p>{% endif %}
-{% if not printing or not start %}
-  {% include "pets/switch.html" with target="report" query=switch_query %}
-  <form class="panel filters space no-print" method="get">
-    {{ form.as_div }}
-    <button class="primary">Сформировать</button>
-  </form>
-{% endif %}
-{% if start %}
-  <div class="report-heading">
-    <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
-    <p>
-      {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {% if course %}{{ course.title }}{% else %}Все курсы{% endif %} · Время Екатеринбурга
-    </p>
-  </div>
+      </div>
+    {% endif %}
+  </header>
+  {% if not printing %}<p role="status" id="export-status" class="notice no-print" hidden></p>{% endif %}
   {% include "pets/profile.html" %}
   <div class="stats space">
     <div class="accent">

@@ -354,6 +354,19 @@ class ReportForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["course"].queryset = pet.courses.filter(deleted_at=None).select_related("pet")
 
+    @classmethod
+    def from_report(cls, data):
+        """Use the same canonical dates and available courses as the displayed snapshot."""
+        form = cls(
+            pet=data.pet,
+            initial={"start_date": data.start, "end_date": data.end, "course": data.course},
+        )
+        field = form.fields["course"]
+        field.choices = [("", field.empty_label)] + [
+            (c.pk, field.label_from_instance(c)) for c in data.courses
+        ]
+        return form
+
     def clean(self):
         data = super().clean()
         ordered(data)

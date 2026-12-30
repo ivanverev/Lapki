@@ -1,3 +1,12 @@
+#report-stale {
+  padding: 13px 18px;
+  background: var(--skipped-bg);
+  color: var(--skipped);
+  border-radius: 12px;
+}
+@media print {
+  #report-stale:not([hidden]) ~ * { display: none !important }
+}
 #export { position: relative }
 #export summary::-webkit-details-marker { display: none }
 .export-formats {
@@ -13,15 +22,19 @@
   border-radius: 16px;
   box-shadow: 0 12px 30px var(--backdrop);
 }
-.export-formats a {
+.export-formats button {
   display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
   align-items: center;
   gap: 12px;
   padding: 10px;
   border-radius: 11px;
   color: var(--ink);
 }
-.export-formats a:hover { background: var(--hover); text-decoration: none }
+.export-formats button:hover { background: var(--hover) }
 .export-formats small { display: block; font-size: 13px; font-weight: 500 }
 .export-formats b {
   display: grid;
@@ -33,9 +46,9 @@
   color: var(--selected);
   font-size: 14px;
 }
-.export-formats a:first-child b { background: var(--skipped-bg); color: var(--skipped) }
-.export-formats a:nth-child(2) b { background: var(--lilac-bg); color: var(--lilac) }
-.export-formats a:last-child b { background: var(--upcoming-bg); color: var(--upcoming) }
+.export-formats button:first-child b { background: var(--skipped-bg); color: var(--skipped) }
+.export-formats button:nth-child(2) b { background: var(--lilac-bg); color: var(--lilac) }
+.export-formats button:last-child b { background: var(--upcoming-bg); color: var(--upcoming) }
 #export[aria-busy] summary { opacity: .8; cursor: wait }
 @media (max-width: 500px) {
   #export { position: static }

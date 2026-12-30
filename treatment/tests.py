@@ -14,6 +14,7 @@ from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from lxml import html
 
 from medications.models import Medication
 from pets.models import Observation, Pet, PetAccess
@@ -1074,7 +1075,12 @@ class FamilyTests(TestCase):
         switch = reverse("report", args=[other.pk]) + "?" + urlencode(params)
         self.assertContains(response, f'href="{escape(switch)}"')
         switched = self.client.get(switch)
-        printed = self.client.get(switched.context["other_url"])
+        document = html.fromstring(switched.content.decode())
+        button = document.get_element_by_id("report-print")
+        form = document.get_element_by_id(button.get("form"))
+        fields = dict(form.form_values())
+        self.assertEqual(fields, {**params, "course": ""})
+        printed = self.client.get(button.get("formaction"), fields)
         for page in (switched, printed):
             self.assertEqual(page.context["pet"], other)
             self.assertEqual((page.context["start"], page.context["end"]), (start, end))

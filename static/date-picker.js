@@ -278,7 +278,7 @@
         toggle.click();
       }
     };
-    input.oninput = () => {
+    input.oninput = input.onchange = () => {
       if (/^\d{8}$/.test(input.value)) {
         input.value = input.value.replace(/^(\d{2})(\d{2})/, "$1.$2.");
       }
