@@ -3,6 +3,7 @@ import json
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -12,7 +13,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .normalize import normalize
-from .photos import directory, photo_for, photo_index, signature
+from .photos import directory, photo_for, photo_index, signature, thumbnail
 from .tests import record
 
 
@@ -125,6 +126,98 @@ class MedicationPhotoTests(TestCase):
         with self.assertRaises(CommandError):
             self.run_import()
         self.assertEqual(photo_index(), snapshot)
+
+    def test_missing_only_template_and_import_preserve_both_sources(self):
+        self.prepare()
+        self.run_import()
+        original = photo_for(self.item, photo_index())
+        automatic = normalize(record(name="Загружен из реестра"))
+        automatic.illustration = {
+            **photo_index()[self.item.external_uuid.hex],
+            "record": signature(automatic),
+        }
+        automatic.save()
+        extra = normalize(record(name="Без изображения"))
+        extra.save()
+        self.csv.unlink()
+        self.run_import("--template", "--missing-only")
+        with self.csv.open(encoding="utf-8-sig", newline="") as stream:
+            header, row = csv.reader(stream, delimiter=";")
+        self.assertEqual(row[0], str(extra.external_uuid))
+        with self.csv.open("w", encoding="utf-8", newline="") as stream:
+            csv.writer(stream, delimiter=";").writerows([header, [*row[:3], "pack", self.source]])
+        Image.new("RGB", (80, 120), "red").save(self.folder / f"{extra.external_uuid}.png")
+        self.run_import("--dry-run", "--missing-only")
+        self.assertIsNone(photo_for(extra, photo_index()))
+        self.run_import("--missing-only")
+        index = photo_index()
+        self.assertEqual(set(index), {self.item.external_uuid.hex, extra.external_uuid.hex})
+        self.assertEqual(photo_for(self.item, index), original)
+        self.assertEqual(photo_for(automatic, index)["digest"], original["digest"])
+        self.assertNotEqual(photo_for(extra, index)["digest"], original["digest"])
+        with self.assertRaisesMessage(CommandError, "Уже есть изображение"):
+            self.run_import("--missing-only")
+        self.run_import()
+        self.assertEqual(set(photo_index()), {extra.external_uuid.hex})
+
+    def test_missing_only_rechecks_automatic_photo_after_template(self):
+        self.prepare()
+        self.run_import("--missing-only")
+        self.item.illustration = photo_index()[self.item.external_uuid.hex]
+        self.item.save()
+        (directory() / "index.json").unlink()
+        for flags in [("--dry-run",), ()]:
+            with self.assertRaisesMessage(CommandError, "Уже есть изображение"):
+                self.run_import("--missing-only", *flags)
+        self.assertFalse((directory() / "index.json").exists())
+
+    def test_import_labels_older_packaging_and_preserves_source(self):
+        self.prepare("archive")
+        self.run_import("--missing-only")
+        detail = self.client.get(self.detail)
+        self.assertContains(detail, "Архивная упаковка")
+        self.assertContains(detail, f'href="{self.source}"')
+
+    def test_missing_only_does_not_override_concurrent_updates(self):
+        self.prepare()
+        command = "medications.management.commands.import_medication_photos"
+        path = directory() / "index.json"
+
+        def change_index(file):
+            path.write_text('{"other": {}}', "utf-8")
+            return thumbnail(file)
+
+        def change_product(file):
+            self.item.package = "Другая фасовка"
+            self.item.save()
+            return thumbnail(file)
+
+        for update in (change_index, change_product):
+            with (
+                patch(f"{command}.thumbnail", side_effect=update),
+                self.assertRaisesMessage(CommandError, "во время импорта"),
+            ):
+                self.run_import("--missing-only")
+            self.assertEqual(list(directory().iterdir()), [path])
+            self.assertEqual(photo_index(), {"other": {}})
+
+    def test_missing_only_fails_closed_on_broken_index(self):
+        self.prepare()
+        directory().mkdir(parents=True)
+        path = directory() / "index.json"
+        for raw in ["{", "[]", "null"]:
+            path.write_text(raw, "utf-8")
+            with self.assertRaises(CommandError):
+                self.run_import("--missing-only")
+            self.assertEqual(path.read_text("utf-8"), raw)
+
+    def test_broken_second_row_leaves_no_thumbnails(self):
+        self.prepare()
+        with self.csv.open("a", encoding="utf-8") as stream:
+            stream.write("invalid;broken;record;pack;https://example.org/broken\n")
+        with self.assertRaisesMessage(CommandError, "строка 3"):
+            self.run_import("--missing-only")
+        self.assertEqual(list(directory().iterdir()), [])
 
     def test_invalid_index_and_wrong_url(self):
         self.prepare()

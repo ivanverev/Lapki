@@ -15,7 +15,13 @@ from django.urls import reverse
 from PIL import Image, ImageOps
 
 IDENTITY = ("name", "producer", "form", "strength", "package", "number")
-KINDS = {"pack": "Пример упаковки", "label": "Этикетка"}
+KINDS = {
+    "pack": "Пример упаковки",
+    "archive": "Архивная упаковка",
+    "label": "Этикетка",
+    "variant": "Другая фасовка",
+    "foreign": "Зарубежная упаковка",
+}
 validate_source = URLValidator(schemes=["https"])
 
 
@@ -28,19 +34,32 @@ def signature(item):
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
 
 
+def read_index(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise TypeError("Повреждён индекс изображений.")
+    return data
+
+
 @lru_cache(maxsize=2)
 def _read_index(path, modified, size):
     # Import replaces the complete file. Never expose a partly written index.
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
+    return read_index(path)
 
 
 def photo_index():
-    path = directory() / "index.json"
+    return _index("index.json")
+
+
+def _index(filename):
+    path = directory() / filename
     try:
         stat = path.stat()
         return _read_index(path, stat.st_mtime_ns, stat.st_size)
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         return {}
 
 
