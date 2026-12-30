@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -14,6 +15,7 @@ from .downloads import PhotoLoader
 from .models import CatalogProposal, Medication
 from .normalize import normalize
 from .photos import photo_for
+from .proposals import propose_product
 from .sources import Reader
 from .test_catalog import image
 from .tests import record
@@ -88,6 +90,91 @@ class OnDemandTests(TestCase):
         self.client.post(self.lookup)
         self.item.refresh_from_db()
         self.assertEqual(self.item.illustration, {"contributed": True})
+
+    @patch.object(Reader, "read")
+    def test_removed_layouts_fall_back_to_review_only_once(self, read):
+        self.item.layouts.append(str(uuid4()))
+        self.item.save()
+        url = "https://gomeovet.ru/catalog1/other/"
+        sitemap = f"<urlset><url><loc>{url}</loc><title>Учебный</title></url></urlset>"
+        read.side_effect = [
+            HTTPError("", 404, "Missing", {}, None),
+            HTTPError("", 410, "Gone", {}, None),
+            b"",
+            sitemap.encode(),
+            b"<urlset/>",
+            b"<urlset/>",
+            '<h1>Учебный</h1><meta property="og:image" content="/x.png">'.encode(),
+            image(),
+        ]
+        for _ in range(2):
+            self.assertIsNone(self.client.post(self.lookup).json()["photo"])
+        self.assertEqual(read.call_count, 8)
+        proposal = CatalogProposal.objects.get()
+        self.assertEqual((proposal.url, proposal.state), (url, CatalogProposal.State.PENDING))
+        self.item.refresh_from_db()
+        self.assertFalse(self.item.illustration)
+
+    @patch.object(Reader, "read")
+    def test_one_missing_attachment_does_not_hide_temporary_failure(self, read):
+        self.item.layouts.append(str(uuid4()))
+        self.item.save()
+        read.side_effect = [TimeoutError(), HTTPError("", 404, "Missing", {}, None)]
+        with patch.object(on_demand._search, "find") as search:
+            self.assertIsNone(self.client.post(self.lookup).json()["photo"])
+            search.assert_not_called()
+        self.assertEqual(read.call_count, 2)
+
+    @patch.object(Reader, "load_rules")
+    @patch.object(Reader, "product")
+    def test_search_skips_rejected_and_empty_results(self, product, rules):
+        urls = [f"https://gomeovet.ru/catalog1/{i}/" for i in range(4)]
+        rejected, _ = propose_product("gomeovet", urls[0], "Учебный", "", None)
+        rejected.state = CatalogProposal.State.REJECTED
+        rejected.save()
+        titles = {"учебный": [("учебный", url) for url in urls]}
+        product.side_effect = [("Учебный", None), ("Учебный 5 мл", image())]
+        with patch.object(on_demand._search, "index", return_value=titles):
+            for _ in range(2):
+                on_demand._search.find(self.item, on_demand._loader)
+        self.assertEqual([call.args[1] for call in product.call_args_list], urls[1:3])
+        pending = CatalogProposal.objects.get(state=CatalogProposal.State.PENDING)
+        self.assertEqual(pending.url, urls[2])
+
+    @patch.object(Reader, "load_rules")
+    @patch.object(Reader, "product")
+    def test_text_suggestion_and_photo_used_elsewhere_allow_another_match(self, product, rules):
+        urls = [f"https://gomeovet.ru/catalog1/{i}/" for i in range(3)]
+        propose_product("gomeovet", urls[0], "Учебный", "", None)
+        linked, _ = propose_product("gomeovet", urls[1], "Учебный", "", image())
+        linked.state = CatalogProposal.State.ACCEPTED
+        linked.medication = normalize(record(name="Другая фасовка"))
+        linked.medication.save()
+        linked.save()
+        titles = {"учебный": [("учебный", url) for url in urls]}
+        product.return_value = ("Учебный", image())
+        with patch.object(on_demand._search, "index", return_value=titles):
+            on_demand._search.find(self.item, on_demand._loader)
+        product.assert_called_once()
+        self.assertEqual(product.call_args.args[1], urls[2])
+        self.assertEqual(
+            CatalogProposal.objects.get(url=urls[2]).state, CatalogProposal.State.PENDING
+        )
+
+    @patch.object(Reader, "load_rules")
+    @patch.object(Reader, "product")
+    def test_search_stops_after_three_distinct_pages(self, product, rules):
+        urls = [f"https://gomeovet.ru/catalog1/{i}/" for i in range(4)]
+        titles = {"учебный": [("учебный", url) for url in [urls[0], *urls]]}
+        product.side_effect = [
+            HTTPError("", 404, "Missing", {}, None),
+            ("Другой", image()),
+            ("Учебный", None),
+        ]
+        with patch.object(on_demand._search, "index", return_value=titles):
+            on_demand._search.find(self.item, on_demand._loader)
+        self.assertEqual([call.args[1] for call in product.call_args_list], urls[:3])
+        self.assertFalse(CatalogProposal.objects.exists())
 
     @patch.object(Reader, "read")
     def test_matching_pharmacy_title_only_creates_a_proposal(self, read):

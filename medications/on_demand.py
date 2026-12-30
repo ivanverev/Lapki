@@ -1,5 +1,6 @@
 import hashlib
 from threading import Lock
+from urllib.error import HTTPError
 
 from django.conf import settings
 from django.core.cache import cache
@@ -29,6 +30,18 @@ def can_lookup(item):
     return settings.MEDICATION_AUTO_PHOTOS and item.from_registry and not cache.get(miss_key(item))
 
 
+def find_photo(item):
+    if reviewed(item) or layouts(item):
+        try:
+            _loader.load(item)
+            return
+        except HTTPError as exc:
+            if exc.code not in (404, 410):
+                raise
+    # Missing attachments may have alternatives. These still require review.
+    _search.find(item, _loader)
+
+
 @require_POST
 @never_cache
 def lookup(request, pk):
@@ -45,10 +58,7 @@ def lookup(request, pk):
         if not photo and can_lookup(item):
             key = miss_key(item)
             try:
-                if reviewed(item) or layouts(item):
-                    _loader.load(item)
-                else:
-                    _search.find(item, _loader)
+                find_photo(item)
             except READ_ERRORS:
                 cache.set(key, True, 900)
             else:

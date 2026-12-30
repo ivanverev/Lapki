@@ -99,6 +99,7 @@ class PhotoLoader:
         return original if image.startswith("@") else thumbnail(BytesIO(original))
 
     def download(self, item):
+        error = None
         entry = reviewed(item)
         if entry:
             image = entry["image"]
@@ -110,8 +111,8 @@ class PhotoLoader:
                     self.pause(host, exc)
                 if not layouts(item):
                     raise
+                error = exc
 
-        error = None
         for file_id, page in layouts(item):
             try:
                 data = self.reader(GALEN).read(f"/files/{UUID(file_id)}", limit=16_000_000)
@@ -124,7 +125,9 @@ class PhotoLoader:
             except READ_ERRORS as exc:
                 if isinstance(exc, HTTPError) and self.pause(GALEN, exc):
                     raise
-                error = exc
+                # A later 404 must not hide a timeout or failed integrity check.
+                if error is None or (isinstance(error, HTTPError) and error.code in (404, 410)):
+                    error = exc
         if error:
             raise error
         return None

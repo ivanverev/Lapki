@@ -77,11 +77,23 @@ class CandidateSearch:
         ]
         if not matches:
             return False
-        _, url = min(matches)
-        if CatalogProposal.objects.filter(key=proposal_key(key, url)).exists():
-            return True
-        name, picture = loader.reader(source.host).product(source, url)
-        if not picture or not starts_with(words(name), target):
-            return False
-        propose_product(key, url, name, source.producer, picture)
-        return True
+        # Try at most three distinct product pages per source and visible card.
+        urls = list(dict.fromkeys(url for _, url in sorted(matches)))[:3]
+        candidates = {proposal_key(key, url): url for url in urls}
+        previous = CatalogProposal.objects.filter(key__in=candidates)
+        for token, state, digest in previous.values_list("key", "state", "digest"):
+            # A text-only suggestion or a link to another card cannot fill this gap.
+            if state == CatalogProposal.State.PENDING and digest:
+                return True
+            del candidates[token]
+        for url in candidates.values():
+            try:
+                name, picture = loader.reader(source.host).product(source, url)
+            except HTTPError as exc:
+                if exc.code in (404, 410):
+                    continue
+                raise
+            if picture and starts_with(words(name), target):
+                propose_product(key, url, name, source.producer, picture)
+                return True
+        return False
