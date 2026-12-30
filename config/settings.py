@@ -84,6 +84,16 @@ STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static", ("plotly", Path(plotly.__file__).parent / "package_data")]
 MEDIA_ROOT = BASE_DIR / "media"
+
+try:
+    MAX_INTAKES_PER_PRESCRIPTION = int(os.getenv("MAX_INTAKES_PER_PRESCRIPTION", "1000"))
+    if MAX_INTAKES_PER_PRESCRIPTION < 1:
+        raise ValueError
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "Укажите целое число от 1 для MAX_INTAKES_PER_PRESCRIPTION."
+    ) from exc
+
 MEDICATION_AUTO_CATALOG = os.getenv("MEDICATION_AUTO_CATALOG", "True").lower() in {"true", "1"}
 MEDICATION_AUTO_PHOTOS = os.getenv("MEDICATION_AUTO_PHOTOS", "True").lower() in {"true", "1"}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

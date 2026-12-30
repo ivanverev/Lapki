@@ -3,6 +3,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
@@ -106,11 +107,14 @@ def preview_version(rx):
     return sha256(json.dumps(data, cls=DjangoJSONEncoder).encode()).hexdigest()
 
 
-def summary(rx):
+def summary(rx, pairs=None):
+    """Count saved or submitted times without generating individual intakes."""
+    if pairs is None:
+        pairs = slot_pairs(rx)
     start = rx.start_date
     days = (rx.end_date - start).days
     if rx.schedule not in (Prescription.Schedule.WEEKLY, Prescription.Schedule.SPLIT):
-        hours = sorted({t for _, t in slot_pairs(rx)})
+        hours = sorted({t for _, t in pairs})
         if not hours:
             return {"count": 0, "first": None, "last": None}
         if rx.schedule == Prescription.Schedule.HOURS:
@@ -131,7 +135,7 @@ def summary(rx):
     weekday = start.weekday()
     count = 0
     first = last = None
-    for day, hour in slot_pairs(rx):
+    for day, hour in pairs:
         offset = (day - weekday) % 7
         if offset > days:
             continue
@@ -150,6 +154,20 @@ def summary(rx):
     }
 
 
+def publication_error(count):
+    if count <= 0:
+        return "В выбранные даты нет приёмов."
+    limit = settings.MAX_INTAKES_PER_PRESCRIPTION
+    if count > limit:
+        return (
+            f"Приёмов по графику — {count}. Максимум на одно назначение — {limit}. "
+            "Проверьте дату окончания или разделите график на несколько назначений. "
+            "Последний день входит в график. Следующее назначение начните после него, "
+            "сохранив интервал между приёмами и дни перерыва."
+        )
+    return None
+
+
 @transaction.atomic
 def publish(pk, *, expected_version=None):
     rx = (
@@ -164,18 +182,25 @@ def publish(pk, *, expected_version=None):
         raise ValidationError("График не опубликован. Проверьте назначение ещё раз и подтвердите.")
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
         raise ValidationError("Проверьте даты курса и назначения.")
+    pairs = slot_pairs(rx)
+    expected = summary(rx, pairs)["count"]
+    if error := publication_error(expected):
+        raise ValidationError(error)
+
+    mismatch = "Число приёмов не совпало с предпросмотром. График не опубликован."
     pending = []
-    generated = False
-    for at in planned_events(rx, slot_pairs(rx)):
-        generated = True
+    generated = 0
+    for generated, at in enumerate(planned_events(rx, pairs), start=1):
+        if generated > expected:
+            raise ValidationError(mismatch)
         pending.append(Intake(prescription=rx, planned_at=at))
         if len(pending) == 500:
             Intake.objects.bulk_create(pending)
             pending.clear()
+    if generated != expected:
+        raise ValidationError(mismatch)
     if pending:
         Intake.objects.bulk_create(pending)
-    if not generated:
-        raise ValidationError("В выбранные даты нет приёмов.")
     rx.published_at = timezone.now()
     rx.save(update_fields=["published_at"])
 

@@ -21,13 +21,18 @@
         <div>{{ day }} · {{ t|time:"H:i" }}</div>
       {% endfor %}
       <hr>
-      <h2>Приёмов по графику — {{ preview.count }}</h2>
-      <div>
-        Первый · {{ preview.first|date:"d.m.Y H:i" }}
-        <br>
-        Последний · {{ preview.last|date:"d.m.Y H:i" }}
-      </div>
-      {% if not rx.published_at %}
+      {% if publication_error %}
+        <p class="notice skipped" role="alert">{{ publication_error }}</p>
+        <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
+      {% else %}
+        <h2>Приёмов по графику — {{ preview.count }}</h2>
+        <div>
+          Первый · {{ preview.first|date:"d.m.Y H:i" }}
+          <br>
+          Последний · {{ preview.last|date:"d.m.Y H:i" }}
+        </div>
+      {% endif %}
+      {% if preview_version %}
         <p>
           Проверьте назначение. После публикации график можно закрыть, а изменения внести новым назначением.
         </p>
@@ -39,7 +44,7 @@
           </form>
           <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
         </div>
-      {% else %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
+      {% elif rx.published_at %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
         {% if not rx.closed_at %}<a href="{% url 'reminders' %}">{% include "bell.html" %} Настроить напоминания в Telegram</a>{% endif %}
         {% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}. Прошедшие приёмы сохранены.</small>
         {% elif owner %}

@@ -1,6 +1,7 @@
 from collections import defaultdict
 
 from django import forms
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
@@ -11,7 +12,7 @@ from pets.models import Pet
 
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
-from .services.schedule import planned_events, slot_pairs
+from .services.schedule import publication_error, slot_pairs, summary, wall_time
 
 
 def date_input():
@@ -92,6 +93,9 @@ class PrescriptionForm(SaveOnceForm):
             self.data["schedule"] = Prescription.Schedule.WEEKLY
         if not self.instance.pk:
             self.initial["schedule"] = Prescription.Schedule.DAILY
+        self.fields["schedule"].help_text = (
+            f"До {settings.MAX_INTAKES_PER_PRESCRIPTION} приёмов на одно назначение."
+        )
         if self.data.get("schedule") == Prescription.Schedule.ONCE:
             self.fields["end_date"].required = False
         for key in ("interval", "active_days", "break_days"):
@@ -237,12 +241,17 @@ def valid_draft(form, slots):
         form.add_error("schedule", "Укажите только время первого приёма.")
         return False
     try:
-        first = next(planned_events(rx, slots.pairs), None)
+        preview = summary(rx, slots.pairs)
+        first = preview["first"]
+        if first is None:
+            form.add_error(None, "В период назначения нет выбранных дней недели.")
+            return False
+        if error := publication_error(preview["count"]):
+            form.add_error(None, error)
+            return False
+        wall_time(first.date(), first.time())
     except ValidationError as error:
         form.add_error(None, error)
-        return False
-    if first is None:
-        form.add_error(None, "В период назначения нет выбранных дней недели.")
         return False
     return True
 

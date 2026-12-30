@@ -110,7 +110,8 @@ def rx(request, pk):
     owner = item.course.pet.owner_id == request.user.pk
     if not owner and not item.published_at:
         raise Http404
-    lines = item.times
+    preview = schedule.summary(item)
+    error = schedule.publication_error(preview["count"]) if not item.published_at else None
     return render(
         request,
         "rx.html",
@@ -122,9 +123,12 @@ def rx(request, pk):
             if item.medication_id
             else "",
             "owner": owner,
-            "lines": lines,
-            "preview": schedule.summary(item),
-            "preview_version": schedule.preview_version(item) if not item.published_at else None,
+            "lines": item.times,
+            "preview": preview,
+            "publication_error": error,
+            "preview_version": schedule.preview_version(item)
+            if not item.published_at and not error
+            else None,
         },
     )
 
