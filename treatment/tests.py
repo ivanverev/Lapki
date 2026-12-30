@@ -1252,7 +1252,7 @@ class FamilyTests(TestCase):
         self.assertEqual(data["percent"], 75)
         self.assertEqual(data["delay"], 10)
         self.assertEqual(data["delta"], Decimal("0.100"))
-        self.assertEqual(data["missed_courses"].count(), 1)
+        self.assertEqual(len(data["missed_courses"]), 1)
         bars = data["charts"]["statuses"]
         self.assertEqual([trace["uid"] for trace in bars], ["taken", "skipped", "due"])
         self.assertEqual([sum(trace["y"]) for trace in bars], [9, 2, 1])

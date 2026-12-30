@@ -51,7 +51,7 @@
   <div class="report-heading">
     <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
     <p>
-      {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {{ course.title|default:"Все курсы" }} · Время Екатеринбурга
+      {{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {% if course %}{{ course.title }}{% else %}Все курсы{% endif %} · Время Екатеринбурга
     </p>
   </div>
   {% include "pets/profile.html" %}
@@ -121,7 +121,7 @@
         <article>
           <time>{{ e.at|date:"H:i" }}</time>
           <div>
-          {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.row.state }}">{{ e.row.label }}</span>
+          {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.state }}">{{ e.label }}</span>
           {% if e.row.actual_at %}
             <div>
               Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }} · Отклонение {{ e.delay|floatformat:"-1" }} мин

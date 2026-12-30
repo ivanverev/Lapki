@@ -19,9 +19,9 @@ from pets.models import Pet
 from pets.queries import visible_pets
 
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
-from .models import STATUS_LABELS, Intake, IntakeCorrection
+from .models import STATUS_LABELS, Course, Intake, IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
-from .services.reporting import build_report
+from .services.reporting import get_report_data, summarize
 from .services.schedule import correct_mark, mark
 
 
@@ -216,29 +216,50 @@ def report_params(request):
     return params
 
 
+def report_input(request, pk, params, *, with_filters=False):
+    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
+    form = ReportForm(params, pet=pet)
+    if not form.is_valid():
+        return pet, form, None
+    try:
+        data = get_report_data(
+            pet, **form.cleaned_data, user=request.user, with_filters=with_filters
+        )
+    except Pet.DoesNotExist as exc:
+        raise Http404 from exc
+    except Course.DoesNotExist:
+        form.add_error("course", form.fields["course"].error_messages["invalid_choice"])
+        return pet, form, None
+    if with_filters:
+        field = form.fields["course"]
+        field.choices = [("", field.empty_label)] + [
+            (c.pk, field.label_from_instance(c)) for c in data.courses
+        ]
+    return data.pet, form, data
+
+
 @require_GET
 def export(request, pk, extension):
     from .exports import FORMATS, download
 
     if extension not in FORMATS:
         raise Http404
-    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
-    form = ReportForm(report_params(request), pet=pet)
-    if not form.is_valid():
-        return JsonResponse({"error": "Проверьте период и выбранный курс."}, status=400)
-    return download(pet, build_report(pet, **form.cleaned_data), extension)
+    _, form, data = report_input(request, pk, report_params(request))
+    if data is None:
+        error = form.errors.get("course", ["Проверьте период и выбранный курс."])[0]
+        return JsonResponse({"error": error}, status=400)
+    return download(summarize(data), extension)
 
 
 def report(request, pk, printing=False):
-    pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
     params = report_params(request)
-    form = ReportForm(params, pet=pet)
+    pet, form, data = report_input(request, pk, params, with_filters=not printing)
     context = {
         "export_query": params.urlencode(),
         "title": "Отчёт для ветеринара",
         "section": "reports",
         "pet": pet,
-        "animals": visible_pets(request.user),
+        "animals": data.animals if data else visible_pets(request.user),
         "printing": printing,
         "form": form,
         "switch_query": urlencode({k: params[k] for k in ("start_date", "end_date")}),
@@ -246,6 +267,6 @@ def report(request, pk, printing=False):
         + "?"
         + params.urlencode(),
     }
-    if form.is_valid():
-        context.update(build_report(pet, **form.cleaned_data))
+    if data is not None:
+        context.update(summarize(data))
     return render(request, "report.html", context)

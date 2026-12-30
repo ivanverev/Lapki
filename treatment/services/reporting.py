@@ -1,14 +1,13 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from statistics import median
 
-from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet
-from django.db.models.functions import TruncDate
+from django.db import transaction
 from django.utils import timezone
 
 from pets.charts import weight_chart
-from pets.models import Observation
+from pets.models import Observation, Pet
 
 from ..models import STATUS_LABELS, Course, Intake, Prescription
 from .schedule import midnight
@@ -16,27 +15,25 @@ from .schedule import midnight
 
 @dataclass
 class ReportData:
-    prescriptions: QuerySet[Prescription]
-    missed_courses: QuerySet[Course]
+    pet: Pet
+    animals: list[Pet]
+    course: Course | None
+    courses: list[Course]
+    prescriptions: list[Prescription]
     rows: list[Intake]
     notes: list[Observation]
-    daily: list[dict]
-    deviations: list[timedelta]
+    start: date
+    end: date
     as_of: datetime
 
 
 def count_by_day(elapsed):
-    """Общие данные для сводки и графика по местным датам."""
-    return list(
-        elapsed.annotate(day=TruncDate("planned_at"))
-        .values("day")
-        .annotate(
-            taken=Count("pk", filter=Q(status="taken")),
-            skipped=Count("pk", filter=Q(status="skipped")),
-            due=Count("pk", filter=Q(status="planned")),
-        )
-        .order_by("day")
-    )
+    daily = {}
+    for row in elapsed:
+        day = timezone.localdate(row.planned_at)
+        counts = daily.setdefault(day, {"day": day, "taken": 0, "skipped": 0, "due": 0})
+        counts["due" if row.status == Intake.Status.PLANNED else row.status] += 1
+    return list(daily.values())
 
 
 def published_prescriptions(courses, start_date, end_date):
@@ -47,40 +44,60 @@ def published_prescriptions(courses, start_date, end_date):
             start_date__lte=end_date,
             end_date__gte=start_date,
         )
-        .select_related("course")
         .prefetch_related("slots")
         .order_by("course__start_date", "course_id", "start_date", "pk")
     )
 
 
-def get_report_data(pet, start_date, end_date, course=None):
+def get_report_data(pet, start_date, end_date, course=None, *, user=None, with_filters=False):
+    """SQLite BEGIN IMMEDIATE protects these reads. Release it before any calculations."""
     start, stop = midnight(start_date), midnight(end_date + timedelta(days=1))
-    courses = pet.courses.filter(deleted_at=None)
-    if course:
-        courses = courses.filter(pk=course.pk)
-    prescriptions = published_prescriptions(courses, start_date, end_date)
-    rows = Intake.objects.filter(
-        prescription__in=prescriptions, planned_at__gte=start, planned_at__lt=stop
-    ).select_related("prescription__course__pet", "marked_by")
-    notes = list(
-        pet.observations.filter(observed_at__gte=start, observed_at__lt=stop)
-        .select_related("author")
-        .order_by("observed_at", "pk")
-    )
-    now = timezone.now()
-    elapsed = rows.filter(planned_at__lte=now).exclude(status="cancelled")
-    missed = elapsed.filter(status="skipped", prescription__course_id=OuterRef("pk"))
-    deviations = elapsed.filter(status="taken").values_list(
-        F("actual_at") - F("planned_at"), flat=True
-    )
+    with transaction.atomic():
+        as_of = timezone.now()
+        pets = (
+            Pet.objects.visible(user)
+            if user is not None
+            else Pet.objects.filter(owner_id=pet.owner_id)
+        )
+        pet = pets.get(pk=pet.pk)
+        animals = list(pets.only("name")) if with_filters else []
+        active = pet.courses.filter(deleted_at=None)
+        selected = active.filter(pk=course.pk) if course is not None else active
+        by_course = {c.pk: c for c in (active if with_filters else selected)}
+        if course is not None:
+            if course.pk not in by_course:
+                raise Course.DoesNotExist
+            course = by_course[course.pk]
+
+        prescriptions = published_prescriptions(selected, start_date, end_date)
+        by_rx = {rx.pk: rx for rx in prescriptions}
+        rows = list(
+            Intake.objects.filter(
+                prescription__in=prescriptions, planned_at__gte=start, planned_at__lt=stop
+            ).select_related("marked_by")
+        )
+        notes = list(
+            pet.observations.filter(observed_at__gte=start, observed_at__lt=stop)
+            .select_related("author")
+            .order_by("observed_at", "pk")
+        )
+
+    # Reuse the same objects (including prefetched slots) throughout the report.
+    for rx in by_rx.values():
+        rx.course = by_course[rx.course_id]
+    for row in rows:
+        row.prescription = by_rx[row.prescription_id]
     return ReportData(
-        prescriptions=prescriptions,
-        missed_courses=courses.filter(Exists(missed)),
-        rows=list(rows),
+        pet=pet,
+        animals=animals,
+        course=course,
+        courses=list(by_course.values()),
+        prescriptions=list(by_rx.values()),
+        rows=rows,
         notes=notes,
-        daily=count_by_day(elapsed),
-        deviations=list(deviations),
-        as_of=now,
+        start=start_date,
+        end=end_date,
+        as_of=as_of,
     )
 
 
@@ -143,14 +160,18 @@ def calculate_weight_change(notes):
     return weights[-1] - weights[0] if len(weights) > 1 else None
 
 
-def build_timeline(rows, notes):
+def build_timeline(rows, notes, *, as_of=None):
+    as_of = as_of or timezone.now()
     timeline = defaultdict(list)
     for row in rows:
         day = timezone.localdate(row.planned_at)
+        state = row.state_at(as_of)
         timeline[day].append(
             {
                 "at": row.planned_at,
                 "row": row,
+                "state": state,
+                "label": STATUS_LABELS[state],
                 "delay": round((row.actual_at - row.planned_at).total_seconds() / 60, 1)
                 if row.actual_at
                 else None,
@@ -181,19 +202,35 @@ def build_charts(daily, notes):
 
 
 def build_report(pet, start_date, end_date, course=None):
-    data = get_report_data(pet, start_date, end_date, course)
+    return summarize(get_report_data(pet, start_date, end_date, course))
+
+
+def summarize(data):
+    elapsed = [
+        row
+        for row in data.rows
+        if row.planned_at <= data.as_of and row.status != Intake.Status.CANCELLED
+    ]
+    daily = count_by_day(elapsed)
+    missed = {row.prescription.course_id for row in elapsed if row.status == Intake.Status.SKIPPED}
+    deviations = (
+        row.actual_at - row.planned_at for row in elapsed if row.status == Intake.Status.TAKEN
+    )
     return {
-        "start": start_date,
-        "end": end_date,
-        "course": course,
-        **calculate_adherence(data.daily),
+        "pet": data.pet,
+        "pet_age": data.pet.age_on(timezone.localdate(data.as_of)),
+        "as_of": data.as_of,
+        "start": data.start,
+        "end": data.end,
+        "course": data.course,
+        **calculate_adherence(daily),
         "by_medicine": medicine_progress(data.rows, as_of=data.as_of),
-        "delay": calculate_delays(data.deviations),
+        "delay": calculate_delays(deviations),
         "delta": calculate_weight_change(data.notes),
         "notes": data.notes,
-        "daily": data.daily,
-        "timeline": build_timeline(data.rows, data.notes),
-        "charts": build_charts(data.daily, data.notes),
+        "daily": daily,
+        "timeline": build_timeline(data.rows, data.notes, as_of=data.as_of),
+        "charts": build_charts(daily, data.notes),
         "prescriptions": data.prescriptions,
-        "missed_courses": data.missed_courses,
+        "missed_courses": [c for c in data.courses if c.pk in missed],
     }

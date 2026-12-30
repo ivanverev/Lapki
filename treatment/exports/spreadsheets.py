@@ -72,7 +72,7 @@ def xlsx_file(data, stream):
                     c.start_date,
                     c.end_date,
                     (c.end_date - c.start_date).days + 1,
-                    c.period_state,
+                    c.period_state_on(data.created.date()),
                 )
                 for c in data.courses.values()
             ),
@@ -93,7 +93,7 @@ def xlsx_file(data, stream):
                     rx.state,
                     local(rx.closed_at),
                 )
-                for rx in data.prescriptions.values()
+                for rx in data.prescriptions
             ),
         )
         sheet("История приёмов", HISTORY, [23, 28, 33, 24, 21, 23, 23, 19, 23, 23], data.history())

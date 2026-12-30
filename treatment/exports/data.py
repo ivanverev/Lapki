@@ -29,12 +29,12 @@ def schedule_text(rx):
 
 
 class Tables:
-    def __init__(self, pet, report):
-        self.pet = pet
+    def __init__(self, report):
+        self.pet = report["pet"]
         self.report = report
-        self.created = local(timezone.now())
-        self.prescriptions = {rx.pk: rx for rx in report["prescriptions"]}
-        self.courses = {rx.course_id: rx.course for rx in self.prescriptions.values()}
+        self.created = local(report["as_of"])
+        self.prescriptions = report["prescriptions"]
+        self.courses = {rx.course_id: rx.course for rx in self.prescriptions}
         self.groups = {
             pk: group for group in report["by_medicine"] for pk in group["prescription_ids"]
         }
@@ -50,7 +50,7 @@ class Tables:
             ("Вид", self.pet.get_species_display()),
             ("Порода", self.pet.breed or "Не указана"),
             ("Дата рождения", self.pet.birth_date),
-            ("Возраст", self.pet.age or "Нет данных"),
+            ("Возраст", r["pet_age"] or "Нет данных"),
             ("Пол", self.pet.get_sex_display()),
             ("Стерилизация или кастрация", self.pet.get_neuter_status_display()),
             ("Аллергии", self.pet.allergies),
@@ -82,13 +82,13 @@ class Tables:
             for event in entries:
                 if "row" in event:
                     row = event["row"]
-                    rx = self.prescriptions[row.prescription_id]
+                    rx = row.prescription
                     values = (
                         local(row.planned_at),
                         rx.course.title,
                         self.medicine_name(rx),
                         rx.dose_text,
-                        row.label,
+                        event["label"],
                         local(row.actual_at),
                         event["delay"],
                         row.revision,

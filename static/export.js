@@ -29,6 +29,12 @@
     status.hidden = true;
     try {
       const response = await fetch(link.href);
+      if (response.status === 400) {
+        const result = await response.json();
+        status.textContent = result.error;
+        status.hidden = false;
+        return;
+      }
       const disposition = response.headers.get("Content-Disposition") || "";
       if (!response.ok || response.redirected || !disposition.startsWith("attachment")) {
         throw new Error();

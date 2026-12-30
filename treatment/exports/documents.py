@@ -23,7 +23,7 @@ def intro(data):
     pet, r = data.pet, data.report
     yield f"{pet.name} · {pet.get_species_display()} · Порода — {pet.breed or 'не указана'}"
     weight = f"{display(data.weight)} кг" if data.weight is not None else "нет данных"
-    yield f"Возраст — {pet.age or 'нет данных'}. Последний вес за период — {weight}."
+    yield f"Возраст — {r['pet_age'] or 'нет данных'}. Последний вес за период — {weight}."
     if pet.birth_date:
         yield f"Дата рождения — {display(pet.birth_date)}"
     if pet.sex:
@@ -60,7 +60,7 @@ def sections(data):
                 c.start_date,
                 c.end_date,
                 (c.end_date - c.start_date).days + 1,
-                c.period_state,
+                c.period_state_on(data.created.date()),
             )
             for c in data.courses.values()
         ],
@@ -72,7 +72,7 @@ def sections(data):
         list(data.medicines()),
     )
     prescriptions = []
-    for rx in data.prescriptions.values():
+    for rx in data.prescriptions:
         state = rx.state + (" " + display(local(rx.closed_at)) if rx.closed_at else "")
         prescriptions.append(
             (

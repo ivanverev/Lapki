@@ -30,7 +30,9 @@ class Course(models.Model):
 
     @property
     def period_state(self):
-        today = timezone.localdate()
+        return self.period_state_on(timezone.localdate())
+
+    def period_state_on(self, today):
         if self.start_date > today:
             return "Курс предстоит"
         if self.end_date < today:
@@ -183,9 +185,12 @@ class Intake(models.Model):
 
     @property
     def state(self):
+        return self.state_at(timezone.now())
+
+    def state_at(self, as_of):
         if self.status != self.Status.PLANNED:
             return self.status
-        return "due" if self.planned_at <= timezone.now() else "upcoming"
+        return "due" if self.planned_at <= as_of else "upcoming"
 
     @property
     def label(self):

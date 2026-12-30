@@ -113,8 +113,10 @@ class Pet(models.Model):
 
     @property
     def age(self):
+        return self.age_on(timezone.localdate())
+
+    def age_on(self, today):
         birthday = self.birth_date
-        today = timezone.localdate()
         if not birthday or today < birthday:
             return ""
         months = (today.year - birthday.year) * 12 + today.month - birthday.month

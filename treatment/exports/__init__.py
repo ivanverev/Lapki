@@ -16,13 +16,13 @@ FORMATS = {
 }
 
 
-def download(pet, report, extension):
+def download(report, extension):
     render, mime = FORMATS[extension]
-    data = Tables(pet, report)
+    data = Tables(report)
     stream = BytesIO()
     render(data, stream)
     stream.seek(0)
-    name = "".join(c if c.isalnum() or c in " -" else "_" for c in pet.name).strip()[:40]
+    name = "".join(c if c.isalnum() or c in " -" else "_" for c in data.pet.name).strip()[:40]
     filename = f"Лапки_{name}_Отчёт_{report['start']}_{report['end']}.{extension}"
     response = FileResponse(stream, as_attachment=True, filename=filename, content_type=mime)
     patch_cache_control(response, private=True, no_store=True)

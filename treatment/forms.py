@@ -341,7 +341,13 @@ class ReportForm(forms.Form):
     start_date = forms.DateField(label="С", widget=date_input())
     end_date = forms.DateField(label="По", widget=date_input())
     course = forms.ModelChoiceField(
-        label="Курс", queryset=Course.objects.none(), required=False, empty_label="Все курсы"
+        label="Курс",
+        queryset=Course.objects.none(),
+        required=False,
+        empty_label="Все курсы",
+        error_messages={
+            "invalid_choice": "Курс недоступен. Обновите отчёт и выберите курс заново."
+        },
     )
 
     def __init__(self, *args, pet, **kwargs):
