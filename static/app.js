@@ -20,14 +20,14 @@ window.addEventListener("pageshow", () => {
   });
 });
 
-function restoreSubmissionId(field) {
+function restoreFormToken(field, key) {
   // При возврате назад браузер может восстановить текст в заново загруженной форме.
   // В истории сохраняем только идентификатор этой формы.
-  const previous = history.state?.submissionId;
+  const previous = history.state?.[key];
   if (previous && performance.getEntriesByType("navigation")[0]?.type === "back_forward") {
     field.value = previous;
   } else {
-    history.replaceState({ ...history.state, submissionId: field.value }, "");
+    history.replaceState({ ...history.state, [key]: field.value }, "");
   }
 }
 
@@ -76,7 +76,9 @@ document.addEventListener("intake:updated", event => setupForms(event.target));
 document.addEventListener("DOMContentLoaded", () => {
   setupForms(document);
   const submissionId = document.querySelector('input[name="submission_id"]');
-  if (submissionId) restoreSubmissionId(submissionId);
+  if (submissionId) restoreFormToken(submissionId, "submissionId");
+  const petRevision = document.querySelector('[data-view="edit_pet"] input[name="revision"]');
+  if (petRevision) restoreFormToken(petRevision, "petRevision");
   const courses = document.querySelector("#calendar-courses");
   if (courses) setupCalendarFilters(courses);
   const visibility = document.querySelector("#visibility");

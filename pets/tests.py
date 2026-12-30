@@ -82,7 +82,9 @@ class PetPhotoTests(TestCase):
         edit_url = reverse("edit_pet", args=[pet.pk])
         pet_url = reverse("pet", args=[pet.pk])
         fields = {"name": pet.name, "species": pet.species}
-        self.assertContains(self.client.get(edit_url), 'enctype="multipart/form-data"')
+        page = self.client.get(edit_url)
+        self.assertContains(page, 'enctype="multipart/form-data"')
+        fields["revision"] = page.context["form"]["revision"].value()
         self.assertRedirects(
             self.client.post(edit_url, {**fields, "photo": photo_upload()}), pet_url
         )
@@ -90,11 +92,13 @@ class PetPhotoTests(TestCase):
         original = pet.photo
         self.assertTrue(original.storage.exists(original.name))
 
+        fields["revision"] = self.client.get(edit_url).context["form"]["revision"].value()
         self.assertRedirects(self.client.post(edit_url, {**fields, "breed": "Сибирская"}), pet_url)
         pet.refresh_from_db()
         self.assertEqual(pet.breed, "Сибирская")
         self.assertEqual(pet.photo.name, original.name)
 
+        fields["revision"] = self.client.get(edit_url).context["form"]["revision"].value()
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(edit_url, {**fields, "photo": photo_upload((30, 20))})
             self.assertRedirects(response, pet_url)
@@ -137,6 +141,7 @@ class PetPhotoTests(TestCase):
         )
         pet = self.owner.pets.get()
         original_path = Path(pet.photo.path)
+        original_revision = pet.revision
         save_once = PetForm.save_once
 
         def fail_after_save(form, **scope):
@@ -150,10 +155,16 @@ class PetPhotoTests(TestCase):
         ):
             self.client.post(
                 reverse("edit_pet", args=[pet.pk]),
-                {"name": "Новое имя", "species": "cat", "photo": photo_upload()},
+                {
+                    "name": "Новое имя",
+                    "species": "cat",
+                    "photo": photo_upload(),
+                    "revision": PetForm(instance=pet)["revision"].value(),
+                },
             )
         pet.refresh_from_db()
         self.assertEqual(pet.name, "Рыжик")
+        self.assertEqual(pet.revision, original_revision)
         self.assertEqual(list(Path(settings.MEDIA_ROOT).rglob("*.webp")), [original_path])
         self.assertEqual(Path(pet.photo.path), original_path)
 

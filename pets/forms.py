@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
@@ -38,16 +39,45 @@ class SaveOnceForm(forms.ModelForm):
         if self.instance.pk:
             del self.fields["submission_id"]
 
-    def save_once(self, **scope):
+    def save_once(self, *, defaults=None, **scope):
         """Вернуть запись и признак того, что её сохранил именно этот запрос."""
         if self.instance.pk:
             return self.save(), True
         return type(self.instance).objects.get_or_create(
-            **scope, submission_id=self.cleaned_data["submission_id"], defaults=self.cleaned_data
+            **scope,
+            submission_id=self.cleaned_data["submission_id"],
+            defaults=self.cleaned_data if defaults is None else defaults,
         )
 
 
+def pet_signer(pet, purpose="edit"):
+    return signing.Signer(salt=f"pets.{purpose}.{pet.pk}.{pet.owner_id}")
+
+
+class PetAdminForm(forms.ModelForm):
+    edit_version = forms.CharField(required=False, widget=forms.HiddenInput, strip=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.initial["edit_version"] = pet_signer(self.instance).sign(self.instance.revision)
+
+    def clean(self):
+        data = super().clean()
+        if self.instance.pk and data.get("edit_version") != self.initial["edit_version"]:
+            raise forms.ValidationError(
+                "Карточка изменилась или версия не указана. Откройте её заново и проверьте правки."
+            )
+        return data
+
+
 class PetForm(SaveOnceForm):
+    revision = forms.CharField(
+        widget=forms.HiddenInput,
+        strip=False,
+        error_messages={"required": "Версия карточки отсутствует. Откройте карточку заново."},
+    )
+
     class Meta:
         model = Pet
         fields = [
@@ -71,12 +101,66 @@ class PetForm(SaveOnceForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.initial["revision"] = pet_signer(self.instance).sign(self.instance.revision)
+        else:
+            del self.fields["revision"]
         self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
         species = self.fields["species"]
         species.choices = [("", "Выберите вид"), *list(species.choices)[1:]]
         for key in ("sex", "neuter_status"):
             field = self.fields[key]
             field.choices = [("", "Не указано"), *list(field.choices)[1:]]
+
+    def clean_revision(self):
+        if (
+            hasattr(self.data, "getlist")
+            and len(self.data.getlist(self.add_prefix("revision"))) != 1
+        ):
+            raise forms.ValidationError("Получено несколько версий. Откройте карточку заново.")
+        try:
+            value = pet_signer(self.instance).unsign(self.cleaned_data["revision"])
+            return int(value)
+        except (signing.BadSignature, ValueError) as error:
+            raise forms.ValidationError(
+                "Версия карточки недействительна. Откройте карточку заново."
+            ) from error
+
+    def review_changes(self, current):
+        token = pet_signer(current, "review").sign(current.revision)
+        if self.data.get("review") == token:
+            selected = self.data.getlist("transfer")
+            initial = {
+                key: self.cleaned_data[key]
+                for key in self.Meta.fields
+                if key != "photo" and key in selected
+            }
+            return {"form": PetForm(instance=current, initial=initial), "reviewed": True}
+
+        self.fields["photo"].disabled = True
+        self.fields["photo"].help_text = "Заменить фото можно после проверки правок."
+        return {
+            "form": self,
+            "review": token,
+            "current": current,
+            "differences": list(self.differences(current)),
+        }
+
+    def differences(self, current):
+        for key in self.Meta.fields:
+            if key == "photo":
+                continue
+            before, after = getattr(current, key), self.cleaned_data[key]
+            if before == after:
+                continue
+            field = self.fields[key]
+            if isinstance(field, forms.ChoiceField):
+                choices = dict(field.choices)
+                before, after = choices.get(before), choices.get(after)
+            elif isinstance(field, forms.DateField):
+                before = before.strftime("%d.%m.%Y") if before else ""
+                after = after.strftime("%d.%m.%Y") if after else ""
+            yield {"key": key, "label": field.label, "current": before, "entered": after}
 
     def clean_photo(self):
         photo = self.cleaned_data["photo"]

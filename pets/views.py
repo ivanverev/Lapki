@@ -1,10 +1,13 @@
 import logging
+import sqlite3
+from contextlib import contextmanager
+from time import sleep
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -140,6 +143,11 @@ def pet_photo(request, pk):
         raise Http404 from error
 
 
+class PhotoSaveError(Exception):
+    pass
+
+
+@never_cache
 def edit_pet(request, pk=None):
     editing = pk is not None
     animal = get_object_or_404(request.user.pets, pk=pk) if editing else Pet(owner=request.user)
@@ -149,21 +157,59 @@ def edit_pet(request, pk=None):
         request.FILES if submitted else None,
         instance=animal,
     )
+    context = {"form": form}
     if submitted and form.is_valid():
-        animal, saved = save_pet(form, request.user)
-        if not saved:
-            messages.info(request, "Карточка уже создана. Открыта первая сохранённая запись.")
-        return redirect("pet", animal.pk)
+        try:
+            if editing and "review" in request.POST:
+                # This step only builds a draft. It cannot update the pet.
+                current = get_object_or_404(request.user.pets, pk=pk)
+                saved = False
+            else:
+                current, saved = save_pet(form, request.user)
+        except PhotoSaveError:
+            form.add_error("photo", "Не удалось сохранить фотографию. Изменения не сохранены.")
+        except OperationalError as error:
+            code = getattr(error.__cause__, "sqlite_errorcode", 0) & 0xFF
+            if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            form.add_error(None, "Карточка обновляется. Проверьте правки и повторите сохранение.")
+        else:
+            if saved or not editing:
+                if not saved:
+                    messages.info(
+                        request, "Карточка уже создана. Открыта первая сохранённая запись."
+                    )
+                return redirect("pet", current.pk)
+            context = form.review_changes(current)
     return render(
         request,
         "form.html",
         {
             "section": "pets",
-            "form": form,
             "title": "Изменить карточку" if editing else "Добавить питомца",
             "back": reverse("pet", args=[pk]) if editing else reverse("pets"),
+            "reselect_photo": "photo" in request.FILES,
+            **context,
         },
     )
+
+
+@contextmanager
+def pet_transaction():
+    # SQLite shared-cache returns LOCKED immediately even with a busy timeout.
+    # Only retry BEGIN, never the body (which may already have written a file).
+    started = False
+    for attempt in range(6):
+        try:
+            with transaction.atomic(durable=True):
+                started = True
+                yield
+            return
+        except OperationalError as error:
+            code = getattr(error.__cause__, "sqlite_errorcode", 0) & 0xFF
+            if started or code != sqlite3.SQLITE_LOCKED or attempt == 5:
+                raise
+            sleep(0.01 * 2**attempt)
 
 
 def save_pet(form, owner):
@@ -171,30 +217,48 @@ def save_pet(form, owner):
     upload = form.cleaned_data["photo"]
     new_photo = None
     try:
-        with transaction.atomic():
+        # Own the commit boundary so a failed commit also cleans up the upload.
+        with pet_transaction():
             if animal.pk:
                 previous = get_object_or_404(owner.pets.select_for_update(), pk=animal.pk)
+                if previous.revision != form.cleaned_data["revision"]:
+                    return previous, False
                 if upload is None:
                     animal.photo = previous.photo.name
                 else:
-                    field = animal.photo
-                    field.save(upload.name, upload, save=False)
-                    new_photo = (field.storage, field.name)
+                    new_photo = store_pet_photo(animal, upload)
                     previous.delete_photo_after_commit()
                 return form.save_once(owner=owner)
 
             # Claim the idempotent submission before writing a file to storage.
-            form.cleaned_data["photo"] = ""
-            saved_animal, saved = form.save_once(owner=owner)
+            saved_animal, saved = form.save_once(
+                owner=owner, defaults={**form.cleaned_data, "photo": ""}
+            )
             if saved and upload is not None:
-                field = saved_animal.photo
-                field.save(upload.name, upload, save=False)
-                new_photo = (field.storage, field.name)
+                new_photo = store_pet_photo(saved_animal, upload)
                 saved_animal.save(update_fields=["photo"])
             return saved_animal, saved
     except Exception:
         discard_pet_photo(new_photo)
         raise
+
+
+def store_pet_photo(animal, upload):
+    field = animal.photo
+    storage = field.storage
+    candidate = None
+    try:
+        # The filesystem may fail after creating a partial file but before
+        # returning its name. Remember the unused UUID path for cleanup.
+        name = field.field.generate_filename(animal, upload.name)
+        candidate = storage.get_available_name(name, max_length=field.field.max_length)
+        animal.photo = storage.save(candidate, upload, max_length=field.field.max_length)
+        return storage, animal.photo.name
+    except Exception as error:
+        if candidate:
+            discard_pet_photo((storage, candidate))
+        logger.exception("Could not save pet photo")
+        raise PhotoSaveError from error
 
 
 def discard_pet_photo(photo):

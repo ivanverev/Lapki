@@ -1,0 +1,36 @@
+<input type="hidden" name="review" value="{{ review }}">
+<div role="alert">
+  <h2>Карточка уже изменилась</h2>
+  <p>Ваши правки не сохранены. Отметьте только те поля, которые хотите перенести из своей формы. В остальных останутся текущие значения.</p>
+</div>
+{% for difference in differences %}
+  <div class="border-bottom pb-3">
+    <h3>{{ difference.label }}</h3>
+    <div class="row my-2">
+      <div class="col-sm-6">
+        <small>Сейчас в карточке</small>
+        <div>{{ difference.current|default:"Не указано"|linebreaksbr }}</div>
+      </div>
+      <div class="col-sm-6">
+        <small>Вы ввели</small>
+        <div>{{ difference.entered|default:"Не указано"|linebreaksbr }}</div>
+      </div>
+    </div>
+    <label>
+      <input type="checkbox" name="transfer" value="{{ difference.key }}">
+      Перенести поле «{{ difference.label }}»
+    </label>
+  </div>
+{% endfor %}
+{% if current.photo or reselect_photo %}
+  <div>
+    <h3>Фотография</h3>
+    <div class="d-flex align-items-center gap-2 mt-2">
+      {% if current.photo %}
+        <img class="pet-photo" src="{% url 'pet_photo' current.pk %}" alt="Текущая фотография питомца">
+        <span>Сейчас в карточке</span>
+      {% else %}Сейчас в карточке нет фотографии.{% endif %}
+    </div>
+    {% if reselect_photo %}Вы выбрали файл «{{ request.FILES.photo.name }}».{% else %}Вы оставили фото без изменений.{% endif %}
+  </div>
+{% endif %}
