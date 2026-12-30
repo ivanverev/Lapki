@@ -62,7 +62,9 @@ class FamilyRuleAdmin(ReadOnlyAdmin):
     list_display = ("pet", "primary_user", "backup_user", "delay_minutes", "started_at")
     list_select_related = ("pet", "responsible__account__user", "backup__account__user")
     search_fields = (
-        "pet__name", "responsible__account__user__username", "backup__account__user__username",
+        "pet__name",
+        "responsible__account__user__username",
+        "backup__account__user__username",
     )
     fields = list_display
     readonly_fields = ("primary_user", "backup_user")

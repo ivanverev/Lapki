@@ -15,8 +15,7 @@ class DigestForm(forms.ModelForm):
         model = TelegramAccount
         fields = ["morning_time", "evening_time", "weekly_time", "ending_time"]
         widgets = {
-            field: forms.TimeInput(format="%H:%M", attrs={"type": "time"})
-            for field in fields
+            field: forms.TimeInput(format="%H:%M", attrs={"type": "time"}) for field in fields
         }
 
     def clean(self):
@@ -35,7 +34,9 @@ class MemberField(forms.ModelChoiceField):
 class FamilyForm(forms.Form):
     responsible = MemberField(label="Ответственный", queryset=Subscription.objects.none())
     backup = MemberField(label="Кого предупредить", queryset=Subscription.objects.none())
-    delay_minutes = forms.IntegerField(label="Задержка, мин", min_value=1, max_value=719, initial=30)
+    delay_minutes = forms.IntegerField(
+        label="Задержка, мин", min_value=1, max_value=719, initial=30
+    )
 
     def __init__(self, *args, members, **kwargs):
         super().__init__(*args, **kwargs)

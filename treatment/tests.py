@@ -248,36 +248,58 @@ class FamilyTests(TestCase):
             ("hours", {"interval": 7}, range(9, 192, 7)),
             ("cycle", {"active_days": 2, "break_days": 3}, [9, 33, 129, 153]),
             ("once", {"end_date": ""}, [9]),
-            ("split", {
-                "slots-TOTAL_FORMS": 2, "slots-0-weekday": -2, "slots-1-weekday": -3,
-                "slots-1-local_time": "11:00",
-            }, [9, 33, 57, 81, 105, 131, 155, 177]),
+            (
+                "split",
+                {
+                    "slots-TOTAL_FORMS": 2,
+                    "slots-0-weekday": -2,
+                    "slots-1-weekday": -3,
+                    "slots-1-local_time": "11:00",
+                },
+                [9, 33, 57, 81, 105, 131, 155, 177],
+            ),
         ]:
             with self.subTest(schedule=kind):
                 data = self.draft_data(schedule=kind, medicine_name=kind, **options)
                 page = self.client.post(reverse("new_rx", args=[self.c.pk]), data, follow=True)
                 rx = self.c.prescriptions.get(medicine_name=kind)
                 expected_times = [AT + timedelta(hours=h) for h in expected]
-                self.assertEqual(page.context["preview"], {
-                    "first": expected_times[0], "last": expected_times[-1],
-                    "count": len(expected_times),
-                })
+                self.assertEqual(
+                    page.context["preview"],
+                    {
+                        "first": expected_times[0],
+                        "last": expected_times[-1],
+                        "count": len(expected_times),
+                    },
+                )
                 edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
                 self.assertEqual(edit.context["form"]["schedule"].value(), kind)
                 self.assertEqual(len(edit.context["slots"]), 2 if kind == "split" else 1)
                 schedule.publish(rx.pk, expected_version=page.context["preview_version"])
-                self.assertEqual(list(rx.intakes.values_list("planned_at", flat=True)), expected_times)
+                self.assertEqual(
+                    list(rx.intakes.values_list("planned_at", flat=True)), expected_times
+                )
                 if kind == "once":
                     self.assertEqual(rx.start_date, rx.end_date)
 
     def test_single_draft_keeps_paused_rows_on_error_but_publishes_only_active_time(self):
         url = reverse("new_rx", args=[self.c.pk])
-        data = self.draft_data(schedule="once", medicine_name="", **{
-            "slots-TOTAL_FORMS": 3, "slots-0-weekly_day": "1",
-            "slots-1-weekday": -1, "slots-1-local_time": "21:04",
-            "slots-1-DELETE": "on", "slots-1-paused": "1", "slots-1-weekly_day": "4",
-            "slots-2-weekday": 3, "slots-2-local_time": "12:00", "slots-2-DELETE": "on",
-        })
+        data = self.draft_data(
+            schedule="once",
+            medicine_name="",
+            **{
+                "slots-TOTAL_FORMS": 3,
+                "slots-0-weekly_day": "1",
+                "slots-1-weekday": -1,
+                "slots-1-local_time": "21:04",
+                "slots-1-DELETE": "on",
+                "slots-1-paused": "1",
+                "slots-1-weekly_day": "4",
+                "slots-2-weekday": 3,
+                "slots-2-local_time": "12:00",
+                "slots-2-DELETE": "on",
+            },
+        )
         page = self.client.post(url, data)
         self.assertTrue(page.context["form"].has_error("medicine_name"))
         for key in ("0-weekly_day", "1-weekly_day", "1-paused", "1-local_time"):
@@ -291,8 +313,16 @@ class FamilyTests(TestCase):
 
     def test_equal_split_times_and_incomplete_cycle_match_preview_after_edit(self):
         for kind, fields, days in [
-            ("split", {"slots-TOTAL_FORMS": 2, "slots-0-weekday": -2, "slots-1-weekday": -3,
-                       "slots-1-local_time": "09:00"}, range(8)),
+            (
+                "split",
+                {
+                    "slots-TOTAL_FORMS": 2,
+                    "slots-0-weekday": -2,
+                    "slots-1-weekday": -3,
+                    "slots-1-local_time": "09:00",
+                },
+                range(8),
+            ),
             ("cycle", {"active_days": 3, "break_days": 3}, [0, 1, 2, 6, 7]),
         ]:
             with self.subTest(kind=kind):
@@ -302,19 +332,32 @@ class FamilyTests(TestCase):
                 edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
                 self.assertEqual(len(edit.context["slots"]), 2 if kind == "split" else 1)
                 expected = [AT + timedelta(days=d, hours=9) for d in days]
-                self.assertEqual(schedule.summary(rx), {
-                    "first": expected[0], "last": expected[-1], "count": len(expected),
-                })
+                self.assertEqual(
+                    schedule.summary(rx),
+                    {
+                        "first": expected[0],
+                        "last": expected[-1],
+                        "count": len(expected),
+                    },
+                )
                 schedule.publish(rx.pk)
                 self.assertEqual(list(rx.intakes.values_list("planned_at", flat=True)), expected)
 
     def test_schedule_rejects_incomplete_intervals_and_stale_preview(self):
         url = reverse("new_rx", args=[self.c.pk])
         for kind, changes in [
-            ("days", {"interval": 0}), ("hours", {}), ("cycle", {"active_days": 2}),
-            ("split", {}), ("once", {
-                "slots-TOTAL_FORMS": 2, "slots-1-local_time": "15:00", "slots-1-weekday": -1,
-            }),
+            ("days", {"interval": 0}),
+            ("hours", {}),
+            ("cycle", {"active_days": 2}),
+            ("split", {}),
+            (
+                "once",
+                {
+                    "slots-TOTAL_FORMS": 2,
+                    "slots-1-local_time": "15:00",
+                    "slots-1-weekday": -1,
+                },
+            ),
         ]:
             response = self.client.post(url, self.draft_data(schedule=kind, **changes))
             self.assertEqual(response.status_code, 200)
@@ -732,7 +775,10 @@ class FamilyTests(TestCase):
         schedule.mark(row.pk, self.owner, "taken", NOW)
         for name, status in [(" пример ", "skipped"), ("Другой", "planned"), ("X", "cancelled")]:
             rx = self.c.prescriptions.create(
-                medicine_name=name, start_date=DAY, end_date=DAY, published_at=NOW,
+                medicine_name=name,
+                start_date=DAY,
+                end_date=DAY,
+                published_at=NOW,
                 medication=item if name.strip().casefold() == "пример" else None,
             )
             rx.intakes.create(planned_at=NOW, status=status)
@@ -751,8 +797,12 @@ class FamilyTests(TestCase):
         rows = []
         for i, item in enumerate([None, None, items[0], items[1], items[0]]):
             rx = self.c.prescriptions.create(
-                medicine_name="Пример", dose_text=f"Доза {i}", medication=item,
-                start_date=DAY, end_date=DAY, published_at=AT,
+                medicine_name="Пример",
+                dose_text=f"Доза {i}",
+                medication=item,
+                start_date=DAY,
+                end_date=DAY,
+                published_at=AT,
             )
             rows.append(rx.intakes.create(planned_at=AT + timedelta(hours=i)))
         rows[0].prescription.intakes.create(planned_at=NOW + timedelta(seconds=1))
@@ -765,13 +815,20 @@ class FamilyTests(TestCase):
         schedule.close(rows[1].prescription_id)
         deleted = self.pet.courses.create(title="Удалённый", start_date=DAY, end_date=DAY)
         extra = deleted.prescriptions.create(
-            medicine_name="Пример", medication=items[0], start_date=DAY, end_date=DAY,
+            medicine_name="Пример",
+            medication=items[0],
+            start_date=DAY,
+            end_date=DAY,
             published_at=AT,
         )
         schedule.mark(extra.intakes.create(planned_at=NOW).pk, self.owner, "taken", NOW)
-        self.client.post(reverse("delete_course", args=[deleted.pk]), {
-            "confirm": "delete", "history": "yes",
-        })
+        self.client.post(
+            reverse("delete_course", args=[deleted.pk]),
+            {
+                "confirm": "delete",
+                "history": "yes",
+            },
+        )
 
         today = self.client.get("/").context
         self.assertEqual((today["taken"], today["total"]), (2, 6))

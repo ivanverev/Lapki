@@ -14,11 +14,16 @@ from .models import FamilyRule, Subscription
 
 
 def members_for(pet):
-    return Subscription.objects.filter(
-        Q(account__user_id=pet.owner_id)
-        | Q(access__pet_id=pet.pk, access__user_id=F("account__user_id")),
-        pet=pet, account__user__is_active=True,
-    ).select_related("account__user").order_by("account__user__username")
+    return (
+        Subscription.objects.filter(
+            Q(account__user_id=pet.owner_id)
+            | Q(access__pet_id=pet.pk, access__user_id=F("account__user_id")),
+            pet=pet,
+            account__user__is_active=True,
+        )
+        .select_related("account__user")
+        .order_by("account__user__username")
+    )
 
 
 @never_cache
@@ -36,11 +41,14 @@ def family_settings(request, pk):
     initial = {}
     if rule:
         initial = {
-            "responsible": rule.responsible_id, "backup": rule.backup_id,
+            "responsible": rule.responsible_id,
+            "backup": rule.backup_id,
             "delay_minutes": rule.delay_minutes,
         }
     form = FamilyForm(
-        request.POST if request.method == "POST" else None, initial=initial, members=members,
+        request.POST if request.method == "POST" else None,
+        initial=initial,
+        members=members,
     )
     if request.method == "POST" and form.is_valid():
         if form.has_changed():
@@ -50,8 +58,16 @@ def family_settings(request, pk):
             FamilyRule.objects.create(pet=pet, started_at=timezone.now(), **form.cleaned_data)
         messages.success(request, "Семейное уведомление сохранено.")
         return redirect("reminders")
-    return render(request, "family_alert.html", {
-        "title": "Семейное уведомление", "section": "reminders", "form": form,
-        "pet": pet, "rule": rule, "can_assign": members.count() >= 2,
-        "back": reverse("reminders"),
-    })
+    return render(
+        request,
+        "family_alert.html",
+        {
+            "title": "Семейное уведомление",
+            "section": "reminders",
+            "form": form,
+            "pet": pet,
+            "rule": rule,
+            "can_assign": members.count() >= 2,
+            "back": reverse("reminders"),
+        },
+    )

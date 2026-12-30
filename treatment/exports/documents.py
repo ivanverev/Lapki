@@ -51,43 +51,79 @@ def intro(data):
 
 def sections(data):
     yield (
-        "Курсы лечения", ["Курс", "Начало", "Окончание", "Дней", "Статус"], [29, 17, 17, 10, 27],
-        [(c.title, c.start_date, c.end_date, (c.end_date - c.start_date).days + 1, c.period_state)
-         for c in data.courses.values()],
+        "Курсы лечения",
+        ["Курс", "Начало", "Окончание", "Дней", "Статус"],
+        [29, 17, 17, 10, 27],
+        [
+            (
+                c.title,
+                c.start_date,
+                c.end_date,
+                (c.end_date - c.start_date).days + 1,
+                c.period_state,
+            )
+            for c in data.courses.values()
+        ],
     )
     yield (
-        "Выполнение по препаратам", MEDICINES, [29, 13, 14, 14, 14, 16], list(data.medicines()),
+        "Выполнение по препаратам",
+        MEDICINES,
+        [29, 13, 14, 14, 14, 16],
+        list(data.medicines()),
     )
     prescriptions = []
     for rx in data.prescriptions.values():
         state = rx.state + (" " + display(local(rx.closed_at)) if rx.closed_at else "")
-        prescriptions.append((
-            f"{data.medicine_name(rx)}\n{rx.course.title}", rx.dose_text,
-            f"{display(rx.start_date)} – {display(rx.end_date)}\n{state}",
-            schedule_text(rx), rx.directions,
-        ))
+        prescriptions.append(
+            (
+                f"{data.medicine_name(rx)}\n{rx.course.title}",
+                rx.dose_text,
+                f"{display(rx.start_date)} – {display(rx.end_date)}\n{state}",
+                schedule_text(rx),
+                rx.directions,
+            )
+        )
     yield (
-        "Назначения", ["Препарат и курс", "Доза", "Период", "График", "Указания"],
-        [21, 14, 19, 21, 25], prescriptions,
+        "Назначения",
+        ["Препарат и курс", "Доза", "Период", "График", "Указания"],
+        [21, 14, 19, 21, 25],
+        prescriptions,
     )
     yield (
-        "Приёмы", ["План", "Препарат и доза", "Статус", "Фактически", "Откл., мин", "Отметка"],
+        "Приёмы",
+        ["План", "Препарат и доза", "Статус", "Фактически", "Откл., мин", "Отметка"],
         [15, 23, 16, 15, 11, 20],
-        [(plan, f"{med} · {dose}\n{course}", state, actual, delay,
-          f"{by}\n{display(at)}" + ("\nИсправлено" if rev else ""))
-         for plan, course, med, dose, state, actual, delay, rev, by, at in data.history()],
+        [
+            (
+                plan,
+                f"{med} · {dose}\n{course}",
+                state,
+                actual,
+                delay,
+                f"{by}\n{display(at)}" + ("\nИсправлено" if rev else ""),
+            )
+            for plan, course, med, dose, state, actual, delay, rev, by, at in data.history()
+        ],
     )
     yield (
-        "Дневник за период", ["Дата", "Вес, кг", "Аппетит", "Активность", "Комментарий", "Автор"],
-        [16, 11, 16, 16, 27, 14], list(data.notes()),
+        "Дневник за период",
+        ["Дата", "Вес, кг", "Аппетит", "Активность", "Комментарий", "Автор"],
+        [16, 11, 16, 16, 27, 14],
+        list(data.notes()),
     )
 
 
 def pdf_file(data, stream):
     width, height = A4
     doc = SimpleDocTemplate(
-        stream, pagesize=A4, leftMargin=34, rightMargin=34, topMargin=51, bottomMargin=48,
-        title="Лапки · Отчёт для ветеринара", author="Лапки",
+        stream,
+        pagesize=A4,
+        leftMargin=34,
+        rightMargin=34,
+        topMargin=51,
+        bottomMargin=48,
+        title="Лапки · Отчёт для ветеринара",
+        author="Лапки",
     )
 
     def frame(canvas, doc):
@@ -103,8 +139,12 @@ def pdf_file(data, stream):
 
     def style(size, bold=False, color=INK, **options):
         return ParagraphStyle(
-            "text", fontName="LapkiBold" if bold else "Lapki", fontSize=size,
-            leading=size * 1.36, textColor=colors.HexColor(color), **options,
+            "text",
+            fontName="LapkiBold" if bold else "Lapki",
+            fontSize=size,
+            leading=size * 1.36,
+            textColor=colors.HexColor(color),
+            **options,
         )
 
     def para(text, fmt):
@@ -126,14 +166,23 @@ def pdf_file(data, stream):
         grid = [[para(label, header) for label in labels]]
         grid.extend([para(value, cell) for value in row] for row in rows)
         table = LongTable(grid, [w * 5.1 for w in widths], repeatRows=1, splitInRow=1)
-        table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(GREEN)),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f5")]),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors.HexColor("#cedbd8")),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ]))
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(GREEN)),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    (
+                        "ROWBACKGROUNDS",
+                        (0, 1),
+                        (-1, -1),
+                        [colors.white, colors.HexColor("#f1f6f5")],
+                    ),
+                    ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors.HexColor("#cedbd8")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ]
+            )
+        )
         story.append(table)
     doc.build(story, onFirstPage=frame, onLaterPages=frame)
 

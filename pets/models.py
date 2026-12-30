@@ -38,14 +38,20 @@ class Pet(models.Model):
     )
     breed = models.CharField("Порода", max_length=100, blank=True)
     birth_date = models.DateField(
-        "Дата рождения", blank=True, null=True,
-        validators=[MaxValueValidator(timezone.localdate, "Дата рождения не может быть в будущем.")],
+        "Дата рождения",
+        blank=True,
+        null=True,
+        validators=[
+            MaxValueValidator(timezone.localdate, "Дата рождения не может быть в будущем.")
+        ],
     )
     sex = models.CharField(
         "Пол", max_length=6, blank=True, choices=[("male", "Самец"), ("female", "Самка")]
     )
     neuter_status = models.CharField(
-        "Стерилизация или кастрация", max_length=12, blank=True,
+        "Стерилизация или кастрация",
+        max_length=12,
+        blank=True,
         choices=[("none", "Не проводилась"), ("spayed", "Стерилизация"), ("neutered", "Кастрация")],
     )
     chronic_conditions = models.TextField("Хронические заболевания", blank=True, max_length=1500)
@@ -76,10 +82,15 @@ class Pet(models.Model):
         if not months:
             return age_unit((today - birthday).days, ("день", "дня", "дней"))
         years, months = divmod(months, 12)
-        return " ".join(filter(None, [
-            age_unit(years, ("год", "года", "лет")) if years else "",
-            age_unit(months, ("месяц", "месяца", "месяцев")) if months else "",
-        ]))
+        return " ".join(
+            filter(
+                None,
+                [
+                    age_unit(years, ("год", "года", "лет")) if years else "",
+                    age_unit(months, ("месяц", "месяца", "месяцев")) if months else "",
+                ],
+            )
+        )
 
     def delete_photo_after_commit(self, using=None):
         if self.photo:

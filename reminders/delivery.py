@@ -66,10 +66,15 @@ def enqueue(now):
             if candidate["backup_id"] == candidate["recipient"] and candidate["rule_start"] <= at:
                 rule_id = candidate["rule_id"]
                 at += timedelta(minutes=candidate["delay"])
-            jobs.append(Reminder(
-                intake_id=candidate["pk"], subscription_id=candidate["recipient"],
-                family_rule_id=rule_id, due_at=at, next_try=at,
-            ))
+            jobs.append(
+                Reminder(
+                    intake_id=candidate["pk"],
+                    subscription_id=candidate["recipient"],
+                    family_rule_id=rule_id,
+                    due_at=at,
+                    next_try=at,
+                )
+            )
         Reminder.objects.bulk_create(jobs, ignore_conflicts=True)
 
 
@@ -94,12 +99,15 @@ def has_access(reminder):
     if rule:
         primary = rule.responsible
         if (
-            rule.pet_id != pet.pk or rule.backup_id != sub.pk
-            or primary.pet_id != pet.pk or not primary.account.user.is_active
+            rule.pet_id != pet.pk
+            or rule.backup_id != sub.pk
+            or primary.pet_id != pet.pk
+            or not primary.account.user.is_active
         ):
             return False
         if primary.account.user_id != pet.owner_id and (
-            not primary.access or primary.access.pet_id != pet.pk
+            not primary.access
+            or primary.access.pet_id != pet.pk
             or primary.access.user_id != primary.account.user_id
         ):
             return False
@@ -154,9 +162,10 @@ def claim_delivery(pk, now):
         not account.enabled_since
         or account.enabled_since > item.due_at
         or (item.family_rule_id and account.enabled_since > item.intake.planned_at)
-        or (item.automatic and (
-            not account.auto_repeat or account.enabled_since > item.intake.planned_at
-        ))
+        or (
+            item.automatic
+            and (not account.auto_repeat or account.enabled_since > item.intake.planned_at)
+        )
         or not actionable(item.intake, now)
     ):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
@@ -175,8 +184,11 @@ def claim_delivery(pk, now):
 @transaction.atomic
 def record_sent(claimed, item, message_id, sent_at):
     if not claimed.update(
-        state=Reminder.State.SENT, sent_at=sent_at, message_id=message_id,
-        next_try=sent_at, attempts=0,
+        state=Reminder.State.SENT,
+        sent_at=sent_at,
+        message_id=message_id,
+        next_try=sent_at,
+        attempts=0,
     ):
         return
     account = item.subscription.account
@@ -185,7 +197,9 @@ def record_sent(claimed, item, message_id, sent_at):
     at = sent_at + timedelta(minutes=account.repeat_minutes)
     if at < item.intake.planned_at + BUTTON_TTL:
         Reminder.objects.get_or_create(
-            subscription=item.subscription, intake=item.intake, repeat=True,
+            subscription=item.subscription,
+            intake=item.intake,
+            repeat=True,
             defaults={"automatic": True, "due_at": at, "next_try": at},
         )
 

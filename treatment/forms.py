@@ -165,7 +165,8 @@ class SlotForm(forms.Form):
     split_day = forms.CharField(required=False, widget=forms.HiddenInput)
     paused = forms.CharField(required=False, widget=forms.HiddenInput)
     weekday = forms.TypedChoiceField(
-        label="Дни", coerce=int,
+        label="Дни",
+        coerce=int,
         choices=[(-1, "Каждый день"), (-2, "Будни"), (-3, "Выходные"), *DAYS],
     )
     local_time = forms.TimeField(

@@ -132,9 +132,9 @@ def cancel_family_alerts(sender, instance, using, **kwargs):
         skip_through=timezone.now()
     )
     # Keep sent receipts and deduplication keys if either member unsubscribes.
-    Reminder.objects.using(using).filter(
-        family_rule=instance, state=Reminder.State.PENDING
-    ).update(state=Reminder.State.FINISHED)
+    Reminder.objects.using(using).filter(family_rule=instance, state=Reminder.State.PENDING).update(
+        state=Reminder.State.FINISHED
+    )
 
 
 @receiver(post_save, sender=IntakeCorrection)

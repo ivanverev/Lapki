@@ -116,7 +116,8 @@ def summary(rx):
         if rx.schedule == Prescription.Schedule.HOURS:
             first, step, count = hourly_range(rx, hours[0])
             return {
-                "count": count, "first": timezone.localtime(first),
+                "count": count,
+                "first": timezone.localtime(first),
                 "last": timezone.localtime(first + (count - 1) * step),
             }
         active, cycle = cycle_lengths(rx)

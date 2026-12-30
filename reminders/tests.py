@@ -305,11 +305,16 @@ class ReminderAdminTests(ReminderTestCase):
     def test_digest_and_rule_require_view_and_are_read_only_even_for_superuser(self):
         account = self.connect()
         rule = FamilyRule.objects.create(
-            pet=self.pet, responsible=account.subscriptions.get(),
+            pet=self.pet,
+            responsible=account.subscriptions.get(),
             backup=self.connect(family=True).subscriptions.get(),
         )
         digest = Digest.objects.create(
-            account=account, kind="morning", day=DAY, due_at=AT, next_try=AT,
+            account=account,
+            kind="morning",
+            day=DAY,
+            due_at=AT,
+            next_try=AT,
         )
         self.owner.is_staff = True
         self.owner.save()
@@ -320,9 +325,12 @@ class ReminderAdminTests(ReminderTestCase):
             detail = reverse(base + "change", args=[obj.pk])
             self.assertEqual(self.client.get(listing).status_code, 403)
             self.assertEqual(self.client.get(detail).status_code, 403)
-            self.owner.user_permissions.add(Permission.objects.get(
-                content_type__app_label="reminders", codename="view_" + name,
-            ))
+            self.owner.user_permissions.add(
+                Permission.objects.get(
+                    content_type__app_label="reminders",
+                    codename="view_" + name,
+                )
+            )
             self.assertEqual(self.client.get(listing, {"q": "owner"}).context["cl"].result_count, 1)
             self.assertEqual(self.client.get(detail).status_code, 200)
         self.owner.is_superuser = True
@@ -345,18 +353,32 @@ class DigestTests(ReminderTestCase):
 
     def test_maximum_form_values_survive_today_and_morning_plan(self):
         name, medicine, dose = "'" * 80, "'" * 512, "'" * 100
-        response = self.client.post(reverse("new_pet"), {
-            "submission_id": uuid4(), "name": name, "species": "cat",
-        })
+        response = self.client.post(
+            reverse("new_pet"),
+            {
+                "submission_id": uuid4(),
+                "name": name,
+                "species": "cat",
+            },
+        )
         self.assertEqual(response.status_code, 302)
         pet = Pet.objects.get(name=name)
         course = pet.courses.create(title="План", start_date=DAY, end_date=DAY)
-        response = self.client.post(reverse("new_rx", args=[course.pk]), {
-            "submission_id": uuid4(), "medicine_name": medicine, "dose_text": dose,
-            "start_date": DAY, "end_date": DAY, "schedule": "daily",
-            "slots-TOTAL_FORMS": 1, "slots-INITIAL_FORMS": 0,
-            "slots-0-weekday": -1, "slots-0-local_time": "08:55",
-        })
+        response = self.client.post(
+            reverse("new_rx", args=[course.pk]),
+            {
+                "submission_id": uuid4(),
+                "medicine_name": medicine,
+                "dose_text": dose,
+                "start_date": DAY,
+                "end_date": DAY,
+                "schedule": "daily",
+                "slots-TOTAL_FORMS": 1,
+                "slots-INITIAL_FORMS": 0,
+                "slots-0-weekday": -1,
+                "slots-0-local_time": "08:55",
+            },
+        )
         self.assertEqual(response.status_code, 302)
         schedule.publish(course.prescriptions.get().pk)
         account = self.connect()
@@ -376,10 +398,12 @@ class DigestTests(ReminderTestCase):
         job = Digest(account=account, day=DAY, kind="morning", due_at=AT)
         for size in (2, 40):
             if size == 40:
-                Intake.objects.bulk_create([
-                    Intake(prescription=self.rx, planned_at=AT + timedelta(minutes=i))
-                    for i in range(1, 39)
-                ])
+                Intake.objects.bulk_create(
+                    [
+                        Intake(prescription=self.rx, planned_at=AT + timedelta(minutes=i))
+                        for i in range(1, 39)
+                    ]
+                )
             for text, _ in (bot.today(account), digests.content(job, AT)):
                 shown = text.count(escape(self.rx.medicine_name))
                 self.assertGreaterEqual(shown, 2)
@@ -390,10 +414,17 @@ class DigestTests(ReminderTestCase):
 
     def test_plans_summaries_and_once_per_day(self):
         account = self.connect()
-        self.client.post(self.url, {
-            "action": "digests", "account_id": account.pk, "morning_time": "00:06",
-            "evening_time": "21:00", "weekly_time": "09:00", "ending_time": "00:07",
-        })
+        self.client.post(
+            self.url,
+            {
+                "action": "digests",
+                "account_id": account.pk,
+                "morning_time": "00:06",
+                "evening_time": "21:00",
+                "weekly_time": "09:00",
+                "ending_time": "00:07",
+            },
+        )
         schedule.mark(self.row.pk, self.family, "taken", AT)
         for minutes in (1, 2):
             self.clock.return_value = AT + timedelta(minutes=minutes)
@@ -474,7 +505,9 @@ class FamilyAlertTests(ReminderTestCase):
         self.backup = self.connect(family=True).subscriptions.get()
         self.settings_url = reverse("family_settings", args=[self.pet.pk])
         self.fields = {
-            "responsible": self.primary.pk, "backup": self.backup.pk, "delay_minutes": 30
+            "responsible": self.primary.pk,
+            "backup": self.backup.pk,
+            "delay_minutes": 30,
         }
 
     def enable(self):
@@ -563,9 +596,14 @@ class FamilyAlertTests(ReminderTestCase):
 
     def test_revoking_responsible_access_during_outage_cancels_backup(self):
         self.clock.return_value = AT - timedelta(minutes=1)
-        self.client.post(self.settings_url, {
-            **self.fields, "responsible": self.backup.pk, "backup": self.primary.pk,
-        })
+        self.client.post(
+            self.settings_url,
+            {
+                **self.fields,
+                "responsible": self.backup.pk,
+                "backup": self.primary.pk,
+            },
+        )
         self.clock.return_value = AT + timedelta(minutes=2)
         self.access.delete()
         self.assertEqual(self.dispatch_twice_at(2), [])

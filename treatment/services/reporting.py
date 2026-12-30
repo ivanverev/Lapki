@@ -101,10 +101,18 @@ def medicine_progress(rows, *, as_of=None):
         name = " ".join(rx.medicine_name.split())
         # A manual name cannot establish identity, even within the same course.
         key = (rx.course.pet_id, rx.medication_id, None if rx.medication_id else rx.pk)
-        group = groups.setdefault(key, {
-            "name": name, "pet": rx.course.pet, "taken": 0, "skipped": 0, "due": 0,
-            "upcoming": 0, "prescription_ids": set(),
-        })
+        group = groups.setdefault(
+            key,
+            {
+                "name": name,
+                "pet": rx.course.pet,
+                "taken": 0,
+                "skipped": 0,
+                "due": 0,
+                "upcoming": 0,
+                "prescription_ids": set(),
+            },
+        )
         group["prescription_ids"].add(rx.pk)
         if as_of and row.planned_at > as_of:
             continue

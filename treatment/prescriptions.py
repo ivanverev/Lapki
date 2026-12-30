@@ -60,7 +60,10 @@ def draft(request, course_id=None, pk=None):
         )
     else:
         c = get_object_or_404(
-            Course.objects.select_for_update(), pk=course_id, pet__owner=request.user, deleted_at=None
+            Course.objects.select_for_update(),
+            pk=course_id,
+            pet__owner=request.user,
+            deleted_at=None,
         )
         item = Prescription(course=c, start_date=c.start_date, end_date=c.end_date)
     c = item.course

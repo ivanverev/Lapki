@@ -118,9 +118,16 @@ def menu(account, names, *, settings=False):
         toggle = resume
         text += "\n\nПосле возобновления напомню о следующих приёмах."
     return text, [
-        [button(f"{minutes} мин", f"nav:delay{minutes}:{account.pk}") for minutes in (5, 10, 15, 30, 60)],
-        [button("Отключить автоповтор" if account.auto_repeat else "Включить автоповтор",
-                f"nav:auto{int(not account.auto_repeat)}:{account.pk}")],
+        [
+            button(f"{minutes} мин", f"nav:delay{minutes}:{account.pk}")
+            for minutes in (5, 10, 15, 30, 60)
+        ],
+        [
+            button(
+                "Отключить автоповтор" if account.auto_repeat else "Включить автоповтор",
+                f"nav:auto{int(not account.auto_repeat)}:{account.pk}",
+            )
+        ],
         [button("📅 План и сводки", f"nav:digests:{account.pk}")],
         [toggle],
         *select,
@@ -141,7 +148,9 @@ def digest_menu(account, kinds):
     buttons = []
     for kind, (title, default) in kinds.items():
         when = getattr(account, kind + "_time")
-        label = f"Отключить · {title} {when:%H:%M}" if when else f"Включить · {title} {default:%H:%M}"
+        label = (
+            f"Отключить · {title} {when:%H:%M}" if when else f"Включить · {title} {default:%H:%M}"
+        )
         buttons.append([button(label, f"nav:{'off' if when else 'on'}_{kind}:{account.pk}")])
     buttons += site_button("Настроить время ↗", "reminders")
     buttons.append([button("‹ Назад к настройкам", "nav:settings")])

@@ -32,7 +32,10 @@ def enqueue(now):
     for kind in KINDS:
         window |= Q(**{kind + "_time__range": (lower, current.time())})
     eligible = TelegramAccount.objects.filter(
-        window, user__is_active=True, blocked=False, enabled_since__lte=now,
+        window,
+        user__is_active=True,
+        blocked=False,
+        enabled_since__lte=now,
         subscriptions__isnull=False,
     ).distinct()
     jobs = []
@@ -43,9 +46,15 @@ def enqueue(now):
                 continue
             at = timezone.make_aware(datetime.combine(current.date(), when))
             if max(start, account.enabled_since) <= at <= current:
-                jobs.append(Digest(
-                    account=account, kind=kind, day=current.date(), due_at=at, next_try=at,
-                ))
+                jobs.append(
+                    Digest(
+                        account=account,
+                        kind=kind,
+                        day=current.date(),
+                        due_at=at,
+                        next_try=at,
+                    )
+                )
     if jobs:
         known = set(Digest.objects.filter(day=current.date()).values_list("account_id", "kind"))
         Digest.objects.bulk_create(
@@ -55,12 +64,18 @@ def enqueue(now):
 
 
 def ending_courses(pets, day):
-    return Course.objects.filter(
-        Q(end_date=day + timedelta(days=1), start_date__lte=day)
-        | Q(start_date=day, end_date=day),
-        pet__in=pets, deleted_at=None, prescriptions__published_at__isnull=False,
-        prescriptions__closed_at=None,
-    ).select_related("pet").distinct()
+    return (
+        Course.objects.filter(
+            Q(end_date=day + timedelta(days=1), start_date__lte=day)
+            | Q(start_date=day, end_date=day),
+            pet__in=pets,
+            deleted_at=None,
+            prescriptions__published_at__isnull=False,
+            prescriptions__closed_at=None,
+        )
+        .select_related("pet")
+        .distinct()
+    )
 
 
 def completion(taken, total, percent):
@@ -104,11 +119,17 @@ def content(job, now):
         weekly = kind == "weekly"
         start = day - timedelta(days=7) if weekly else day
         stop = day if weekly else day + timedelta(days=1)
-        rows = Intake.objects.filter(
-            prescription__course__pet__in=pets, prescription__course__deleted_at=None,
-            prescription__published_at__isnull=False, planned_at__gte=midnight(start),
-            planned_at__lt=midnight(stop),
-        ).exclude(status="cancelled").select_related("prescription__course__pet")
+        rows = (
+            Intake.objects.filter(
+                prescription__course__pet__in=pets,
+                prescription__course__deleted_at=None,
+                prescription__published_at__isnull=False,
+                planned_at__gte=midnight(start),
+                planned_at__lt=midnight(stop),
+            )
+            .exclude(status="cancelled")
+            .select_related("prescription__course__pet")
+        )
         if kind == "morning":
             if not rows.exists():
                 return None
@@ -132,17 +153,27 @@ def content(job, now):
 
 @transaction.atomic
 def claim(pk, now):
-    job = Digest.objects.select_for_update().select_related("account__user").filter(
-        pk=pk, state=Reminder.State.PENDING, next_try__lte=now,
-    ).first()
+    job = (
+        Digest.objects.select_for_update()
+        .select_related("account__user")
+        .filter(
+            pk=pk,
+            state=Reminder.State.PENDING,
+            next_try__lte=now,
+        )
+        .first()
+    )
     if not job:
         return None
     account = job.account
     if (
-        not account.enabled_since or account.enabled_since > job.due_at
-        or not account.user.is_active or account.blocked
+        not account.enabled_since
+        or account.enabled_since > job.due_at
+        or not account.user.is_active
+        or account.blocked
         or getattr(account, job.kind + "_time") != timezone.localtime(job.due_at).time()
-        or job.due_at < now - GRACE or job.day != timezone.localdate(now)
+        or job.due_at < now - GRACE
+        or job.day != timezone.localdate(now)
     ):
         job.state = Reminder.State.FINISHED
         job.save(update_fields=["state"])
@@ -173,7 +204,8 @@ def deliver(pk):
         delay = max(error.retry_after, 15 * 2 ** (job.attempts - 1))
         retry = timezone.now() + timedelta(seconds=delay)
         if (
-            error.status in (400, 401, 403, 404) or job.attempts >= MAX_ATTEMPTS
+            error.status in (400, 401, 403, 404)
+            or job.attempts >= MAX_ATTEMPTS
             or retry > job.due_at + GRACE
         ):
             claimed.update(state=Reminder.State.FAILED)

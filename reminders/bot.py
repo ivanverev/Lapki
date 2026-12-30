@@ -152,8 +152,10 @@ def current_card(item, action=None):
     if not item.repeat:
         repeat_at = (
             Reminder.objects.filter(
-                subscription_id=item.subscription_id, intake_id=item.intake_id,
-                repeat=True, automatic=False
+                subscription_id=item.subscription_id,
+                intake_id=item.intake_id,
+                repeat=True,
+                automatic=False,
             )
             .values_list("due_at", flat=True)
             .first()

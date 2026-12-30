@@ -31,7 +31,7 @@ def plot(series, bars):
         group = ceil(len(dates) / 80)
         if group > 1:
             values = [
-                [sum(row[i:i + group]) for i in range(0, len(row), group)] for row in values
+                [sum(row[i : i + group]) for i in range(0, len(row), group)] for row in values
             ]
             dates = dates[::group]
         label = "По дням" if group == 1 else f"По {group} дат с приёмами"
@@ -54,8 +54,9 @@ def plot(series, bars):
 
     for value in ticks:
         draw.line((left, y(value), right, y(value)), fill="#d4dfda", width=2)
-        draw.text((left - 12, y(value)), str(value).replace(".", ","), font=font,
-                  anchor="rm", fill=INK)
+        draw.text(
+            (left - 12, y(value)), str(value).replace(".", ","), font=font, anchor="rm", fill=INK
+        )
 
     if bars:
         step = (right - left) / len(dates)
@@ -65,8 +66,9 @@ def plot(series, bars):
             total = 0
             for value, color in zip(column, COLORS):
                 if value:
-                    draw.rectangle((x - half, y(total + value), x + half, y(total)),
-                                   fill=color, outline=INK)
+                    draw.rectangle(
+                        (x - half, y(total + value), x + half, y(total)), fill=color, outline=INK
+                    )
                 total += value
     else:
         span = dates[-1] - dates[0]

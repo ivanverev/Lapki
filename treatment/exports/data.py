@@ -84,9 +84,16 @@ class Tables:
                     row = event["row"]
                     rx = self.prescriptions[row.prescription_id]
                     values = (
-                        local(row.planned_at), rx.course.title, self.medicine_name(rx), rx.dose_text,
-                        row.label, local(row.actual_at), event["delay"], row.revision,
-                        str(row.marked_by) if row.marked_by else "", local(row.marked_at),
+                        local(row.planned_at),
+                        rx.course.title,
+                        self.medicine_name(rx),
+                        rx.dose_text,
+                        row.label,
+                        local(row.actual_at),
+                        event["delay"],
+                        row.revision,
+                        str(row.marked_by) if row.marked_by else "",
+                        local(row.marked_at),
                     )
                     if with_progress:
                         yield (*values, self.groups.get(rx.pk, {}).get("percent"))
@@ -96,8 +103,12 @@ class Tables:
     def notes(self):
         for note in self.report["notes"]:
             yield (
-                local(note.observed_at), note.weight_kg, note.get_appetite_display(),
-                note.get_activity_display(), note.note, str(note.author),
+                local(note.observed_at),
+                note.weight_kg,
+                note.get_appetite_display(),
+                note.get_activity_display(),
+                note.note,
+                str(note.author),
             )
 
     def summary(self):
@@ -116,7 +127,15 @@ class Tables:
 
 MEDICINES = ["Препарат", "Наступило", "Выполнено", "Пропущено", "Без отметки", "Выполнение, %"]
 HISTORY = [
-    "План", "Курс", "Препарат", "Доза", "Статус", "Фактически", "Отклонение, мин",
-    "Исправлений", "Кто отметил", "Отметка",
+    "План",
+    "Курс",
+    "Препарат",
+    "Доза",
+    "Статус",
+    "Фактически",
+    "Отклонение, мин",
+    "Исправлений",
+    "Кто отметил",
+    "Отметка",
 ]
 NOTES = ["Наблюдение", "Вес, кг", "Аппетит", "Активность", "Комментарий", "Автор"]

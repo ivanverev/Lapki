@@ -51,8 +51,15 @@ class PetForm(SaveOnceForm):
     class Meta:
         model = Pet
         fields = [
-            "name", "species", "breed", "photo", "birth_date", "sex", "neuter_status",
-            "chronic_conditions", "allergies",
+            "name",
+            "species",
+            "breed",
+            "photo",
+            "birth_date",
+            "sex",
+            "neuter_status",
+            "chronic_conditions",
+            "allergies",
         ]
         widgets = {
             "photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),

@@ -19,7 +19,9 @@ def csv_file(data, stream):
     for row in data.history(with_progress=True):
         writer.writerow([safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES))])
     for row in data.notes():
-        writer.writerow([safe(data.pet.name), "Дневник", *([""] * (len(HISTORY) + 1)), *map(safe, row)])
+        writer.writerow(
+            [safe(data.pet.name), "Дневник", *([""] * (len(HISTORY) + 1)), *map(safe, row)]
+        )
     text.detach()
 
 
@@ -61,30 +63,59 @@ def xlsx_file(data, stream):
 
         sheet("Общая информация", ["Лапки", "Значение"], [37, 58], data.overview())
         sheet(
-            "Курсы лечения", ["Курс", "С", "По", "Дней", "Статус"], [38, 17, 17, 14, 28],
-            ((c.title, c.start_date, c.end_date, (c.end_date - c.start_date).days + 1,
-              c.period_state) for c in data.courses.values()),
+            "Курсы лечения",
+            ["Курс", "С", "По", "Дней", "Статус"],
+            [38, 17, 17, 14, 28],
+            (
+                (
+                    c.title,
+                    c.start_date,
+                    c.end_date,
+                    (c.end_date - c.start_date).days + 1,
+                    c.period_state,
+                )
+                for c in data.courses.values()
+            ),
         )
         sheet(
             "Медикаменты",
             ["Препарат", "Курс", "Доза", "С", "По", "График", "Указания", "Статус", "Закрыто"],
             [35, 30, 20, 17, 17, 36, 54, 22, 23],
-            ((data.medicine_name(rx), rx.course.title, rx.dose_text, rx.start_date, rx.end_date,
-              schedule_text(rx), rx.directions, rx.state, local(rx.closed_at))
-             for rx in data.prescriptions.values()),
+            (
+                (
+                    data.medicine_name(rx),
+                    rx.course.title,
+                    rx.dose_text,
+                    rx.start_date,
+                    rx.end_date,
+                    schedule_text(rx),
+                    rx.directions,
+                    rx.state,
+                    local(rx.closed_at),
+                )
+                for rx in data.prescriptions.values()
+            ),
         )
         sheet("История приёмов", HISTORY, [23, 28, 33, 24, 21, 23, 23, 19, 23, 23], data.history())
         sheet("Дневник", NOTES, [23, 15, 21, 21, 54, 22], data.notes())
         days = sheet(
-            "Статистика", ["Дата", "Выполнено", "Пропущено", "Без отметки", "План без отмен"],
+            "Статистика",
+            ["Дата", "Выполнено", "Пропущено", "Без отметки", "План без отмен"],
             [18, 19, 19, 19, 23],
-            ((d["day"], d["taken"], d["skipped"], d["due"], d["taken"] + d["skipped"] + d["due"])
-             for d in data.report["daily"]),
+            (
+                (d["day"], d["taken"], d["skipped"], d["due"], d["taken"] + d["skipped"] + d["due"])
+                for d in data.report["daily"]
+            ),
         )
         weights = sheet(
-            "Вес", ["Дата и время", "Вес, кг"], [24, 16],
-            ((local(n.observed_at), n.weight_kg) for n in data.report["notes"]
-             if n.weight_kg is not None),
+            "Вес",
+            ["Дата и время", "Вес, кг"],
+            [24, 16],
+            (
+                (local(n.observed_at), n.weight_kg)
+                for n in data.report["notes"]
+                if n.weight_kg is not None
+            ),
         )
         sheet("По препаратам", MEDICINES, [38, 17, 18, 19, 19, 21], data.medicines())
         charts = book.add_worksheet("Графики")
@@ -92,12 +123,14 @@ def xlsx_file(data, stream):
         if days:
             chart = book.add_chart({"type": "column", "subtype": "stacked"})
             for col, color in enumerate(["#166858", "#BB674D", "#E1BD68"], 1):
-                chart.add_series({
-                    "name": ["Статистика", 0, col],
-                    "categories": ["Статистика", 1, 0, days, 0],
-                    "values": ["Статистика", 1, col, days, col],
-                    "fill": {"color": color},
-                })
+                chart.add_series(
+                    {
+                        "name": ["Статистика", 0, col],
+                        "categories": ["Статистика", 1, 0, days, 0],
+                        "values": ["Статистика", 1, col, days, col],
+                        "fill": {"color": color},
+                    }
+                )
             chart.set_title({"name": "Наступившие приёмы по дням"})
             chart.set_x_axis({"num_format": "dd.mm.yy"})
             chart.set_legend({"position": "bottom"})
@@ -106,12 +139,14 @@ def xlsx_file(data, stream):
             charts.write("B2", "Нет наступивших приёмов.")
         if weights:
             chart = book.add_chart({"type": "scatter", "subtype": "straight_with_markers"})
-            chart.add_series({
-                "categories": ["Вес", 1, 0, weights, 0],
-                "values": ["Вес", 1, 1, weights, 1],
-                "line": {"color": "#166858", "width": 2},
-                "marker": {"type": "circle", "size": 6},
-            })
+            chart.add_series(
+                {
+                    "categories": ["Вес", 1, 0, weights, 0],
+                    "values": ["Вес", 1, 1, weights, 1],
+                    "line": {"color": "#166858", "width": 2},
+                    "marker": {"type": "circle", "size": 6},
+                }
+            )
             chart.set_x_axis({"num_format": "dd.mm.yy hh:mm", "num_font": {"size": 9}})
             chart.set_title({"name": "Вес, кг"})
             chart.set_legend({"none": True})
