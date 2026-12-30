@@ -33,17 +33,57 @@
         </div>
       {% endif %}
       {% if preview_version %}
-        <p>
-          Проверьте назначение. После публикации график можно закрыть, а изменения внести новым назначением.
-        </p>
-        <div class="actions">
-          <form method="post" action="{% url 'publish' rx.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="preview_version" value="{{ preview_version }}">
-            <button class="primary">Опубликовать график</button>
-          </form>
-          <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
-        </div>
+        <form class="stack" method="post" action="{% url 'publish' rx.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="preview_version" value="{{ preview_version }}">
+          {% if overlaps %}
+            <div class="notice skipped mb-0" role="alert">
+              <h2>Время приёмов совпадает</h2>
+              {% if overlaps|length > 1 %}
+                <p>Назначений — {{ overlaps|length }}. Всего совпадающих приёмов в календаре — {{ overlap_count }}.</p>
+              {% endif %}
+              <p>Проверьте каждое пересечение. После публикации у каждого назначения останется свой график.</p>
+            </div>
+            {% for match in overlaps %}
+              <section class="stack border-bottom pb-3">
+                <div>
+                  <h3>{% if match.possible %}Возможное совпадение по названию{% else %}Одна карточка препарата{% endif %}</h3>
+                  {% if match.possible %}<p>Хотя бы одно название указано без карточки каталога.</p>{% endif %}
+                  <strong>Совпадений — {{ match.count }}</strong><br>
+                  Первое совпадение · {{ match.first|date:"d.m.Y H:i" }}
+                  {% if match.count > 1 %}<br>Последнее · {{ match.last|date:"d.m.Y H:i" }}{% endif %}
+                </div>
+                <div class="row g-3">
+                  <div class="col-sm-6">
+                    <strong>В календаре</strong>
+                    <div>{{ match.other.course.title }}</div>
+                    <a href="{% url 'rx' match.other.pk %}">{{ match.other.medicine_name }}</a>
+                    <div>Доза · <strong>{{ match.other.dose_text }}</strong></div>
+                    <small>{{ match.other.start_date|date:"d.m.Y" }} – {{ match.other.end_date|date:"d.m.Y" }}</small>
+                  </div>
+                  <div class="col-sm-6">
+                    <strong>Черновик</strong>
+                    <div>{{ rx.course.title }}</div>
+                    <div>{{ rx.medicine_name }}</div>
+                    <div>Доза · <strong>{{ rx.dose_text }}</strong></div>
+                    <small>{{ rx.start_date|date:"d.m.Y" }} – {{ rx.end_date|date:"d.m.Y" }}</small>
+                  </div>
+                </div>
+                {% if match.other.dose_text != rx.dose_text %}<strong>Дозы записаны по-разному.</strong>{% endif %}
+                <label class="d-flex align-items-center gap-2 mb-0">
+                  <input class="flex-shrink-0" type="checkbox" name="confirm_overlap" value="{{ match.token }}" required autocomplete="off">
+                  Подтверждаю пересечение с назначением «{{ match.other.medicine_name }}» в курсе «{{ match.other.course.title }}»
+                </label>
+              </section>
+            {% endfor %}
+          {% else %}
+            <p>Проверьте назначение. После публикации график можно закрыть, а изменения внести новым назначением.</p>
+          {% endif %}
+          <div class="actions">
+            <button class="primary" data-save>{% if overlaps %}Опубликовать отдельный график{% else %}Опубликовать график{% endif %}</button>
+            <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
+          </div>
+        </form>
       {% elif rx.published_at %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
         {% if not rx.closed_at %}<a href="{% url 'reminders' %}">{% include "bell.html" %} Настроить напоминания в Telegram</a>{% endif %}
         {% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}. Прошедшие приёмы сохранены.</small>

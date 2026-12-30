@@ -1,14 +1,21 @@
 import json
+import sqlite3
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
+from itertools import batched, islice
+from unicodedata import normalize
 
 from django.conf import settings
+from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import transaction
+from django.db import OperationalError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from medications.models import folded
 from pets.models import Pet
 
 from ..models import Intake, IntakeCorrection, Prescription
@@ -92,6 +99,12 @@ def preview_version(rx):
     data = (
         rx.pk,
         rx.course_id,
+        rx.course.title,
+        rx.course.start_date,
+        rx.course.end_date,
+        rx.course.pet_id,
+        rx.course.pet.owner_id,
+        rx.published_at.isoformat() if rx.published_at else None,
         rx.medication_id,
         rx.medicine_name,
         rx.dose_text,
@@ -102,7 +115,7 @@ def preview_version(rx):
         rx.interval,
         rx.active_days,
         rx.break_days,
-        slot_pairs(rx),
+        [(s.pk, s.weekday, s.local_time.isoformat()) for s in rx.slots.all()],
     )
     return sha256(json.dumps(data, cls=DjangoJSONEncoder).encode()).hexdigest()
 
@@ -168,41 +181,121 @@ def publication_error(count):
     return None
 
 
-@transaction.atomic
-def publish(pk, *, expected_version=None):
-    rx = (
-        Prescription.objects.select_for_update()
-        .select_related("course")
-        .prefetch_related("slots")
-        .get(pk=pk, course__deleted_at=None)
+@dataclass(frozen=True)
+class Overlap:
+    other: Prescription
+    possible: bool
+    first: datetime
+    last: datetime
+    count: int
+    token: str
+
+
+@dataclass(frozen=True)
+class Publication:
+    times: list[datetime]
+    overlaps: list[Overlap]
+    version: str
+
+
+def normalized_name(name):
+    return folded(" ".join(normalize("NFKC", name).split()))
+
+
+def find_overlaps(rx, times, version):
+    rows = Intake.objects.filter(
+        prescription__course__pet_id=rx.course.pet_id,
+        prescription__course__deleted_at=None,
+        prescription__published_at__isnull=False,
+        prescription__closed_at=None,
+        status=Intake.Status.PLANNED,
     )
-    if rx.published_at:
-        return
-    if expected_version is not None and expected_version != preview_version(rx):
-        raise ValidationError("График не опубликован. Проверьте назначение ещё раз и подтвердите.")
+    if rx.medication_id:
+        rows = rows.filter(
+            Q(prescription__medication_id=rx.medication_id) | Q(prescription__medication=None)
+        )
+
+    # Keep SQLite parameter lists small. Compare actual instants, including hourly
+    # schedules across midnight, without loading every intake in the date range.
+    matches = defaultdict(list)
+    for batch in batched(times, 500):
+        events = rows.filter(planned_at__in=batch).values_list(
+            "prescription_id", "pk", "planned_at", "revision"
+        )
+        for other_id, pk, at, revision in events:
+            matches[other_id].append((pk, at, revision))
+
+    others = (
+        Prescription.objects.filter(pk__in=matches)
+        .select_related("course__pet")
+        .prefetch_related("slots")
+        .order_by("pk")
+    )
+    name = normalized_name(rx.medicine_name)
+    signer = signing.Signer(salt="treatment.overlap")
+    for other in others:
+        possible = rx.medication_id is None or other.medication_id is None
+        if possible and (not name or name != normalized_name(other.medicine_name)):
+            continue
+        hits = matches[other.pk]
+        # Bind consent to both schedules and every matching row, not just the count.
+        token = signer.signature(
+            json.dumps([version, preview_version(other), hits], cls=DjangoJSONEncoder)
+        )
+        yield Overlap(other, possible, hits[0][1], hits[-1][1], len(hits), token)
+
+
+def publication_plan(rx, count):
+    if error := publication_error(count):
+        raise ValidationError(error)
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
         raise ValidationError("Проверьте даты курса и назначения.")
-    pairs = slot_pairs(rx)
-    expected = summary(rx, pairs)["count"]
-    if error := publication_error(expected):
-        raise ValidationError(error)
+    # Local datetimes differing only by fold compare equal. Convert before
+    # Django deduplicates the IN list so a repeated hour keeps both instants.
+    events = islice(planned_events(rx, slot_pairs(rx)), count + 1)
+    times = [at.astimezone(UTC) for at in events]
+    if len(times) != count:
+        raise ValidationError("Число приёмов не совпало с предпросмотром. График не опубликован.")
+    version = preview_version(rx)
+    overlaps = list(find_overlaps(rx, times, version))
+    if overlaps:
+        version = sha256("".join(o.token for o in overlaps).encode()).hexdigest()
+    return Publication(times, overlaps, version)
 
-    mismatch = "Число приёмов не совпало с предпросмотром. График не опубликован."
-    pending = []
-    generated = 0
-    for generated, at in enumerate(planned_events(rx, pairs), start=1):
-        if generated > expected:
-            raise ValidationError(mismatch)
-        pending.append(Intake(prescription=rx, planned_at=at))
-        if len(pending) == 500:
-            Intake.objects.bulk_create(pending)
-            pending.clear()
-    if generated != expected:
-        raise ValidationError(mismatch)
-    if pending:
-        Intake.objects.bulk_create(pending)
+
+def publish(pk, *, user, expected_version, confirmations=()):
+    # SQLite uses BEGIN IMMEDIATE (config.settings) before the first read.
+    # On databases with row locks the joined pet serializes different drafts.
+    try:
+        with transaction.atomic():
+            return _publish(pk, user, expected_version, confirmations)
+    except OperationalError as exc:
+        # Shared-cache SQLite can return LOCKED immediately instead of waiting.
+        code = getattr(exc.__cause__, "sqlite_errorcode", 0)
+        if (code & 0xFF) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            raise
+        raise ValidationError("Календарь обновляется. Проверьте график ещё раз.") from exc
+
+
+def _publish(pk, user, expected_version, confirmations):
+    rx = (
+        Prescription.objects.select_for_update()
+        .select_related("course__pet")
+        .prefetch_related("slots")
+        .get(pk=pk, course__pet__owner=user, course__deleted_at=None)
+    )
+    if rx.published_at:
+        return False
+    plan = publication_plan(rx, summary(rx)["count"])
+    if expected_version != plan.version:
+        raise ValidationError("График не опубликован. Проверьте назначение ещё раз и подтвердите.")
+    if sorted(confirmations) != sorted(o.token for o in plan.overlaps):
+        raise ValidationError("Подтвердите каждое пересечение или измените график.")
+    for batch in batched(plan.times, 500):
+        Intake.objects.bulk_create([Intake(prescription=rx, planned_at=at) for at in batch])
     rx.published_at = timezone.now()
     rx.save(update_fields=["published_at"])
+    return True
 
 
 @transaction.atomic

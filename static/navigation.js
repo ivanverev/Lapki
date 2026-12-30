@@ -85,6 +85,8 @@
       return;
     }
     if (!saved || location.hash || view === "reminders") return;
+    // Keep publication feedback visible after a POST from the bottom of a long preview.
+    if (view === "rx" && document.querySelector("main > [role=status]")) return;
     const restore = () => window.scrollTo({ top: saved.y, behavior: "instant" });
     restore();
     document.fonts.ready.then(restore);

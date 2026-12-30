@@ -130,8 +130,11 @@ class FamilyTests(TestCase):
         self.addCleanup(clock.stop)
         self.client.force_login(self.owner)
 
+    def publish_draft(self, rx):
+        schedule.publish(rx.pk, user=self.owner, expected_version=schedule.preview_version(rx))
+
     def publish(self):
-        schedule.publish(self.rx.pk)
+        self.publish_draft(self.rx)
         return self.rx.intakes.first()
 
     def preview_data(self, rx):
@@ -182,7 +185,7 @@ class FamilyTests(TestCase):
         self.client.force_login(self.family)
         self.assertNotContains(self.client.get(pet_url), reverse("rx", args=[rx.pk]))
         self.assertEqual(self.client.get(reverse("rx", args=[rx.pk])).status_code, 404)
-        schedule.publish(rx.pk)
+        self.publish_draft(rx)
         response = self.client.get(pet_url)
         self.assertContains(response, reverse("medication", args=[item.pk]))
         self.assertContains(response, data["dose_text"])
@@ -275,7 +278,9 @@ class FamilyTests(TestCase):
                 edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
                 self.assertEqual(edit.context["form"]["schedule"].value(), kind)
                 self.assertEqual(len(edit.context["slots"]), 2 if kind == "split" else 1)
-                schedule.publish(rx.pk, expected_version=page.context["preview_version"])
+                schedule.publish(
+                    rx.pk, user=self.owner, expected_version=page.context["preview_version"]
+                )
                 self.assertEqual(
                     list(rx.intakes.values_list("planned_at", flat=True)), expected_times
                 )
@@ -308,7 +313,7 @@ class FamilyTests(TestCase):
         data["medicine_name"] = "Разовое"
         self.assertEqual(self.client.post(url, data).status_code, 302)
         rx = self.c.prescriptions.get(schedule="once")
-        schedule.publish(rx.pk)
+        self.publish_draft(rx)
         self.assertEqual(rx.intakes.get().planned_at, AT + timedelta(hours=9))
 
     def test_equal_split_times_and_incomplete_cycle_match_preview_after_edit(self):
@@ -326,7 +331,7 @@ class FamilyTests(TestCase):
             ("cycle", {"active_days": 3, "break_days": 3}, [0, 1, 2, 6, 7]),
         ]:
             with self.subTest(kind=kind):
-                data = self.draft_data(schedule=kind, **fields)
+                data = self.draft_data(schedule=kind, medicine_name=kind, **fields)
                 self.client.post(reverse("new_rx", args=[self.c.pk]), data)
                 rx = self.c.prescriptions.get(schedule=kind)
                 edit = self.client.get(reverse("edit_rx", args=[rx.pk]))
@@ -340,7 +345,7 @@ class FamilyTests(TestCase):
                         "count": len(expected),
                     },
                 )
-                schedule.publish(rx.pk)
+                self.publish_draft(rx)
                 self.assertEqual(list(rx.intakes.values_list("planned_at", flat=True)), expected)
 
     def test_schedule_rejects_incomplete_intervals_and_stale_preview(self):
@@ -369,7 +374,7 @@ class FamilyTests(TestCase):
         rx.interval = 2
         rx.save()
         with self.assertRaises(ValidationError):
-            schedule.publish(rx.pk, expected_version=version)
+            schedule.publish(rx.pk, user=self.owner, expected_version=version)
         self.assertFalse(rx.intakes.exists())
 
     def test_duplicate_course_submission_keeps_one_course(self):
@@ -399,7 +404,7 @@ class FamilyTests(TestCase):
         self.assertRedirects(
             self.client.post(edit, {**data, "slots-0-local_time": "12:00"}), first.url
         )
-        schedule.publish(rx.pk)
+        self.publish_draft(rx)
         self.assertRedirects(self.client.post(url, data), first.url)
         self.assertEqual(self.c.prescriptions.filter(medicine_name="Новое").count(), 1)
         self.assertEqual(rx.slots.filter(local_time=time(12)).count(), 7)
@@ -471,7 +476,7 @@ class FamilyTests(TestCase):
         self.rx.slots.all().delete()
         existing = Intake.objects.create(prescription=self.rx, planned_at=AT)
         with self.assertRaisesMessage(ValidationError, "В выбранные даты нет приёмов."):
-            schedule.publish(self.rx.pk)
+            self.publish_draft(self.rx)
         self.rx.refresh_from_db()
         self.assertIsNone(self.rx.published_at)
         self.assertQuerySetEqual(self.rx.intakes.all(), [existing])
@@ -498,15 +503,16 @@ class FamilyTests(TestCase):
             for hour in (2, 3, 4, 5, 6):
                 rx.slots.create(weekday=weekday, local_time=time(hour, 15))
 
-        page = self.client.post(
-            reverse("publish", args=[rx.pk]), self.preview_data(rx), follow=True
-        )
+        page = self.client.get(reverse("rx", args=[rx.pk]))
+        self.assertNotContains(page, "Опубликовать график")
+        self.assertContains(page, "27.03.2011 02:15")
+        page = self.client.post(reverse("publish", args=[rx.pk]), follow=True)
         self.assertContains(page, "27.03.2011 02:15")
         rx.refresh_from_db()
         self.assertIsNone(rx.published_at)
         self.assertFalse(rx.intakes.exists())
         rx.slots.filter(local_time=time(2, 15)).delete()
-        schedule.publish(rx.pk)
+        self.publish_draft(rx)
         self.assertEqual(rx.intakes.count(), 101 * 4)
 
     def test_unique_database_keys(self):

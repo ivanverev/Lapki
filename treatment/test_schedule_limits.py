@@ -32,7 +32,7 @@ class ScheduleLimitTests(TestCase):
             reverse("new_rx", args=[self.course.pk]),
             {
                 "submission_id": uuid4(),
-                "medicine_name": "Пример",
+                "medicine_name": f"Пример {hour}",
                 "dose_text": "1",
                 "schedule": "hours",
                 "interval": 1,
@@ -58,7 +58,9 @@ class ScheduleLimitTests(TestCase):
                 page = self.draft(hour)
                 self.assertContains(page, f"Приёмов по графику — {count}")
                 rx = page.context["rx"]
-                schedule.publish(rx.pk, expected_version=page.context["preview_version"])
+                schedule.publish(
+                    rx.pk, user=self.owner, expected_version=page.context["preview_version"]
+                )
                 self.assertEqual(rx.intakes.count(), count)
                 self.assertEqual(
                     rx.intakes.last().planned_at,
@@ -93,7 +95,7 @@ class ScheduleLimitTests(TestCase):
             )
             self.assertRedirects(response, reverse("rx", args=[rx.pk]))
             with self.assertRaisesMessage(ValidationError, "Максимум на одно назначение — 25"):
-                schedule.publish(rx.pk)
+                schedule.publish(rx.pk, user=self.owner, expected_version=version)
             generate.assert_not_called()
             insert.assert_not_called()
         self.assert_unpublished(rx)
@@ -111,7 +113,7 @@ class ScheduleLimitTests(TestCase):
             patch.object(schedule, "planned_events") as generate,
             self.assertRaisesMessage(ValidationError, "613680"),
         ):
-            schedule.publish(rx.pk)
+            schedule.publish(rx.pk, user=self.owner, expected_version=schedule.preview_version(rx))
         generate.assert_not_called()
         self.assert_unpublished(rx)
 
@@ -123,11 +125,11 @@ class ScheduleLimitTests(TestCase):
         self.assertContains(page, "нет приёмов")
         self.assertNotContains(page, "Опубликовать график")
         with self.assertRaisesMessage(ValidationError, "нет приёмов"):
-            schedule.publish(rx.pk)
+            schedule.publish(rx.pk, user=self.owner, expected_version=schedule.preview_version(rx))
         self.assert_unpublished(rx)
 
     @override_settings(MAX_INTAKES_PER_PRESCRIPTION=501)
-    def test_count_mismatch_rolls_back_an_already_inserted_batch(self):
+    def test_count_mismatch_prevents_even_the_first_batch(self):
         start = self.course.start_date
         rx = self.course.prescriptions.create(
             start_date=start, end_date=start + timedelta(days=500), schedule="daily"
@@ -144,6 +146,8 @@ class ScheduleLimitTests(TestCase):
                 ) as insert,
             ):
                 with self.assertRaisesMessage(ValidationError, "не совпало"):
-                    schedule.publish(rx.pk)
-                insert.assert_called_once()
+                    schedule.publish(
+                        rx.pk, user=self.owner, expected_version=schedule.preview_version(rx)
+                    )
+                insert.assert_not_called()
                 self.assert_unpublished(rx)

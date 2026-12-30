@@ -105,7 +105,9 @@ class ReminderTestCase(TestCase):
                 prescription=cls.rx, weekday=DAY.weekday(), local_time=time(hour, 5)
             )
         with patch("django.utils.timezone.now", return_value=AT - timedelta(hours=2)):
-            schedule.publish(cls.rx.pk)
+            schedule.publish(
+                cls.rx.pk, user=cls.owner, expected_version=schedule.preview_version(cls.rx)
+            )
         cls.row = cls.rx.intakes.first()
 
     def setUp(self):
@@ -380,7 +382,8 @@ class DigestTests(ReminderTestCase):
             },
         )
         self.assertEqual(response.status_code, 302)
-        schedule.publish(course.prescriptions.get().pk)
+        rx = course.prescriptions.get()
+        schedule.publish(rx.pk, user=self.owner, expected_version=schedule.preview_version(rx))
         account = self.connect()
         accounts.set_subscriptions(account, [pet.pk])
         account.subscriptions.update(started_at=AT)

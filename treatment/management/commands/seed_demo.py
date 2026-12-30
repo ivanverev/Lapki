@@ -10,7 +10,7 @@ from django.utils import timezone
 from pets.models import Observation, Pet, PetAccess
 from treatment.demo import NAMES, TAG
 from treatment.models import Course, Intake, Prescription, PrescriptionSlot
-from treatment.services.schedule import mark, midnight, publish
+from treatment.services.schedule import mark, midnight, preview_version, publish
 
 
 class Command(BaseCommand):
@@ -73,7 +73,7 @@ class Command(BaseCommand):
                     PrescriptionSlot.objects.create(
                         prescription=rx, weekday=day, local_time=time(*divmod(minute, 60))
                     )
-            publish(rx.pk)
+            publish(rx.pk, user=owner, expected_version=preview_version(rx))
         events = Intake.objects.filter(prescription__course=course)
         for i, row in enumerate(events[:11]):
             author = family if i % 2 else owner

@@ -111,7 +111,12 @@ def rx(request, pk):
     if not owner and not item.published_at:
         raise Http404
     preview = schedule.summary(item)
-    error = schedule.publication_error(preview["count"]) if not item.published_at else None
+    plan = error = None
+    if not item.published_at:
+        try:
+            plan = schedule.publication_plan(item, preview["count"])
+        except ValidationError as exc:
+            error = " ".join(exc.messages)
     return render(
         request,
         "rx.html",
@@ -126,24 +131,36 @@ def rx(request, pk):
             "lines": item.times,
             "preview": preview,
             "publication_error": error,
-            "preview_version": schedule.preview_version(item)
-            if not item.published_at and not error
-            else None,
+            "preview_version": plan.version if plan else None,
+            "overlaps": plan.overlaps if plan else [],
+            "overlap_count": sum(match.count for match in plan.overlaps) if plan else 0,
         },
     )
 
 
 @require_POST
-@transaction.atomic
 def change(request, pk, action):
-    get_object_or_404(Prescription, pk=pk, course__pet__owner=request.user, course__deleted_at=None)
     try:
         if action == "publish":
-            schedule.publish(pk, expected_version=request.POST.get("preview_version", ""))
-            messages.success(request, "График опубликован в календаре.")
+            created = schedule.publish(
+                pk,
+                user=request.user,
+                expected_version=request.POST.get("preview_version", ""),
+                confirmations=request.POST.getlist("confirm_overlap"),
+            )
+            if created:
+                messages.success(request, "График опубликован в календаре.")
+            else:
+                messages.info(request, "График уже опубликован.")
         else:
-            schedule.close(pk)
+            with transaction.atomic():
+                get_object_or_404(
+                    Prescription, pk=pk, course__pet__owner=request.user, course__deleted_at=None
+                )
+                schedule.close(pk)
             messages.success(request, "Будущие приёмы закрытого назначения отменены.")
+    except Prescription.DoesNotExist as exc:
+        raise Http404 from exc
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
     return redirect("rx", pk)
