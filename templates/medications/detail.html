@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load static tz %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=controls1">
-  {% if photo or lookup %}<script defer src="{% static 'catalog.js' %}?v=photos2"></script>{% endif %}
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=leaflets1">
+  {% if photo or lookup %}<script defer src="{% static 'catalog.js' %}?v=leaflets1"></script>{% endif %}
 {% endblock %}
 {% block content %}
   <div class="med-detail">
@@ -25,11 +25,15 @@
             </div>
           {% endif %}
           {% if forloop.first and photo %}
-            <figure class="med-package">
+            <figure class="med-package"{% if is_leaflet %} data-leaflet{% endif %}>
               <img src="{{ photo.url }}" alt="{{ photo.caption }} — {{ item.name }}" decoding="async">
               <figcaption>
                 {% if photo.source %}<a href="{{ photo.source }}" target="_blank" rel="noopener noreferrer">{{ photo.caption }} ↗</a>{% else %}{{ photo.caption }}{% endif %}
-                <small>Дизайн, дозировка и фасовка могут отличаться.</small>
+                {% if is_leaflet %}
+                  <small>Фото упаковки пока нет. По ссылке откроется полный документ PDF.</small>
+                {% else %}
+                  <small>Дизайн, дозировка и фасовка могут отличаться.</small>
+                {% endif %}
               </figcaption>
             </figure>
           {% endif %}

@@ -7,6 +7,7 @@ from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from uuid import UUID
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -75,22 +76,48 @@ def photo_info(item, entry):
     attachment = entry.get("layout") or entry.get("file_id")
     if attachment and attachment not in item.layouts:
         return None
-    digest = entry.get("digest")
-    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
-        return None
     try:
         if entry.get("source") or not entry.get("contributed"):
             validate_source(entry.get("source"))
         caption = "Макет упаковки" if "layout" in entry else KINDS[entry.get("kind")]
+    except (ValidationError, KeyError, TypeError):
+        return None
+    return _preview(item, entry.get("digest"), caption, entry.get("source", ""))
+
+
+def leaflet_signature(item):
+    fields = [signature(item), str(item.source_id), str(item.updated_at), item.instructions]
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
+def leaflet_for(item):
+    # A document is display-only. Keep missing-only imports and photo discovery active.
+    entry = _index("leaflets.json").get(item.external_uuid.hex)
+    if not isinstance(entry, dict) or not item.from_registry or not item.instructions:
+        return None
+    if not item.source_id or entry.get("version") != leaflet_signature(item):
+        return None
+    try:
+        file_id = UUID(str(entry.get("file")))
+    except ValueError:
+        return None
+    source = f"https://galen.vetrf.ru/files/{file_id}"
+    return _preview(item, entry.get("digest"), "Инструкция из реестра", source)
+
+
+def _preview(item, digest, caption, source):
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        return None
+    try:
         if not (directory() / f"{digest}.webp").is_file():
             return None
-    except (ValidationError, KeyError, TypeError, OSError):
+    except OSError:
         return None
     return {
         "url": reverse("medication_photo", args=[item.pk, digest]),
         "digest": digest,
         "caption": caption,
-        "source": entry.get("source", ""),
+        "source": source,
     }
 
 

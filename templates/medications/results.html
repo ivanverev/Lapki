@@ -16,6 +16,7 @@
             {% icon 'pill' %}
             {% if m.photo %}
               <img class="med-loading" data-photo-src="{{ m.photo.url }}" loading="lazy" decoding="async" alt="">
+              {% if m.is_leaflet %}<span class="med-doc-tag">Инструкция</span>{% endif %}
               {% if not partial %}<noscript><img src="{{ m.photo.url }}" alt=""></noscript>{% endif %}
             {% endif %}
           </span>

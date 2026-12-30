@@ -12,8 +12,15 @@
       img.alt = "";
       img.className = "med-loading";
       img.dataset.photoSrc = photo.url;
+      // Keep the document visible until its replacement has actually loaded.
+      const current = frame.querySelector("img");
+      const tag = frame.querySelector(".med-doc-tag");
       frame.append(img);
-      showPhoto(frame);
+      img.addEventListener("load", () => {
+        current?.remove();
+        tag?.remove();
+      }, { once: true });
+      showPhoto(frame, img);
       return;
     }
     const figure = document.createElement("figure");
@@ -33,7 +40,12 @@
     note.textContent = "Дизайн, дозировка и фасовка могут отличаться.";
     caption.append(note);
     figure.append(img, caption);
-    frame.replaceWith(figure);
+    const leaflet = frame.parentElement.querySelector("[data-leaflet]");
+    if (leaflet) {
+      img.onload = () => leaflet.replaceWith(figure);
+    } else {
+      frame.replaceWith(figure);
+    }
     img.src = photo.url;
   }
 
@@ -232,11 +244,13 @@
       })
     : null;
 
-  function showPhoto(frame) {
-    const img = frame.querySelector("img[data-photo-src]");
+  function showPhoto(frame, img = frame.querySelector("img[data-photo-src]")) {
     if (!img) return;
     img.onload = () => img.classList.remove("med-loading");
-    img.onerror = () => img.remove();
+    img.onerror = () => {
+      img.remove();
+      if (!frame.querySelector("img")) frame.querySelector(".med-doc-tag")?.remove();
+    };
     img.src = img.dataset.photoSrc;
     delete img.dataset.photoSrc;
   }

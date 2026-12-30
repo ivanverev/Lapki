@@ -21,10 +21,21 @@ from .forms import Filters, ProposalForm
 from .models import SPECIES, CatalogProposal, Medication, SyncRun
 from .normalize import RegistryError
 from .on_demand import can_lookup
-from .photos import IDENTITY, directory, photo_for, photo_index
+from .photos import IDENTITY, directory, leaflet_for, photo_for, photo_index
 from .presentation import summary
 from .proposals import submit
 from .sync import extend_catalog, registry_progress
+
+PREVIEW_FIELDS = (
+    "external_uuid",
+    *IDENTITY,
+    "illustration",
+    "layouts",
+    "from_registry",
+    "source_id",
+    "instructions",
+    "updated_at",
+)
 
 SUMMARY = (
     "from_registry",
@@ -69,15 +80,7 @@ def catalog_results(request, *, partial, extending=False):
         extending or bool(registry.get("next")) or request.headers.get("X-Catalog-Stream") == "1"
     )
     filters = Filters(request.GET)
-    items = filters.results().only(
-        "external_uuid",
-        *IDENTITY,
-        "is_current",
-        "expires",
-        "illustration",
-        "layouts",
-        "from_registry",
-    )
+    items = filters.results().only(*PREVIEW_FIELDS, "is_current", "expires")
     # Imported names can sort before cards already rendered. Keep the current
     # stream in insertion order, including the final batch and any local pages.
     if streaming:
@@ -85,8 +88,10 @@ def catalog_results(request, *, partial, extending=False):
     page = Paginator(items, PAGE_SIZE if streaming else 16).get_page(request.GET.get("page"))
     index = photo_index()
     for item in page:
-        item.photo = photo_for(item, index)
-        item.lookup = not item.photo and can_lookup(item)
+        photo = photo_for(item, index)
+        item.lookup = not photo and can_lookup(item)
+        item.photo = photo or leaflet_for(item)
+        item.is_leaflet = not photo and bool(item.photo)
     context = {
         "page": page,
         "partial": partial,
@@ -173,7 +178,8 @@ def detail(request, pk):
             "section": "medications",
             "title": item.name,
             "item": item,
-            "photo": photo,
+            "photo": photo or leaflet_for(item),
+            "is_leaflet": not photo,
             "lookup": not photo and can_lookup(item),
             "blocks": blocks,
         },
@@ -183,10 +189,8 @@ def detail(request, pk):
 @require_safe
 @cache_control(private=True, max_age=86400)
 def medication_photo(request, pk, digest):
-    item = get_object_or_404(
-        Medication.objects.only("external_uuid", *IDENTITY, "illustration", "layouts"), pk=pk
-    )
-    photo = photo_for(item, photo_index())
+    item = get_object_or_404(Medication.objects.only(*PREVIEW_FIELDS), pk=pk)
+    photo = photo_for(item, photo_index()) or leaflet_for(item)
     if not photo or digest != photo["digest"]:
         raise Http404
     try:
