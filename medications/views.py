@@ -17,6 +17,7 @@ from django.views.decorators.http import (
 from django.views.decorators.vary import vary_on_headers
 
 from .client import PAGE_SIZE
+from .downloads import has_photo_source
 from .forms import Filters, ProposalForm
 from .models import SPECIES, CatalogProposal, Medication, SyncRun
 from .normalize import RegistryError
@@ -90,6 +91,7 @@ def catalog_results(request, *, partial, extending=False):
     for item in page:
         photo = photo_for(item, index)
         item.lookup = not photo and can_lookup(item)
+        item.photo_priority = item.lookup and has_photo_source(item)
         item.photo = photo or leaflet_for(item)
         item.is_leaflet = not photo and bool(item.photo)
     context = {

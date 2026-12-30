@@ -3,7 +3,7 @@ from urllib.error import HTTPError
 
 from django.core.management.base import BaseCommand, CommandError
 
-from medications.downloads import GALEN, PhotoLoader, layouts, reviewed
+from medications.downloads import GALEN, PhotoLoader, has_photo_source
 from medications.models import CatalogProposal, Medication
 from medications.normalize import RegistryError
 from medications.photos import IDENTITY, photo_for, photo_index
@@ -86,7 +86,7 @@ class Command(BaseCommand):
             "synced_at",
         )
         for item in candidates.order_by("-registered", "pk"):
-            if photo_for(item, index) or not (reviewed(item) or layouts(item)):
+            if photo_for(item, index) or not has_photo_source(item):
                 continue
             attempted += 1
             try:

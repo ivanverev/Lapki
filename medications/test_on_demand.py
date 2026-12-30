@@ -14,7 +14,7 @@ from .discovery import CandidateSearch
 from .downloads import PhotoLoader
 from .models import CatalogProposal, Medication
 from .normalize import normalize
-from .photos import photo_for
+from .photos import photo_for, signature
 from .proposals import propose_product
 from .sources import Reader
 from .test_catalog import image
@@ -38,6 +38,25 @@ class OnDemandTests(TestCase):
         self.detail = reverse("medication", args=[self.item.pk])
 
     @patch.object(Reader, "read")
+    def test_catalog_prioritizes_known_sources_without_downloading(self, read):
+        reviewed = normalize(record(name="Упаковка"))
+        reviewed.save()
+        normalize(record(name="Только поиск")).save()
+        entries = {reviewed.external_uuid.hex: {"record": signature(reviewed)}}
+        sources = {"photos.tsv": entries, "layouts.tsv": {}}
+        with patch("medications.downloads.references", side_effect=sources.__getitem__):
+            for headers in ({}, {"x-requested-with": "XMLHttpRequest"}):
+                response = self.client.get(self.listing, headers=headers)
+                self.assertContains(response, "data-lookup=", count=3)
+                self.assertContains(response, "data-photo-priority", count=2)
+                priority = {item.pk for item in response.context["page"] if item.photo_priority}
+                self.assertEqual(priority, {self.item.pk, reviewed.pk})
+            reviewed.name = "Изменённая запись"
+            reviewed.save()
+            self.assertContains(self.client.get(self.listing), "data-photo-priority", count=1)
+        read.assert_not_called()
+
+    @patch.object(Reader, "read")
     def test_only_authenticated_post_with_csrf_can_fetch(self, read):
         self.assertContains(self.client.get(self.listing), f'data-lookup="{self.lookup}"')
         self.assertContains(self.client.get(self.detail), f'data-lookup="{self.lookup}"')
@@ -51,6 +70,7 @@ class OnDemandTests(TestCase):
         response = self.client.post(self.lookup, {"url": "https://example.org/"})
         photo = response.json()["photo"]
         self.assertContains(self.client.get(self.listing), photo["url"])
+        self.assertNotContains(self.client.get(self.listing), "data-photo-priority")
         self.assertNotContains(self.client.get(self.detail), "data-lookup=")
         self.assertEqual(self.client.post(self.lookup).json()["photo"], photo)
         self.assertEqual(self.client.get(photo["url"])["Content-Type"], "image/webp")

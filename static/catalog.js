@@ -52,8 +52,10 @@
   async function drain() {
     if (running) return;
     running = true;
-    while (waiting.size) {
-      const frame = waiting.values().next().value;
+    while (waiting.size && !document.hidden) {
+      // Fetch known images before spending time searching external catalogs.
+      const frame = [...waiting].find(node => node.hasAttribute("data-photo-priority"))
+        || waiting.values().next().value;
       waiting.delete(frame);
       if (!frame.isConnected || !frame.dataset.lookup) continue;
       const bounds = frame.getBoundingClientRect();
@@ -93,6 +95,10 @@
     }
     running = false;
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) drain();
+  });
 
   const lookups = "IntersectionObserver" in window
     ? new IntersectionObserver(entries => {

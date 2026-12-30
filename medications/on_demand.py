@@ -10,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .discovery import CandidateSearch
-from .downloads import PhotoLoader, layouts, reviewed
+from .downloads import PhotoLoader, has_photo_source
 from .models import Medication
 from .photos import photo_for, photo_index, signature
 from .sources import READ_ERRORS
@@ -31,7 +31,7 @@ def can_lookup(item):
 
 
 def find_photo(item):
-    if reviewed(item) or layouts(item):
+    if has_photo_source(item):
         try:
             _loader.load(item)
             return

@@ -45,6 +45,10 @@ def layouts(item):
     return [(file, 1) for file in files[:3]]
 
 
+def has_photo_source(item):
+    return bool(reviewed(item) or layouts(item))
+
+
 def preview(data, page):
     if data.startswith(b"%PDF-"):
         try:
