@@ -1,6 +1,6 @@
 <h2>{{ rx.dose_text }}</h2>
 <div class="multiline">{{ rx.directions }}</div>
-<small>График · {{ rx.course.schedule_zone }}</small>
+<small>График · {{ rx.course.schedule_zone|zone_name }}</small>
 <strong>{{ rx.start_date|date:"d.m.Y" }} – {{ rx.end_date|date:"d.m.Y" }}</strong>
 {% for day,t in rx.times %}
   <div>{{ day }} · {{ t|time:"H:i" }}</div>

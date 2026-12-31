@@ -6,7 +6,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from pets.models import TimePreference
-from pets.zones import LEGACY_ZONE
 from treatment.services import schedule
 
 from . import bot, delivery, digests
@@ -27,8 +26,8 @@ class TelegramZoneTests(ReminderTestCase):
         with timezone.override("America/New_York"):
             delivery.dispatch()
             for chat, zone, day, hour in (
-                (1001, LEGACY_ZONE, "21.12", "00:05"),
-                (2002, MOSCOW, "20.12", "22:05"),
+                (1001, "Екатеринбург", "21.12", "00:05"),
+                (2002, "Москва", "20.12", "22:05"),
             ):
                 card = next(m["text"] for m in self.received() if m["chat_id"] == chat)
                 self.assertIn(f"{day}, {hour} ({zone})", card)
@@ -59,10 +58,10 @@ class TelegramZoneTests(ReminderTestCase):
             },
         )
         delivery.dispatch()
-        self.assertIn(LEGACY_ZONE, self.received()[0]["text"])
+        self.assertIn("Екатеринбург", self.received()[0]["text"])
         self.clock.return_value += timedelta(minutes=30)
         delivery.dispatch()
-        self.assertIn("20.12, 22:05 (Europe/Moscow)", self.received()[-1]["text"])
+        self.assertIn("20.12, 22:05 (Москва)", self.received()[-1]["text"])
         self.client.force_login(self.family)
         self.client.post(reverse("time_settings"), {"zone": "Europe/Berlin"})
         delivery.dispatch()
@@ -101,7 +100,7 @@ class TelegramZoneTests(ReminderTestCase):
         self.clock.return_value += timedelta(hours=2)
         digests.dispatch(self.clock.return_value, 10)
         self.assertEqual(len(self.received()), 1)
-        self.assertIn(MOSCOW, self.received()[0]["text"])
+        self.assertIn("Москва", self.received()[0]["text"])
         self.assertIn("06:05", self.received()[0]["text"])
 
     def test_zone_change_during_render_does_not_send_old_digest(self):

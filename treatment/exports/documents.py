@@ -11,6 +11,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image, LongTable, Paragraph, SimpleDocTemplate, TableStyle
 
+from pets.zones import zone_name
+
 from .charts import BOLD, INK, REGULAR, images
 from .data import MEDICINES, display, schedule_text
 
@@ -35,7 +37,7 @@ def intro(data):
     if pet.chronic_conditions:
         yield f"Хронические заболевания — {pet.chronic_conditions}"
     course = r["course"].title if r["course"] else "Все курсы"
-    yield f"{display(r['start'])} – {display(r['end'])} · {course} · Пояс · {data.zone}"
+    yield f"{display(r['start'])} – {display(r['end'])} · {course} · Пояс · {data.zone_label}"
     yield data.summary()
     if r["time_warning"]:
         yield r["time_warning"]
@@ -58,7 +60,7 @@ def sections(data):
         [29, 17, 17, 10, 27],
         [
             (
-                f"{c.title}\n{c.schedule_zone}",
+                f"{c.title}\n{zone_name(c.schedule_zone)}",
                 c.start_date,
                 c.end_date,
                 (c.end_date - c.start_date).days + 1,
@@ -136,7 +138,7 @@ def pdf_file(data, stream):
         canvas.drawRightString(width - 40, height - 33, f"Сформирован {display(data.created)}")
         canvas.setStrokeColor(colors.HexColor("#aacbc2"))
         canvas.line(40, height - 42, width - 40, height - 42)
-        canvas.drawString(40, 26, f"История лечения · {data.zone}")
+        canvas.drawString(40, 26, f"История лечения · {data.zone_label}")
         canvas.drawRightString(width - 40, 26, f"Страница {doc.page}")
 
     def style(size, bold=False, color=INK, **options):
@@ -196,7 +198,7 @@ def docx_file(data, stream):
     section.left_margin = section.right_margin = Mm(16)
     section.top_margin = section.bottom_margin = Mm(21)
     section.header.paragraphs[0].text = f"Лапки   /   Сформирован {display(data.created)}"
-    section.footer.paragraphs[0].text = f"История лечения · {data.zone}"
+    section.footer.paragraphs[0].text = f"История лечения · {data.zone_label}"
     doc.core_properties.author = "Лапки"
     doc.core_properties.title = "Отчёт для ветеринара"
     doc.styles["Normal"].font.size = Pt(10)

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
-from pets.zones import repeated
+from pets.zones import repeated, zone_name
 
 
 def local(value, zone):
@@ -32,7 +32,7 @@ def display(value):
 
 def schedule_text(rx):
     return (
-        rx.course.schedule_zone
+        zone_name(rx.course.schedule_zone)
         + "\n"
         + "\n".join(f"{days} в {hour:%H:%M}" for days, hour in rx.times)
     )
@@ -43,6 +43,7 @@ class Tables:
         self.pet = report["pet"]
         self.report = report
         self.zone = ZoneInfo(report["report_zone"])
+        self.zone_label = zone_name(self.zone)
         self.created = self.local(report["as_of"])
         self.prescriptions = report["prescriptions"]
         self.courses = {rx.course_id: rx.course for rx in self.prescriptions}
@@ -81,7 +82,7 @@ class Tables:
             ("По", r["end"]),
             ("Курс", r["course"].title if r["course"] else "Все курсы"),
             ("Сформирован", self.created),
-            ("Время", str(self.zone)),
+            ("Время", self.zone_label),
             ("Наступило без отменённых", r["total"]),
             ("Выполнено", r["counts"]["taken"]),
             ("Пропущено", r["counts"]["skipped"]),

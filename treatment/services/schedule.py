@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from medications.models import folded
 from pets.models import Pet
-from pets.zones import BIRTH_ZONE, midnight, wall_time
+from pets.zones import BIRTH_ZONE, midnight, wall_time, zone_name
 
 from ..models import Intake, IntakeCorrection, Prescription
 
@@ -337,7 +337,7 @@ def actual_time_error(actual_at, birth_date, now):
     if actual_at > now:
         return "Указано фактическое время в будущем."
     if birth_date and timezone.localdate(actual_at, BIRTH_ZONE) < birth_date:
-        return f"Время приёма раньше даты рождения питомца ({birth_date:%d.%m.%Y}, {BIRTH_ZONE})."
+        return f"Время приёма раньше даты рождения питомца ({birth_date:%d.%m.%Y}, {zone_name(BIRTH_ZONE)})."
     return ""
 
 
@@ -361,7 +361,7 @@ class TimeConfirmationRequired(ValidationError):
             return f"{local:%d.%m.%Y} {local.time().isoformat()} UTC{local:%z}"
 
         super().__init__(
-            f"По плану {display(planned)}, фактически {display(actual)} ({timezone.get_current_timezone_name()}). "
+            f"По плану {display(planned)}, фактически {display(actual)} ({zone_name(timezone.get_current_timezone_name())}). "
             "Разница не меньше суток. Проверьте, нет ли опечатки в дате."
         )
 

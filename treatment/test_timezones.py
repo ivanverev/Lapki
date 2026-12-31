@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from pets.forms import ObservationForm
 from pets.models import Pet, PetAccess, TimePreference
-from pets.zones import LEGACY_ZONE
+from pets.zones import LEGACY_ZONE, ZONE_CHOICES, ZoneForm, zone_name
 
 from .forms import MarkForm
 from .models import Course, Intake
@@ -121,7 +121,7 @@ class PersonalTimeTests(TestCase):
             page = self.client.get(reverse("calendar"), {"date": day, "mode": "day"})
             self.assertEqual(page.context["days"][day], [self.row])
             self.assertContains(page, at)
-            self.assertContains(page, zone)
+            self.assertContains(page, "Москва" if zone == MOSCOW else "Екатеринбург")
             history = self.client.get(reverse("correction_log", args=[self.pet.pk]))
             self.assertContains(history, actual)
             self.assertContains(history, at)
@@ -157,7 +157,7 @@ class PersonalTimeTests(TestCase):
                 self.assertEqual(page.context["timeline"][0][0], PREVIOUS)
                 self.assertContains(page, "22:05")
                 self.assertContains(page, "20.12.2026 22:08")
-                self.assertContains(page, MOSCOW)
+                self.assertContains(page, "Москва")
             page = self.client.get(
                 reverse("report", args=[self.pet.pk]), {**query, "report_zone": LEGACY_ZONE}
             )
@@ -170,18 +170,30 @@ class PersonalTimeTests(TestCase):
                 rows = list(csv.DictReader(StringIO(body.decode("utf-8-sig")), delimiter=";"))
                 self.assertEqual(rows[0]["План"], "2026-12-20 22:05:00")
                 self.assertEqual(rows[1]["Наблюдение"], "2026-12-20 22:08:00")
-                self.assertIn(MOSCOW, rows[0].values())
+                self.assertIn("Москва", rows[0].values())
             elif ext == "xlsx":
                 with ZipFile(BytesIO(body)) as book:
                     info = {r["A"]: r.get("B") for r in read_sheet(book, 1)}
-                    self.assertEqual(info["Время"], MOSCOW)
+                    self.assertEqual(info["Время"], "Москва")
                     plan = float(next(read_sheet(book, 4))["A"])
                     self.assertAlmostEqual(plan % 1, (22 * 60 + 5) / 1440)
             else:
                 text = document_text(ext, body)
-                self.assertIn(MOSCOW, text)
+                self.assertIn("Москва", text)
                 self.assertIn("22:05", text)
                 self.assertIn("22:08", text)
+
+    def test_russian_labels_and_saved_alias(self):
+        for key, label in ZONE_CHOICES:
+            self.assertRegex(label, "[А-Яа-яЁё]", key)
+            self.assertNotIn("/", label)
+        self.assertEqual(zone_name("Etc/GMT-5"), "Фиксированное время UTC+05:00")
+        self.assertEqual(zone_name("Etc/GMT+3"), "Фиксированное время UTC-03:00")
+        self.assertEqual(zone_name("America/New_York"), "Нью-Йорк")
+        form = ZoneForm(initial={"zone": "W-SU"})
+        self.assertIn('value="W-SU" selected', str(form["zone"]))
+        self.assertEqual(str(form["zone"]).count("Москва · Россия"), 1)
+        self.assertTrue(ZoneForm({"zone": "W-SU"}).is_valid())
 
     def test_invalid_zone_stale_form_and_course_zone(self):
         response = self.client.post(reverse("time_settings"), {"zone": "../../invalid"})
@@ -213,7 +225,7 @@ class PersonalTimeTests(TestCase):
         self.assertEqual(self.client.post(url, data).status_code, 302)
         new = self.pet.courses.get(title="Новый")
         self.assertEqual(new.schedule_zone, BERLIN)
-        self.assertContains(self.client.get(reverse("new_rx", args=[new.pk])), BERLIN)
+        self.assertContains(self.client.get(reverse("new_rx", args=[new.pk])), "Берлин")
         self.assertEqual(
             self.client.get(reverse("rx", args=[self.rx.pk])).context["preview"]["first"], PLAN
         )
@@ -274,6 +286,9 @@ class SeasonalTimeTests(TestCase):
                     {"observed_at": value, "note": "Тест", "submission_id": uuid4()}
                 )
                 self.assertTrue(note.has_error("observed_at", "ambiguous_timezone"))
+                for errors in (note.errors, form.errors):
+                    self.assertIn("Берлин", str(errors))
+                    self.assertNotIn(BERLIN, str(errors))
         apia = ZoneInfo("Pacific/Apia")
         self.assertEqual(
             schedule.midnight(date(2011, 12, 30), apia), schedule.midnight(date(2011, 12, 31), apia)

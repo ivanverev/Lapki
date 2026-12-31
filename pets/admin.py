@@ -2,6 +2,7 @@ from django.contrib import admin
 
 from .forms import ObservationAdminForm, PetAdminForm
 from .models import Observation, Pet, PetAccess, TimePreference
+from .zones import zone_name
 
 
 class RevisionAdmin(admin.ModelAdmin):
@@ -34,9 +35,14 @@ class ObservationAdmin(RevisionAdmin):
 
 @admin.register(TimePreference)
 class TimePreferenceAdmin(admin.ModelAdmin):
-    list_display = ("user", "zone")
+    list_display = ("user", "display_zone")
     search_fields = ("user__username", "zone")
-    readonly_fields = ("user", "zone")
+    readonly_fields = ("user", "display_zone")
+    fields = readonly_fields
+
+    @admin.display(description="Часовой пояс")
+    def display_zone(self, obj):
+        return zone_name(obj.zone)
 
     def has_add_permission(self, request):
         return False

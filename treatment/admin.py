@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from pets.zones import zone_name
+
 from .models import Course, Intake, IntakeCorrection, Prescription, PrescriptionSlot
 
 
@@ -18,7 +20,14 @@ class HistoryAdmin(admin.ModelAdmin):
 
 @admin.register(Course)
 class CourseAdmin(HistoryAdmin):
-    list_display = ("title", "pet", "start_date", "end_date", "schedule_zone", "deleted_at")
+    list_display = ("title", "pet", "start_date", "end_date", "display_zone", "deleted_at")
+    exclude = ("schedule_zone",)
+    readonly_fields = ("display_zone",)
+
+    @admin.display(description="Часовой пояс графика")
+    def display_zone(self, obj):
+        return zone_name(obj.schedule_zone)
+
     search_fields = ("title", "pet__name")
 
 

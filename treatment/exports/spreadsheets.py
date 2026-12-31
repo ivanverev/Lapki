@@ -4,6 +4,8 @@ from io import TextIOWrapper
 
 import xlsxwriter
 
+from pets.zones import zone_name
+
 from .data import HISTORY, MEDICINES, NOTES, schedule_text
 
 
@@ -22,12 +24,12 @@ def csv_file(data, stream):
             *HISTORY,
             "Выполнение по препарату, %",
             *NOTES,
-            f"Часовой пояс ({data.zone})",
+            f"Часовой пояс ({data.zone_label})",
         ]
     )
     for row in data.history(with_progress=True):
         writer.writerow(
-            [safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES)), str(data.zone)]
+            [safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES)), data.zone_label]
         )
     for row in data.notes():
         writer.writerow(
@@ -36,7 +38,7 @@ def csv_file(data, stream):
                 "Дневник",
                 *([""] * (len(HISTORY) + 1)),
                 *map(safe, row),
-                str(data.zone),
+                data.zone_label,
             ]
         )
     text.detach()
@@ -90,7 +92,7 @@ def xlsx_file(data, stream):
                     c.end_date,
                     (c.end_date - c.start_date).days + 1,
                     data.course_state(c),
-                    c.schedule_zone,
+                    zone_name(c.schedule_zone),
                 )
                 for c in data.courses.values()
             ),

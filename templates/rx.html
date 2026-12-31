@@ -23,7 +23,7 @@
       {% else %}
         <h2>Приёмов по графику — {{ preview.count }}</h2>
         <div>
-          <small>В календаре · {{ request.view_zone }}</small><br>
+          <small>В календаре · {{ request.view_zone|zone_name }}</small><br>
           Первый · {{ preview.first|date:"d.m.Y H:i" }}{{ preview.first|offset_hint }}
           <br>
           Последний · {{ preview.last|date:"d.m.Y H:i" }}{{ preview.last|offset_hint }}
@@ -56,7 +56,7 @@
                     <div>{{ match.other.course.title }}</div>
                     <a href="{% url 'rx' match.other.pk %}">{{ match.other.medicine_name }}</a>
                     <div>Доза · <strong>{{ match.other.dose_text }}</strong></div>
-                    <small>{{ match.other.start_date|date:"d.m.Y" }} – {{ match.other.end_date|date:"d.m.Y" }} · {{ match.other.course.schedule_zone }}</small>
+                    <small>{{ match.other.start_date|date:"d.m.Y" }} – {{ match.other.end_date|date:"d.m.Y" }} · {{ match.other.course.schedule_zone|zone_name }}</small>
                   </div>
                   <div class="col-sm-6">
                     <strong>Черновик</strong>

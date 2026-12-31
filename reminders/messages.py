@@ -2,7 +2,7 @@ from html import escape, unescape
 
 from django.utils import timezone
 
-from pets.zones import offset_hint
+from pets.zones import offset_hint, zone_name
 
 from . import telegram
 
@@ -97,7 +97,7 @@ def menu(account, names, *, settings=False):
             "На сайте откройте «Напоминания», отметьте питомцев и нажмите «Сохранить выбор»."
         )
     resume = button("🔔 Возобновить напоминания", f"nav:resume:{account.pk}", "success")
-    text += f"\n\nЧасовой пояс · {account.zone}"
+    text += f"\n\nЧасовой пояс · {zone_name(account.zone)}"
     if not settings:
         if pets:
             buttons = [[today_button()], [button("💊 Медикаменты питомцев", "nav:medications")]]
@@ -140,7 +140,7 @@ def menu(account, names, *, settings=False):
 
 def digest_menu(account, kinds):
     lines = [
-        f"<b>План и сводки</b> · {account.zone}",
+        f"<b>План и сводки</b> · {zone_name(account.zone)}",
         "Выберите сообщения для подписанных питомцев. Изменить время можно на сайте.",
         (
             "Недельный отчёт приходит в понедельник. Об окончании курса предупрежу "
@@ -208,7 +208,7 @@ def appointment(row):
     pet = escape(rx.course.pet.name)
     when = timezone.localtime(row.planned_at)
     return (
-        f"🐾 <b>{pet}</b> · {when:%d.%m, %H:%M}{offset_hint(when)} ({timezone.get_current_timezone_name()})\n\n"
+        f"🐾 <b>{pet}</b> · {when:%d.%m, %H:%M}{offset_hint(when)} ({zone_name(timezone.get_current_timezone_name())})\n\n"
         f"💊 <b>{escape(rx.medicine_name)}</b>\nДоза · {escape(rx.dose_text)}"
     )
 
@@ -220,7 +220,7 @@ def medications(rows):
     for i, rx in enumerate(rows, start=1):
         line = (
             f"<b>{i}. {escape(rx.course.pet.name)}</b> · {escape(rx.medicine_name)}"
-            f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y} ({rx.course.schedule_zone})"
+            f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y} ({zone_name(rx.course.schedule_zone)})"
         )
         length += 2 + visible_length(line)
         if i > 20 or length > 3700:
@@ -327,7 +327,7 @@ def receipt(row):
 
 
 def today(rows, day, as_of):
-    lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · {timezone.get_current_timezone_name()}"]
+    lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · {zone_name(timezone.get_current_timezone_name())}"]
     length = visible_length(lines[0])
     for row in rows:
         rx = row.prescription

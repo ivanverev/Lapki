@@ -55,7 +55,7 @@
         {% for field in form.visible_fields %}
           {% if field.name == "schedule" %}
             <h2>График приёма</h2>
-            <small>Перенесите из назначения врача даты, интервалы и время. Даты и время вводите в поясе курса · <strong>{{ input_zone }}</strong>.</small>
+            <small>Перенесите из назначения врача даты, интервалы и время. Даты и время вводите в поясе курса · <strong>{{ input_zone|zone_name }}</strong>.</small>
           {% endif %}
           <div data-field="{{ field.name }}">
             {{ field.as_field_group }}

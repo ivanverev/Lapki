@@ -28,7 +28,7 @@
     retry.hidden = false;
     const time = lastCheck.toLocaleString("ru-RU", { timeZone: document.body.dataset.zone });
     announce("Не удалось обновить приём. Последняя проверка — " + time +
-      " (" + document.body.dataset.zone + "). Перед сохранением проверьте статус ещё раз.");
+      " (" + document.body.dataset.zoneLabel + "). Перед сохранением проверьте статус ещё раз.");
   }
 
   function replaceCard(html, notice) {

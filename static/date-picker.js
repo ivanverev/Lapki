@@ -235,7 +235,7 @@
     if (withTime) {
       time = document.createElement("input");
       time.type = "time";
-      time.setAttribute("aria-label", "Время · " + document.body.dataset.inputZone);
+      time.setAttribute("aria-label", "Время · " + document.body.dataset.inputLabel);
       time.value = original.slice(11, 16);
       time.defaultValue = time.value;
       box.append(time);

@@ -8,9 +8,9 @@ from django.db.models import Count, Max, Min
 from django.utils import timezone
 
 from medications.models import Medication
-from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
+from pets.forms import LocalDateTimeField, SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
-from pets.zones import ZONE_CHOICES
+from pets.zones import ZoneField
 
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
@@ -68,9 +68,8 @@ class ScheduleEditForm(SaveOnceForm):
 
 
 class CourseForm(ScheduleEditForm):
-    schedule_zone = forms.ChoiceField(
+    schedule_zone = ZoneField(
         label="Часовой пояс графика",
-        choices=ZONE_CHOICES,
         help_text="Все даты и часы назначений этого курса вводятся в выбранном поясе. После сохранения он фиксируется.",
     )
 
@@ -336,7 +335,7 @@ class MarkForm(forms.Form):
         choices=MARK_CHOICES,
         widget=forms.RadioSelect,
     )
-    actual_at = forms.DateTimeField(
+    actual_at = LocalDateTimeField(
         label="Когда дали препарат",
         required=False,
         widget=datetime_input(),
@@ -437,7 +436,7 @@ class CalendarForm(forms.Form):
 
 
 class ReportForm(forms.Form):
-    report_zone = forms.ChoiceField(label="Часовой пояс отчёта", choices=ZONE_CHOICES)
+    report_zone = ZoneField(label="Часовой пояс отчёта")
     start_date = forms.DateField(label="С", widget=date_input())
     end_date = forms.DateField(label="По", widget=date_input())
     course = forms.ModelChoiceField(

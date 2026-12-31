@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from pets.zones import zone_name
 from treatment.models import Course, Intake
 from treatment.services.reporting import calculate_adherence, medicine_progress
 from treatment.services.schedule import midnight
@@ -127,7 +128,7 @@ def _content(job, now):
     title = KINDS[kind][0]
     if kind == "ending":
         lines = (
-            f"{escape(course.pet.name)} · {escape(course.title)} — {course.end_date:%d.%m.%Y} ({course.schedule_zone})"
+            f"{escape(course.pet.name)} · {escape(course.title)} — {course.end_date:%d.%m.%Y} ({zone_name(course.schedule_zone)})"
             for course in ending_courses(pets, day)
         )
     else:
@@ -150,7 +151,7 @@ def _content(job, now):
         period = f"{start:%d.%m} – {day - timedelta(days=1):%d.%m}" if weekly else f"{day:%d.%m}"
         title += " · " + period
         lines = statistics(rows, weekly, now)
-    result = [f"<b>{title}</b> · {account.zone}"]
+    result = [f"<b>{title}</b> · {zone_name(account.zone)}"]
     length = len(result[0])
     for line in lines:
         length += messages.visible_length(line) + 1

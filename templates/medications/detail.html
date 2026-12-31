@@ -62,7 +62,7 @@
           {% if item.instructions %}<p>Файлы доступны в разделе «Инструкции по применению» на сайте реестра.</p>{% endif %}
           <a class="btn" href="{{ item.source_url }}" target="_blank" rel="noopener noreferrer">{% if item.source_id %}Карточка в «Галене»{% else %}Открыть реестр «Гален»{% endif %} ↗</a>
         </div>
-        <small>Изменено в реестре (Europe/Moscow) · {{ item.updated_at|timezone:"Europe/Moscow"|date:"d.m.Y"|default:"Нет сведений" }}<br>
+        <small>Изменено в реестре (Москва) · {{ item.updated_at|timezone:"Europe/Moscow"|date:"d.m.Y"|default:"Нет сведений" }}<br>
           Загружено в «Лапки» · {{ item.synced_at|date:"d.m.Y H:i" }}</small>
         {% else %}
           <h2>Источник</h2>

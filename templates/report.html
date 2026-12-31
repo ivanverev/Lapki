@@ -42,7 +42,7 @@
     <div>
       <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
       <div>{{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {% if course %}{{ course.title }}{% else %}Все курсы{% endif %}</div>
-      <small>Данные на <time datetime="{{ as_of|date:'c' }}">{{ as_of|date:"d.m.Y H:i:s" }}{{ as_of|offset_hint }}</time> · {{ report_zone }}</small>
+      <small>Данные на <time datetime="{{ as_of|date:'c' }}">{{ as_of|date:"d.m.Y H:i:s" }}{{ as_of|offset_hint }}</time> · {{ report_zone|zone_name }}</small>
       {% if not printing %}<a class="d-block no-print" id="report-link" href="{{ report_url }}">Ссылка на отчёт с этими фильтрами</a>{% endif %}
     </div>
     {% if not printing %}
@@ -129,7 +129,7 @@
       <article class="rx-note">
         <strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{{ r.closed_at|offset_hint }}{% endif %}
         <div class="multiline">{{ r.directions }}</div>
-        <small>График · {{ r.course.schedule_zone }} · {% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+        <small>График · {{ r.course.schedule_zone|zone_name }} · {% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
       </article>
     {% empty %}
       <p>За этот период назначений нет.</p>

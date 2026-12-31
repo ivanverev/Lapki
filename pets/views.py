@@ -23,7 +23,7 @@ from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
 from .models import Observation, Pet, TimePreference
 from .queries import visible_pets
-from .zones import BIRTH_ZONE, ZoneForm, midnight
+from .zones import BIRTH_ZONE, ZoneForm, midnight, zone_name
 
 logger = logging.getLogger(__name__)
 
@@ -357,7 +357,7 @@ def observation(request, pk, entry=None):
         {
             "section": "diary",
             "title": "Изменить наблюдение" if editing else "Новое наблюдение",
-            "subtitle": f"{animal.name} · Время · {request.view_zone}",
+            "subtitle": f"{animal.name} · Время · {zone_name(request.view_zone)}",
             "back": reverse("diary", args=[pk]),
             **context,
         },
@@ -373,7 +373,7 @@ def time_settings(request):
     if form.is_valid():
         zone = form.cleaned_data["zone"]
         TimePreference.objects.update_or_create(user=request.user, defaults={"zone": zone})
-        messages.success(request, f"Часовой пояс просмотра сохранён · {zone}")
+        messages.success(request, f"Часовой пояс просмотра сохранён · {zone_name(zone)}")
         return redirect("today")
     return render(
         request,

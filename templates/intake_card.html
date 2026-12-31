@@ -1,4 +1,4 @@
-<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}{{ row.planned_at|offset_hint }} · {{ request.view_zone }}</p>
+<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}{{ row.planned_at|offset_hint }} · {{ request.view_zone|zone_name }}</p>
 {% if refreshing %}
   <template data-reminders-label="Напоминания{% if due_count %}, сегодня без отметки по открытым назначениям {{ due_count }}{% endif %}">
     {% include "bell.html" with badge=True %}

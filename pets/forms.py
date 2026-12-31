@@ -10,7 +10,22 @@ from django.utils import formats, timezone
 from PIL import Image, ImageOps
 
 from .models import Observation, Pet
-from .zones import LEGACY_ZONE, birthday_today
+from .zones import LEGACY_ZONE, birthday_today, zone_name
+
+
+class LocalDateTimeField(forms.DateTimeField):
+    def to_python(self, value):
+        try:
+            return super().to_python(value)
+        except forms.ValidationError as error:
+            if error.code != "ambiguous_timezone":
+                raise
+            city = zone_name(timezone.get_current_timezone())
+            raise forms.ValidationError(
+                f"Из-за перевода часов это время пропущено или повторяется ({city}). "
+                "Для точного ввода выберите всемирное время (UTC).",
+                code=error.code,
+            ) from error
 
 
 def datetime_input():
@@ -207,7 +222,7 @@ class PetForm(PetValidationMixin, RevisionForm):
         )
         self.fields[
             "birth_date"
-        ].help_text = f"Дата рождения сравнивается с датами приёмов в {LEGACY_ZONE}."
+        ].help_text = "Дату рождения сверяем с датами приёмов по времени Екатеринбурга."
         self.fields["species"].choices = Pet.SPECIES
         for key in ("sex", "neuter_status"):
             field = self.fields[key]
@@ -297,6 +312,7 @@ class ObservationForm(ObservationValidationMixin, RevisionForm):
         model = Observation
         fields = ["observed_at", "weight_kg", "appetite", "activity", "note"]
         localized_fields = ["weight_kg"]
+        field_classes = {"observed_at": LocalDateTimeField}
         widgets = {
             "observed_at": datetime_input(),
             "weight_kg": forms.TextInput(attrs={"inputmode": "decimal"}),

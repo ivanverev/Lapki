@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-  <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone }}</a>
+  <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone|zone_name }}</a>
   <header>
     <div>
       <a class="back" href="{% url 'pet' pet.pk %}">{{ pet }} {% icon 'chevron-right' %}</a>

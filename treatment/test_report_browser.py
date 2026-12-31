@@ -169,7 +169,7 @@ class ReportBrowserTests(StaticLiveServerTestCase):
         self.assertTrue(page.locator("#report-stale").is_hidden())
         page.locator("#report-print").click()
         page.wait_for_url("**/print/?**")
-        self.assertIn("Europe/Moscow", page.locator(".report-heading").inner_text())
+        self.assertIn("Москва", page.locator(".report-heading").inner_text())
         self.assertEqual(
             page.locator(".journal time").all_inner_texts(), ["21:59", "21:59", "22:00", "22:00"]
         )
