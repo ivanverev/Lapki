@@ -25,6 +25,9 @@ def enqueue(now):
     scheduled = (
         Intake.objects.filter(
             status="planned",
+            # A planned intake with history was explicitly unmarked, even if
+            # no worker had seen it before. Never start a new delivery cycle.
+            revision=0,
             planned_at__range=(now - BUTTON_TTL, now),
             prescription__published_at__lte=F("planned_at"),
             prescription__closed_at=None,
@@ -120,6 +123,7 @@ def has_access(reminder):
 def actionable(row, now):
     return (
         row.status == "planned"
+        and row.revision == 0
         and row.prescription.published_at
         and not row.prescription.closed_at
         and not row.prescription.course.deleted_at
@@ -130,6 +134,7 @@ def actionable(row, now):
 def due_filter(now):
     finished = Q(state=Reminder.State.SENT) & (
         ~Q(intake__status="planned")
+        | Q(intake__revision__gt=0)
         | Q(intake__prescription__closed_at__isnull=False)
         | Q(intake__planned_at__lte=now - BUTTON_TTL)
     )
@@ -183,13 +188,23 @@ def claim_delivery(pk, now):
 
 @transaction.atomic
 def record_sent(claimed, item, message_id, sent_at):
-    if not claimed.update(
-        state=Reminder.State.SENT,
-        sent_at=sent_at,
-        message_id=message_id,
-        next_try=sent_at,
-        attempts=0,
-    ):
+    receipt = {
+        "state": Reminder.State.SENT,
+        "sent_at": sent_at,
+        "message_id": message_id,
+        "next_try": sent_at,
+        "attempts": 0,
+    }
+    if not claimed.update(**receipt):
+        # An undo can finish the job while Telegram is accepting the send.
+        # Keep its message id for editing, without scheduling an auto-repeat.
+        Reminder.objects.filter(
+            pk=item.pk,
+            next_try=item.next_try,
+            state=Reminder.State.FINISHED,
+            message_id=None,
+            intake__revision__gt=0,
+        ).update(**receipt)
         return
     account = item.subscription.account
     if item.repeat or not account.auto_repeat:
@@ -219,7 +234,9 @@ def deliver(pk):
             record_sent(claimed, item, result["message_id"], timezone.now())
         else:
             telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))
-            claimed.update(state=Reminder.State.FINISHED)
+            claimed.filter(
+                intake__revision=item.intake.revision, intake__status=item.intake.status
+            ).update(state=Reminder.State.FINISHED)
     except telegram.TelegramError as error:
         logger.warning("Telegram reminder %s: %s", pk, error)
         if error.status == 403:

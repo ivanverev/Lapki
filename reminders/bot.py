@@ -101,6 +101,7 @@ class Reply:
     finished_id: int | None = None
     send: tuple | None = None
     revision: int = 0
+    status: str = ""
 
 
 def navigate(chat_id, data):
@@ -190,9 +191,13 @@ def apply_action(chat_id, message_id, data):
     account = item.subscription.account
     if not delivery.actionable(row, now):
         answer = "Проверьте итог в сообщении."
-        if row.status == Intake.Status.PLANNED and now >= row.planned_at + delivery.BUTTON_TTL:
+        if row.status == Intake.Status.PLANNED and (
+            row.revision or now >= row.planned_at + delivery.BUTTON_TTL
+        ):
             answer = "Откройте приём в календаре на сайте."
-        return Reply(answer, messages.receipt(row), item.pk, revision=row.revision)
+        return Reply(
+            answer, messages.receipt(row), item.pk, revision=row.revision, status=row.status
+        )
     if action.startswith("confirm_"):
         status = action.removeprefix("confirm_")
         if status != item.pending_action or not item.confirm_until or now >= item.confirm_until:
@@ -208,7 +213,13 @@ def apply_action(chat_id, message_id, data):
         if not current:
             return Reply(UNAVAILABLE)
         answer = "Отметка сохранена." if saved else "Приём уже отмечен."
-        return Reply(answer, messages.receipt(current), item.pk, revision=current.revision)
+        return Reply(
+            answer,
+            messages.receipt(current),
+            item.pk,
+            revision=current.revision,
+            status=current.status,
+        )
     choice = action if action in ("taken", "skipped") else ""
     if choice or item.pending_action:
         item.pending_action = choice
@@ -300,7 +311,9 @@ def handle_update(update):
                     if reply.finished_id:
                         # A newer correction may have queued another edit during the API call.
                         Reminder.objects.filter(
-                            pk=reply.finished_id, intake__revision=reply.revision
+                            pk=reply.finished_id,
+                            intake__revision=reply.revision,
+                            intake__status=reply.status,
                         ).update(state=Reminder.State.FINISHED)
         else:
             telegram.send(chat_id, text, buttons)

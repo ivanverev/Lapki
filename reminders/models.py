@@ -6,7 +6,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from pets.models import Pet, PetAccess
-from treatment.models import Intake, IntakeCorrection
+from treatment.models import Intake
 
 
 class Pairing(models.Model):
@@ -137,15 +137,22 @@ def cancel_family_alerts(sender, instance, using, **kwargs):
     )
 
 
-@receiver(post_save, sender=IntakeCorrection)
-def refresh_receipts(sender, instance, created, raw, **kwargs):
-    """Queue edits of existing cards only. The worker rechecks access before delivery."""
-    if created and not raw:
-        Reminder.objects.filter(
-            intake_id=instance.intake_id,
-            message_id__isnull=False,
-            state__in=[Reminder.State.SENT, Reminder.State.FINISHED],
-        ).update(state=Reminder.State.SENT, next_try=instance.changed_at, attempts=0)
+@receiver(post_save, sender=Intake)
+def refresh_receipts(sender, instance, created, raw, using, update_fields, **kwargs):
+    """Refresh existing cards on correction, undo and the next mark after undo."""
+    if raw or created or not instance.revision or (update_fields and "status" not in update_fields):
+        return
+    jobs = Reminder.objects.using(using).filter(intake=instance)
+    jobs.filter(state=Reminder.State.PENDING, message_id=None).update(
+        state=Reminder.State.FINISHED, pending_action="", confirm_until=None
+    )
+    jobs.filter(message_id__isnull=False).update(
+        state=Reminder.State.SENT,
+        next_try=timezone.now(),
+        attempts=0,
+        pending_action="",
+        confirm_until=None,
+    )
 
 
 class Digest(models.Model):

@@ -544,6 +544,15 @@ class FamilyAlertTests(ReminderTestCase):
         delivery.dispatch()
         return [m["chat_id"] for m in self.received()]
 
+    def test_undo_before_first_dispatch_suppresses_primary_and_backup(self):
+        self.start_before_intake()
+        self.clock.return_value = AT
+        schedule.mark(self.row.pk, self.family, "skipped")
+        schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка")
+        self.assertEqual(self.dispatch_twice_at(0), [])
+        self.assertEqual(self.dispatch_twice_at(30), [])
+        self.assertFalse(Reminder.objects.exists())
+
     def test_outage_preserves_independent_backup_window(self):
         self.start_before_intake()
         self.assertEqual(self.dispatch_twice_at(30), [2002])
@@ -927,6 +936,98 @@ class DeliveryTests(ReminderTestCase):
             bot.handle_update(callback(item, "confirm_taken", 2))
         delivery.dispatch()
         self.assertIn("Исправлено", self.received("editMessageText")[-1]["text"])
+
+    def test_undo_invalidates_old_confirmation_and_repeats_for_every_recipient(self):
+        account = self.connect()
+        accounts.set_repeat(account, 10, True)
+        self.connect(family=True)
+        delivery.dispatch()
+        item = Reminder.objects.get(subscription__account__chat_id=2002)
+        bot.handle_update(callback(item, "later"))
+        bot.handle_update(callback(item, "taken", 2))
+        item.refresh_from_db()
+        self.assertEqual(item.pending_action, "taken")
+        self.assertEqual(Reminder.objects.filter(repeat=True, state="pending").count(), 2)
+        schedule.mark(self.row.pk, self.owner, "taken", AT)
+        schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Личная причина")
+        self.assertFalse(Reminder.objects.filter(state="pending").exists())
+        self.assertFalse(Reminder.objects.exclude(pending_action="", confirm_until=None).exists())
+        bot.handle_update(callback(item, "confirm_taken", 3))
+        bot.handle_update(callback(item, "later", 4))
+        self.row.refresh_from_db()
+        self.assertEqual((self.row.status, self.row.marked_by), ("planned", None))
+        self.assertIn("Без отметки", bot.today(account)[0])
+        self.clock.return_value += timedelta(minutes=10)
+        delivery.dispatch()
+        self.assertEqual(len(self.received()), 2)
+        edits = self.received("editMessageText")[-2:]
+        self.assertEqual({edit["chat_id"] for edit in edits}, {1001, 2002})
+        for edit in edits:
+            self.assertIn("Без отметки", edit["text"])
+            self.assertNotIn("Личная причина", edit["text"])
+            self.assertNotIn(f"{item.pk}:", str(edit["reply_markup"]))
+        self.assertFalse(Reminder.objects.exclude(state="finished").exists())
+
+    def test_undo_updates_finished_card_and_next_site_mark_updates_it_again(self):
+        item = self.send()
+        bot.handle_update(callback(item, "skipped"))
+        bot.handle_update(callback(item, "confirm_skipped", 2))
+        self.assertEqual(Reminder.objects.get().state, "finished")
+        schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка")
+        delivery.dispatch()
+        self.assertIn("Без отметки", self.received("editMessageText")[-1]["text"])
+        self.assertTrue(schedule.mark(self.row.pk, self.family, "taken", AT, revision=1))
+        bot.handle_update(callback(item, "confirm_skipped", 3))
+        delivery.dispatch()
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "taken")
+        edit = self.received("editMessageText")[-1]
+        self.assertEqual(edit["message_id"], item.message_id)
+        self.assertIn("Выполнен", edit["text"])
+        self.assertIn("family", edit["text"])
+        self.assertEqual(len(self.received()), 1)
+
+    def test_late_undo_receipt_cannot_hide_new_mark_at_same_revision(self):
+        item = self.send()
+        schedule.mark(self.row.pk, self.family, "skipped")
+        schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка")
+
+        def mark_during_edit(*args):
+            schedule.mark(self.row.pk, self.owner, "taken", AT, revision=1)
+
+        with patch("reminders.telegram.edit", side_effect=mark_during_edit):
+            bot.handle_update(callback(item, "later"))
+        delivery.dispatch()
+        self.assertIn("Выполнен", self.received("editMessageText")[-1]["text"])
+        self.assertEqual(len(self.received()), 1)
+
+    def test_undo_during_send_keeps_message_for_edit_without_repeat(self):
+        account = self.connect()
+        accounts.set_repeat(account, 10, True)
+
+        def send(*args):
+            schedule.mark(self.row.pk, self.family, "skipped")
+            schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка")
+            return {"message_id": 91}
+
+        with patch("reminders.telegram.send", side_effect=send) as sending:
+            delivery.dispatch()
+            delivery.dispatch()
+        sending.assert_called_once()
+        self.assertEqual(Reminder.objects.get().state, "finished")
+        edit = self.received("editMessageText")[-1]
+        self.assertEqual(edit["message_id"], 91)
+        self.assertIn("Без отметки", edit["text"])
+
+    def test_undo_cancels_queued_but_unsent_reminder(self):
+        self.connect()
+        delivery.enqueue(AT)
+        self.assertEqual(Reminder.objects.get().state, "pending")
+        schedule.mark(self.row.pk, self.family, "taken", AT)
+        schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка")
+        delivery.dispatch()
+        self.assertEqual(Reminder.objects.get().state, "finished")
+        self.api.assert_not_called()
 
     def test_snoozed_card_can_still_be_marked_without_site(self):
         item = self.send()

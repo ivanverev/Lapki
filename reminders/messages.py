@@ -272,7 +272,7 @@ def card(reminder, action=None, repeat_at=None):
             if action == "taken"
             else "Записать пропуск этого приёма?"
         )
-        text += f"\n\n<b>{question}</b>\nИзменить отметку после сохранения нельзя."
+        text += f"\n\n<b>{question}</b>\nИсправить или отменить отметку может владелец на сайте."
         confirm = (
             choice("Да, выполнен", "confirm_taken", "success")
             if action == "taken"
@@ -303,12 +303,16 @@ def receipt(row):
         result = "Пропущен"
     elif row.status == "cancelled":
         result = "Приём отменён"
+    elif row.revision:
+        result = "Без отметки · Отметка отменена"
     elif row.prescription.closed_at:
         result = "Назначение закрыто"
     else:
         result = "Без отметки · Проверьте журнал на сайте"
     text = f"<b>{result}</b>\n{appointment(row)}"
-    if row.revision:
+    if row.revision and row.status == "planned":
+        text += "\n\nНовую отметку можно поставить на сайте. Повторного напоминания не будет."
+    elif row.revision and row.marked_by_id:
         text += f"\n\nИсправлено · {escape(row.marked_by.username)} · правка №{row.revision}"
     elif row.marked_by_id:
         text += f"\n\nОтметку внёс пользователь {escape(row.marked_by.username)}."
