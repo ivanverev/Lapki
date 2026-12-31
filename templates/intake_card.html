@@ -37,6 +37,16 @@
           <button class="primary" type="submit" data-save>Сохранить исправление</button>
         </form>
       </details>
+      <details {% if undo.is_bound %}open{% endif %}>
+        <summary class="btn danger">Отменить отметку</summary>
+        <form method="post" class="stack mt-3"
+              action="{% url 'undo_intake' row.pk %}?back={{ back|urlencode:'' }}">
+          <p>Приём вернётся в «Без отметки». Прежний результат останется в журнале.
+            Повторного напоминания не будет. Новую отметку можно поставить на сайте.</p>
+          {% csrf_token %}{{ undo.as_div }}
+          <button type="submit" class="danger" data-save>Вернуть в «Без отметки»</button>
+        </form>
+      </details>
     {% endif %}
   {% elif snapshot.state == "upcoming" %}
     <p>Поставить отметку можно с планового времени приёма.</p>

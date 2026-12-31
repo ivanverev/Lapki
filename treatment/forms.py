@@ -315,6 +315,8 @@ def valid_draft(form, slots):
 
 
 class MarkForm(forms.Form):
+    # Older first-mark forms without a version are valid only before any correction.
+    revision = forms.IntegerField(min_value=0, required=False, widget=forms.HiddenInput)
     status = forms.ChoiceField(
         label="Результат",
         choices=MARK_CHOICES,
@@ -327,6 +329,9 @@ class MarkForm(forms.Form):
         validators=[validate_recorded_time],
         help_text="Для пропуска время не сохраняется.",
     )
+
+    def clean_revision(self):
+        return self.cleaned_data["revision"] or 0
 
     def clean_actual_at(self):
         if self.cleaned_data.get("status") != "taken":
@@ -342,7 +347,7 @@ class MarkForm(forms.Form):
         self.add_error(None, error)
 
 
-class CorrectionForm(MarkForm):
+class ChangeMarkForm(forms.Form):
     revision = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     reason = forms.CharField(
         label="Причина исправления",
@@ -353,6 +358,23 @@ class CorrectionForm(MarkForm):
         help_text="Причину увидят все, у кого есть доступ к питомцу.",
         error_messages={"required": "Укажите причину исправления."},
     )
+
+
+class CorrectionForm(ChangeMarkForm, MarkForm):
+    pass
+
+
+class UndoMarkForm(ChangeMarkForm):
+    confirm = forms.BooleanField(
+        label="Подтверждаю отмену отметки",
+        error_messages={"required": "Подтвердите отмену отметки."},
+    )
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("auto_id", "undo_%s")
+        super().__init__(*args, **kwargs)
+        self.fields["reason"].label = "Причина отмены"
+        self.fields["reason"].widget.attrs["placeholder"] = "Например, отметили другой приём"
 
 
 class CalendarForm(forms.Form):

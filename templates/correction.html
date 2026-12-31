@@ -21,12 +21,12 @@
     <div>
       <div class="actions mb-1">
         <strong>Стало</strong>
-        <span class="badge-state {{ change.status }}">{{ change.get_status_display }}</span>
+        <span class="badge-state {% if change.status == 'planned' %}due{% else %}{{ change.status }}{% endif %}">{{ change.get_status_display }}</span>
       </div>
       {% if change.actual_at %}
         <div>Приём · {{ change.actual_at|date:"d.m.Y H:i" }}</div>
       {% endif %}
-      <small>{{ change.changed_by }} · {{ change.changed_at|date:"d.m.Y H:i" }}</small>
+      <small>{% if change.status == "planned" %}Отмена отметки · {% endif %}{{ change.changed_by }} · {{ change.changed_at|date:"d.m.Y H:i" }}</small>
     </div>
   </div>
   <div class="mt-3">

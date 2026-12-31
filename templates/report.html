@@ -153,9 +153,11 @@
               {% if not printing %}<a href="{% url 'intake' e.row.pk %}?back={{ request.get_full_path|urlencode:'' }}">Проверить приём</a>{% endif %}
             </div>
           {% endif %}
-          {% if e.row.marked_by %}
+          {% if e.row.marked_by or e.row.revision and not printing %}
             <small>
-              {% if e.row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}
+              {% if e.row.marked_by %}
+                {% if e.row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}
+              {% endif %}
               {% if e.row.revision and not printing %}
                 <a class="no-print" href="{% url 'intake' e.row.pk %}?back={{ request.get_full_path|urlencode:'' }}">История исправлений</a>
               {% endif %}

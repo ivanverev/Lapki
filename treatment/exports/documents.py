@@ -102,7 +102,7 @@ def sections(data):
                 state,
                 actual,
                 delay,
-                f"{by}\n{display(at)}" + ("\nИсправлено" if rev else ""),
+                f"{by}\n{display(at)}" + ("\nИсправлено" if rev and by else ""),
             )
             for plan, course, med, dose, state, actual, delay, rev, by, at in data.history()
         ],

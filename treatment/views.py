@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -18,11 +19,11 @@ from django.views.decorators.http import require_GET, require_POST
 from pets.models import Pet
 from pets.queries import visible_pets
 
-from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
+from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm, UndoMarkForm
 from .models import STATUS_LABELS, Course, Intake, IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
 from .services.reporting import INVALID_LABEL, get_report_data, summarize
-from .services.schedule import correct_mark, mark, recorded_time_error
+from .services.schedule import correct_mark, mark, recorded_time_error, undo_mark
 
 
 def today(request):
@@ -63,7 +64,7 @@ def visible_intake(request, pk):
         prescription__course__pet__in=Pet.objects.visible(request.user),
     )
     if row.prescription.course.deleted_at and (
-        request.method == "POST" or row.status not in ("taken", "skipped")
+        request.method == "POST" or (not row.revision and row.status not in ("taken", "skipped"))
     ):
         raise Http404
     return row
@@ -83,7 +84,7 @@ def intake_snapshot(row, user):
         "actual_at": timezone.localtime(row.actual_at).isoformat() if row.actual_at else None,
         "marked_at": timezone.localtime(row.marked_at).isoformat() if row.marked_at else None,
         "archived": bool(row.prescription.course.deleted_at),
-        "can_mark": state == "due",
+        "can_mark": state == "due" and not row.prescription.course.deleted_at,
         "can_correct": row.can_correct(user),
     }
     # The first mark leaves revision at zero. Time and access can change independently too.
@@ -130,14 +131,20 @@ def intake(request, pk):
                     return redirect(back)
                 row = get_object_or_404(accessible(request.user), pk=pk)
                 form = None
+                if row.state == "due":
+                    messages.error(request, "Приём уже изменился. Проверьте его перед отметкой.")
     if request.method == "POST" and row.marked_by_id:
         messages.info(request, "Этот приём уже отмечен. Повторная отправка ничего не изменила.")
     return intake_page(request, row, back, form=form)
 
 
-def intake_context(row, snapshot, back, *, form=None, correction=None):
+def intake_context(row, snapshot, back, *, form=None, correction=None, undo=None):
     if form is None and snapshot["can_mark"]:
-        form = MarkForm(initial={"status": "taken", "actual_at": timezone.localtime()})
+        form = MarkForm(
+            initial={"revision": row.revision, "status": "taken", "actual_at": timezone.localtime()}
+        )
+    if undo is None and snapshot["can_correct"]:
+        undo = UndoMarkForm(initial={"revision": row.revision})
     if correction is None and snapshot["can_correct"]:
         correction = CorrectionForm(
             initial={"revision": row.revision, "status": row.status, "actual_at": row.actual_at}
@@ -153,6 +160,7 @@ def intake_context(row, snapshot, back, *, form=None, correction=None):
         "form": form,
         "back": back,
         "correction": correction,
+        "undo": undo,
         "history": history,
     }
 
@@ -189,13 +197,47 @@ def correct_intake(request, pk):
     return intake_page(request, row, back, correction=form)
 
 
+@never_cache
+@require_POST
+def undo_intake(request, pk):
+    row = get_object_or_404(accessible(request.user), pk=pk)
+    back = intake_back(request)
+    if (
+        row.state == "due"
+        and row.revision
+        and row.prescription.course.pet.owner_id == request.user.pk
+    ):
+        messages.info(request, "Отметка уже отменена. Проверьте текущий результат.")
+        return redirect(reverse("intake", args=[pk], query={"back": back}))
+    if not row.can_correct(request.user):
+        raise Http404
+    form = UndoMarkForm(request.POST)
+    if form.is_valid():
+        try:
+            saved = undo_mark(
+                pk,
+                request.user,
+                revision=form.cleaned_data["revision"],
+                reason=form.cleaned_data["reason"],
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            if saved:
+                messages.success(request, "Отметка отменена. Прежний результат сохранён в журнале.")
+            else:
+                messages.error(request, "Отметка уже изменилась. Проверьте текущий результат.")
+            return redirect(reverse("intake", args=[pk], query={"back": back}))
+    return intake_page(request, row, back, undo=form)
+
+
 def archived_history(request, pk):
     pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
     rows = (
         Intake.objects.filter(
+            Q(status__in=["taken", "skipped"]) | Q(revision__gt=0),
             prescription__course__pet=pet,
             prescription__course__deleted_at__isnull=False,
-            status__in=["taken", "skipped"],
         )
         .select_related("prescription__course")
         .order_by("-planned_at", "-pk")

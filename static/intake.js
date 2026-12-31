@@ -17,8 +17,7 @@
   }
 
   function lock(value) {
-    const save = card.querySelector("[data-save]");
-    if (save) {
+    for (const save of card.querySelectorAll("[data-save]")) {
       save.disabled = value;
       save.classList.toggle("opacity-50", value);
     }
@@ -97,7 +96,7 @@
       if (data.version !== intake.dataset.version) {
         if (!data.html) throw new Error();
         const author = data.marked_by ? " · " + data.marked_by : "";
-        const action = data.revision ? "Отметка исправлена. " : "Приём обновлён. ";
+        const action = data.revision && data.state === "due" ? "Отметка отменена. " : "Приём обновлён. ";
         const time = data.actual_at ? " · " + data.actual_at.slice(11, 16) : "";
         const notice = data.archived ? "Курс удалён. Приём доступен только для чтения." :
           action + data.label + time + author;

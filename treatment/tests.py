@@ -807,6 +807,185 @@ class FamilyTests(TestCase):
         self.assertEqual((row.status, row.revision), ("taken", 0))
         self.assertFalse(row.corrections.exists())
 
+    def test_undo_taken_keeps_history_and_refreshes_open_tabs(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "taken", row.planned_at)
+        detail = reverse("intake", args=[row.pk])
+        undo = reverse("undo_intake", args=[row.pk])
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        page = client.get(detail)
+        self.assertContains(page, undo)
+        version = page.context["snapshot"]["version"]
+        data = {"revision": 0, "reason": "  Перепутали <приёмы>  ", "confirm": "on"}
+        self.assertEqual(client.get(undo).status_code, 405)
+        self.assertEqual(client.post(undo, data).status_code, 403)
+        data["csrfmiddlewaretoken"] = page.cookies["csrftoken"].value
+        later = NOW + timedelta(minutes=3)
+        with patch("django.utils.timezone.now", return_value=later):
+            self.assertEqual(client.post(undo, data).status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision, row.state), ("planned", 1, "due"))
+        self.assertEqual((row.actual_at, row.marked_at, row.marked_by), (None, None, None))
+        change = row.corrections.get()
+        change.full_clean()
+        self.assertEqual(
+            (change.previous_status, change.previous_actual_at), ("taken", row.planned_at)
+        )
+        self.assertEqual((change.previous_marked_by, change.previous_marked_at), (self.family, NOW))
+        self.assertEqual((change.changed_by, change.changed_at), (self.owner, later))
+        self.assertEqual((change.status, change.actual_at), ("planned", None))
+        self.assertEqual(change.reason, "Перепутали <приёмы>")
+        state = self.client.get(
+            reverse("intake_state", args=[row.pk]), headers={"X-Intake-Version": version}
+        ).json()
+        self.assertTrue(state["can_mark"])
+        self.assertFalse(state["can_correct"])
+        self.assertIn('name="revision" value="1"', state["html"])
+        self.assertNotIn('value="planned"', state["html"])
+        self.assertNotIn(undo, state["html"])
+        export = self.client.get(reverse("export_report", args=[self.pet.pk, "docx"]))
+        with ZipFile(BytesIO(b"".join(export.streaming_content))) as archive:
+            document = archive.read("word/document.xml").decode()
+            self.assertIn("Без отметки", document)
+            self.assertNotIn("Исправлено", document)
+            self.assertNotIn("Перепутали", document)
+        self.client.force_login(self.family)
+        for url in (detail, reverse("correction_log", args=[self.pet.pk])):
+            page = self.client.get(url)
+            self.assertContains(page, "Перепутали &lt;приёмы&gt;")
+            self.assertContains(page, "Без отметки")
+            self.assertContains(page, "family")
+            self.assertContains(page, "owner")
+
+    def test_undo_skipped_and_remark_reject_stale_forms(self):
+        row = self.publish()
+        mark = reverse("intake", args=[row.pk])
+        undo = reverse("undo_intake", args=[row.pk])
+        edit = reverse("correct_intake", args=[row.pk])
+        original = {"revision": 0, "status": "skipped"}
+        self.client.post(mark, original)
+        data = {"revision": 0, "reason": "Не тот приём", "confirm": "on"}
+        self.assertEqual(self.client.post(undo, data).status_code, 302)
+        self.assertContains(self.client.post(undo, data, follow=True), "уже отменена")
+        self.client.post(mark, original)
+        self.client.post(mark, {"status": "skipped"})
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision), ("planned", 1))
+        self.assertEqual(row.corrections.get().previous_status, "skipped")
+        self.assertEqual(
+            build_report(self.pet, DAY, DAY)["counts"], {"taken": 0, "skipped": 0, "due": 1}
+        )
+        new = {"revision": 1, "status": "taken", "actual_at": "2025-01-06T08:03"}
+        self.assertEqual(self.client.post(mark, new).status_code, 302)
+        self.assertContains(self.client.post(undo, data, follow=True), "уже изменилась")
+        self.client.post(edit, {**original, "reason": "Старая форма"})
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision, row.marked_by), ("taken", 1, self.owner))
+        self.assertEqual(row.corrections.count(), 1)
+        self.assertTrue(schedule.undo_mark(row.pk, self.owner, revision=1, reason="Снова ошибка"))
+        self.assertEqual(row.corrections.count(), 2)
+        self.assertEqual(row.corrections.first().previous_actual_at, row.actual_at)
+
+    def test_undo_requires_owner_confirmation_version_and_reason(self):
+        row = self.publish()
+        url = reverse("undo_intake", args=[row.pk])
+        data = {"revision": 0, "reason": "Ошибка", "confirm": "on"}
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.assertFalse(schedule.mark(row.pk, self.family, "skipped", revision=1))
+        schedule.mark(row.pk, self.family, "skipped")
+        self.client.force_login(self.family)
+        self.assertNotContains(self.client.get(reverse("intake", args=[row.pk])), url)
+        self.assertEqual(self.client.post(url, data).status_code, 404)
+        self.assertFalse(schedule.undo_mark(row.pk, self.family, revision=0, reason="Ошибка"))
+        self.client.force_login(self.owner)
+        for field, value in (
+            ("confirm", ""),
+            ("revision", ""),
+            ("reason", "  "),
+            ("reason", "я" * 501),
+        ):
+            with self.subTest(field=field):
+                page = self.client.post(url, {**data, field: value})
+                self.assertIn(field, page.context["undo"].errors)
+                self.assertContains(page, "<details open>")
+        with self.assertRaises(ValidationError):
+            schedule.undo_mark(row.pk, self.owner, revision=0, reason="  ")
+        with (
+            patch.object(Intake, "save", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            schedule.undo_mark(row.pk, self.owner, revision=0, reason="Ошибка")
+        self.assertFalse(row.corrections.exists())
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.revision), ("skipped", 0))
+
+    def test_undo_preserves_closed_schedule_and_archived_history(self):
+        row = self.publish()
+        schedule.mark(row.pk, self.family, "skipped")
+        schedule.close(self.rx.pk)
+        self.assertTrue(schedule.undo_mark(row.pk, self.owner, revision=0, reason="Ошибка"))
+        self.assertEqual(self.rx.intakes.filter(status="cancelled").count(), 3)
+        row.refresh_from_db()
+        self.assertEqual(row.state, "due")
+        self.assertEqual(
+            self.client.post(
+                reverse("delete_course", args=[self.c.pk]), {"confirm": "delete"}
+            ).status_code,
+            409,
+        )
+        self.assertFalse(
+            schedule.undo_mark(self.rx.intakes.last().pk, self.owner, revision=0, reason="Ошибка")
+        )
+        other = self.rx.intakes.create(planned_at=NOW)
+        schedule.mark(other.pk, self.owner, "skipped")
+        self.client.post(
+            reverse("delete_course", args=[self.c.pk]), {"confirm": "delete", "history": "yes"}
+        )
+        archive = self.client.get(reverse("archived_history", args=[self.pet.pk]))
+        for event in (row, other):
+            url = reverse("intake", args=[event.pk])
+            self.assertContains(archive, url)
+            page = self.client.get(url)
+            self.assertContains(page, "только для чтения")
+            self.assertNotContains(page, "Отменить отметку")
+            self.assertNotContains(page, "Сохранить отметку")
+            post = {"revision": event.revision, "reason": "Ошибка", "confirm": "on"}
+            self.assertEqual(self.client.post(url, {"status": "skipped"}).status_code, 404)
+            self.assertEqual(
+                self.client.post(reverse("undo_intake", args=[event.pk]), post).status_code, 404
+            )
+            self.assertFalse(
+                schedule.undo_mark(event.pk, self.owner, revision=event.revision, reason="Ошибка")
+            )
+        self.assertEqual(IntakeCorrection.objects.count(), 1)
+
+    def test_undo_recalculates_demo_report_calendar_and_today(self):
+        call_command("seed_demo", stdout=StringIO())
+        pet = Pet.objects.get(name="Луна")
+        self.client.force_login(pet.owner)
+        row = Intake.objects.filter(
+            prescription__course__pet=pet, status="taken", planned_at__gte=AT
+        ).first()
+        before = self.client.get(reverse("today")).context
+        report_url = reverse("report", args=[pet.pk])
+        counts = self.client.get(report_url).context["counts"]
+        self.assertEqual(counts, {"taken": 9, "skipped": 2, "due": 1})
+        self.assertTrue(schedule.undo_mark(row.pk, pet.owner, revision=0, reason="Не тот приём"))
+        after = self.client.get(reverse("today")).context
+        self.assertEqual(after["taken"], before["taken"] - 1)
+        self.assertEqual(after["due"], before["due"] + 1)
+        self.assertEqual(after["total"], before["total"])
+        day = self.client.get(reverse("calendar"), {"mode": "day", "status": "due"})
+        self.assertIn(row, day.context["days"][DAY])
+        for url in (report_url, reverse("print_report", args=[pet.pk])):
+            page = self.client.get(url)
+            self.assertNotContains(page, "Не тот приём")
+            self.assertEqual(page.context["counts"], {"taken": 8, "skipped": 2, "due": 2})
+            self.assertEqual((page.context["total"], page.context["percent"]), (12, 66.7))
+            bars = page.context["charts"]["statuses"]
+            self.assertEqual([sum(trace["y"]) for trace in bars], [8, 2, 2])
+
     def test_future_actual_and_early_mark_rejected(self):
         row = self.publish()
         for actual in ("", "2025-01-06T12:01"):

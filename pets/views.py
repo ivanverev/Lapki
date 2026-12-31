@@ -90,7 +90,10 @@ def pet(request, pk):
     if animal.birth_date:
         taken &= Q(intakes__actual_at__date__gte=animal.birth_date)
     prescriptions = Prescription.objects.annotate(
-        marked=Count("intakes", filter=Q(intakes__status__in=["taken", "skipped"])),
+        history_count=Count(
+            "intakes",
+            filter=Q(intakes__status__in=["taken", "skipped"]) | Q(intakes__revision__gt=0),
+        ),
         taken=Count("intakes", filter=taken),
         scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
     ).order_by("start_date", "pk")
@@ -102,7 +105,7 @@ def pet(request, pk):
     groups = {"Действующие": [], "Предстоящие": [], "Завершённые": []}
     today = timezone.localdate()
     for course in courses:
-        course.has_history = any(rx.marked for rx in course.prescriptions.all())
+        course.has_history = any(rx.history_count for rx in course.prescriptions.all())
         for rx in course.prescriptions.all():
             if not rx.published_at:
                 continue
