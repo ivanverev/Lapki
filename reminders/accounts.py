@@ -8,7 +8,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 
 from pets.models import Pet, PetAccess
 
-from .models import Pairing, Reminder, Subscription, TelegramAccount
+from .models import EnabledPeriod, Pairing, Reminder, Subscription, TelegramAccount
 
 PAIRING_TTL = timedelta(minutes=10)
 EXPIRED = "Срок ссылки истёк или код уже использован. Создайте новую ссылку."
@@ -108,11 +108,17 @@ def set_subscriptions(account, pet_ids):
     return True
 
 
+@transaction.atomic
 def set_enabled(account, enabled, *, blocked=False):
-    if enabled and not account.enabled_since:
-        account.enabled_since = timezone.now()
-    elif not enabled:
-        account.enabled_since = None
+    current = TelegramAccount.objects.select_for_update().filter(pk=account.pk).first()
+    if not current:
+        return
+    now = timezone.now()
+    if not enabled and current.enabled_since and current.enabled_since < now:
+        EnabledPeriod.objects.create(
+            account=current, started_at=current.enabled_since, ended_at=now
+        )
+    account.enabled_since = (current.enabled_since or now) if enabled else None
     account.blocked = blocked
     TelegramAccount.objects.filter(pk=account.pk).update(
         enabled_since=account.enabled_since, blocked=blocked

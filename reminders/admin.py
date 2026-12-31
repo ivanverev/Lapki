@@ -4,6 +4,7 @@ from .models import (
     BotUpdate,
     Digest,
     DispatchStatus,
+    EnabledPeriod,
     FamilyRule,
     Pairing,
     Reminder,
@@ -35,6 +36,13 @@ class AccountAdmin(ReadOnlyAdmin):
     list_display = ("user", "username", "enabled_since", "blocked")
     search_fields = ("user__username", "username")
     exclude = ("chat_id",)
+
+
+@admin.register(EnabledPeriod)
+class EnabledPeriodAdmin(ReadOnlyAdmin):
+    list_display = ("account", "started_at", "ended_at")
+    list_select_related = ("account",)
+    search_fields = ("account__user__username",)
 
 
 @admin.register(Subscription)
@@ -80,7 +88,7 @@ class FamilyRuleAdmin(ReadOnlyAdmin):
 
 @admin.register(Reminder)
 class ReminderAdmin(ReadOnlyAdmin):
-    list_display = ("intake", "recipient", "state", "repeat", "attempts", "sent_at")
+    list_display = ("intake", "recipient", "due_at", "state", "repeat", "attempts", "sent_at")
     list_filter = ("state", "repeat")
     list_select_related = ("subscription__account", "intake__prescription")
     search_fields = ("subscription__account__user__username", "subscription__pet__name")
@@ -98,5 +106,5 @@ class BotUpdateAdmin(ReadOnlyAdmin):
 
 @admin.register(DispatchStatus)
 class DispatchStatusAdmin(ReadOnlyAdmin):
-    list_display = ("bot", "checked_at")
+    list_display = ("bot", "checked_at", "recovery_from", "history_start")
     search_fields = ("bot",)

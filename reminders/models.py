@@ -50,6 +50,19 @@ class TelegramAccount(models.Model):
         return f"@{self.username}" if self.username else f"Telegram · {str(self.chat_id)[-4:]}"
 
 
+class EnabledPeriod(models.Model):
+    """Completed intervals. The open interval lives on TelegramAccount."""
+
+    account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "период работы напоминаний"
+        verbose_name_plural = "Периоды работы напоминаний"
+        indexes = [models.Index(fields=["account", "ended_at"])]
+
+
 class Subscription(models.Model):
     account = models.ForeignKey(
         TelegramAccount, on_delete=models.CASCADE, related_name="subscriptions"
@@ -98,6 +111,7 @@ class Reminder(models.Model):
         SENT = "sent", "Отправлено"
         FINISHED = "finished", "Завершено"
         FAILED = "failed", "Ошибка"
+        EXPIRED = "expired", "Окно отправки истекло"
 
     subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE)
     intake = models.ForeignKey(Intake, on_delete=models.CASCADE)
@@ -164,7 +178,11 @@ class Digest(models.Model):
     due_at = models.DateTimeField()
     next_try = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
-    state = models.CharField(max_length=10, choices=Reminder.State, default=Reminder.State.PENDING)
+    state = models.CharField(
+        max_length=10,
+        choices=[choice for choice in Reminder.State.choices if choice[0] != Reminder.State.EXPIRED],
+        default=Reminder.State.PENDING,
+    )
 
     class Meta:
         verbose_name = "сводка Telegram"
@@ -189,6 +207,10 @@ class BotUpdate(models.Model):
 class DispatchStatus(models.Model):
     bot = models.CharField(max_length=32, primary_key=True)
     checked_at = models.DateTimeField()
+    # First unverified delivery deadline, independent of the worker heartbeat.
+    recovery_from = models.DateTimeField(null=True)
+    # Before the first successful run, absence of a job is not proof of an outage.
+    history_start = models.DateTimeField(null=True)
 
     class Meta:
         verbose_name = "проверка расписания"

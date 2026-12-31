@@ -319,5 +319,7 @@ def handle_update(update):
             telegram.send(chat_id, text, buttons)
     except telegram.TelegramError as error:
         if error.status == 403:
-            TelegramAccount.objects.filter(chat_id=chat_id).update(enabled_since=None, blocked=True)
+            account = TelegramAccount.objects.filter(chat_id=chat_id).first()
+            if account:
+                accounts.set_enabled(account, False, blocked=True)
         logger.warning("Telegram reply: %s", error)
