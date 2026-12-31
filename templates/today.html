@@ -9,31 +9,38 @@
        href="{{ observation_url }}">{% icon 'plus' %} {% if animals %}Наблюдение{% else %}Добавить питомца{% endif %}</a>
   </header>
   {% if animals %}
-    <div class="overview">
+    <div class="overview align-items-stretch">
       <div class="metric accent">
         <div class="ring" style="--value:{{ progress }}%">
-          <b>{{ progress }}%</b>
+          <b>{% if total %}{{ progress }}%{% else %}—{% endif %}</b>
         </div>
         <div>
-          <small>Выполнено за день</small><strong>{{ taken }} из {{ total }}</strong>
-        </div>
-      </div>
-      <div class="metric">
-        <span class="tile amber">{% icon 'clock' %}</span>
-        <div>
-          <small>Без отметки</small><strong>{{ due }}</strong>
+          <small>Выполнено по плану дня</small>
+          <strong>{% if total %}{{ taken }} из {{ total }}{% else %}Нет плана{% endif %}</strong>
         </div>
       </div>
       <div class="metric">
-        <span class="tile lilac">{% icon 'paw-print' %}</span>
         <div>
-          <small>Питомцев</small><strong>{{ pet_count }}</strong>
+          <small>Выполнено из наступивших</small>
+          <strong>{% if elapsed %}{{ taken }} из {{ elapsed }}{% else %}—{% endif %}</strong>
+        </div>
+      </div>
+      <div class="metric">
+        <div>
+          <small>Сегодня без отметки</small><strong>{{ due }}</strong>
         </div>
       </div>
     </div>
+    {% if total > elapsed or due %}
+      <p class="muted">
+        {% if total > elapsed %}В план дня входят и предстоящие приёмы, в отчёт — только наступившие.{% endif %}
+        {% if due %}Колокольчик учитывает только открытые назначения ({{ due_count }} из {{ due }} без отметки), даже без подписки на Telegram.{% endif %}
+        {% if due > due_count %}По закрытым назначениям результат можно записать на сайте. Напоминаний о них не будет.{% endif %}
+      </p>
+    {% endif %}
     {% if by_medicine %}
       <details class="panel space">
-        <summary>Выполнение по препаратам · {{ by_medicine|length }}</summary>
+        <summary>Выполнение по препаратам за день</summary>
         {% include "medicine_progress.html" %}
       </details>
     {% endif %}
@@ -51,7 +58,7 @@
       </section>
       <section class="panel flush">
         <header>
-          <h2>Мои питомцы</h2>
+          <h2>Мои питомцы · {{ pet_count }}</h2>
           <a href="{% url 'new_pet' %}" aria-label="Добавить питомца">{% icon 'plus' %}</a>
         </header>
         {% for pet in animals %}

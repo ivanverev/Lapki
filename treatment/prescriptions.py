@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, Max, Min
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -236,7 +236,7 @@ def delete_course(request, pk):
         return JsonResponse({"error": "Подтвердите удаление курса."}, status=400)
 
     rows = Intake.objects.filter(prescription__course=item)
-    has_history = rows.filter(Q(status__in=["taken", "skipped"]) | Q(revision__gt=0)).exists()
+    has_history = rows.with_history().exists()
     if has_history and request.POST.get("history") != "yes":
         # A family member may have marked an intake after the page was opened.
         return JsonResponse({"history": True}, status=409)

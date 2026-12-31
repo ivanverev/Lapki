@@ -109,6 +109,7 @@ class ReminderTestCase(TestCase):
             schedule.publish(
                 cls.rx.pk, user=cls.owner, expected_version=schedule.preview_version(cls.rx)
             )
+        cls.rx.refresh_from_db()
         cls.row = cls.rx.intakes.first()
 
     def setUp(self):

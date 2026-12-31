@@ -93,9 +93,8 @@ def get_report_data(
         # Select saved instants first. Even a change to historical IANA rules
         # must not hide an intake that appears in the calendar.
         rows = list(
-            Intake.objects.filter(
+            Intake.objects.calendar().filter(
                 prescription__course__in=selected,
-                prescription__published_at__isnull=False,
                 planned_at__gte=start,
                 planned_at__lt=stop,
             ).select_related("marked_by")
@@ -145,12 +144,11 @@ def calculate_adherence(daily):
     return {"counts": counts, "total": total, "percent": percent}
 
 
-def medicine_progress(rows, *, as_of=None, problems=None):
-    """Report through as_of, or the entire day's plan when no cutoff is given."""
+def medicine_progress(rows, *, as_of, whole_day=False, problems=None):
+    """Include future slots in the denominator only for the full day plan."""
     groups = {}
-    now = as_of or timezone.now()
     for row in rows:
-        if row.status == Intake.Status.CANCELLED:
+        if not row.in_plan:
             continue
         rx = row.prescription
         name = " ".join(rx.medicine_name.split())
@@ -170,15 +168,13 @@ def medicine_progress(rows, *, as_of=None, problems=None):
             },
         )
         group["prescription_ids"].add(rx.pk)
-        if as_of and row.planned_at > as_of:
+        if not whole_day and not row.counts_at(as_of):
             continue
-        problem = problems.get(row.pk) if problems is not None else recorded_time_error(row, now)
+        problem = problems.get(row.pk) if problems is not None else recorded_time_error(row, as_of)
         if problem:
             group["invalid"] += 1
-        elif row.status == Intake.Status.PLANNED:
-            group["due" if as_of else row.state] += 1
         else:
-            group[row.status] += 1
+            group[row.state_at(as_of)] += 1
     names = Counter((g["pet"].pk, g["name"].casefold()) for g in groups.values())
     for (pet_id, medication_id, rx_id), group in groups.items():
         group["suffix"] = ""
@@ -259,11 +255,7 @@ def summarize(data):
 
 
 def _summarize(data):
-    elapsed = [
-        row
-        for row in data.rows
-        if row.planned_at <= data.as_of and row.status != Intake.Status.CANCELLED
-    ]
+    elapsed = [row for row in data.rows if row.counts_at(data.as_of)]
     problems = time_problems(data.rows, data.as_of)
     daily = count_by_day(elapsed, problems)
     missed = {row.prescription.course_id for row in elapsed if row.status == Intake.Status.SKIPPED}

@@ -10,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from pets.models import Pet
-from treatment.services.calendar import accessible
+from treatment.services.calendar import accessible, request_time
 
 from . import accounts, delivery, telegram
 from .forms import DigestForm, RepeatForm
@@ -113,7 +113,7 @@ def uncertain_period(account, selected, status, now):
     stop = min(cutoff, max(known_from, first_run or start))
     if (
         start < stop
-        and delivery.unqueued()
+        and delivery.unqueued(now, include_expired=True)
         .filter(
             account_id=account.pk,
             prescription__course__pet_id__in=selected,
@@ -168,7 +168,7 @@ def reminders(request):
         change(request, account, pets, token)
         return redirect("reminders")
 
-    now = timezone.now()
+    now = request_time(request)
     pair = None
     if token and not account:
         pair = Pairing.objects.filter(
@@ -218,12 +218,8 @@ def reminders(request):
                 warning = (
                     "За последние сутки не удалось отправить напоминание. Проверьте календарь."
                 )
-            upcoming = accessible(request.user).filter(
-                prescription__course__pet_id__in=selected,
-                status="planned",
-                planned_at__gt=now,
-                prescription__published_at__isnull=False,
-                prescription__closed_at=None,
+            upcoming = accessible(request.user).upcoming(now).filter(
+                prescription__course__pet_id__in=selected, prescription__closed_at=None
             )[:3]
     return render(
         request,

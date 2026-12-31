@@ -45,7 +45,7 @@
         </nav>
         {% if not printing %}{% include "theme.html" %}{% endif %}
         <div class="account">
-          <a class="reminders-link" href="{% url 'reminders' %}" aria-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}"
+          <a class="reminders-link" href="{% url 'reminders' %}" aria-label="Напоминания{% if due_count %}, сегодня без отметки по открытым назначениям {{ due_count }}{% endif %}"
              {% if section == 'reminders' %}aria-current="page"{% endif %}>{% include "bell.html" with badge=True %}</a>
           <span class="avatar">{{ user.username|first|upper }}</span><strong>{{ user.username }}</strong>
           <form method="post" action="{% url 'logout' %}">

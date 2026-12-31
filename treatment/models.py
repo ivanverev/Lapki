@@ -160,7 +160,55 @@ class PrescriptionSlot(models.Model):
         return f"{self.get_weekday_display()} {self.local_time:%H:%M}"
 
 
+class IntakeQuerySet(models.QuerySet):
+    """Event rules after restricting the scope to the viewer's pets."""
+
+    def calendar(self):
+        return self.filter(
+            prescription__published_at__isnull=False, prescription__course__deleted_at=None
+        )
+
+    def with_history(self):
+        return self.filter(Q(status__in=["taken", "skipped"]) | Q(revision__gt=0))
+
+    def archived(self):
+        return self.with_history().filter(prescription__course__deleted_at__isnull=False)
+
+    # close() materializes cancellations. Guard legacy planned rows as well.
+    CANCELLED_EVENT = Q(status="cancelled") | Q(
+        status="planned", planned_at__gt=F("prescription__closed_at")
+    )
+
+    def plan(self):
+        return self.calendar().exclude(self.CANCELLED_EVENT)
+
+    def cancelled(self):
+        return self.calendar().filter(self.CANCELLED_EVENT)
+
+    def elapsed(self, as_of):
+        return self.plan().filter(planned_at__lte=as_of)
+
+    def due(self, as_of):
+        return self.elapsed(as_of).filter(status="planned")
+
+    def open_due(self, as_of):
+        return self.due(as_of).filter(prescription__closed_at=None)
+
+    def upcoming(self, as_of):
+        return self.plan().filter(status="planned", planned_at__gt=as_of)
+
+    def correctable_by(self, user, as_of):
+        return self.elapsed(as_of).filter(
+            status__in=["taken", "skipped"],
+            marked_by__isnull=False,
+            marked_at__isnull=False,
+            prescription__course__pet__owner=user,
+        )
+
+
 class Intake(models.Model):
+    objects = IntakeQuerySet.as_manager()
+
     class Status(models.TextChoices):
         PLANNED = "planned", "Запланирован"
         TAKEN = "taken", "Выполнен"
@@ -198,22 +246,57 @@ class Intake(models.Model):
     def state(self):
         return self.state_at(timezone.now())
 
+    @property
+    def in_calendar(self):
+        return self.prescription.published_at is not None and not self.prescription.course.deleted_at
+
+    @property
+    def in_archive(self):
+        return bool(self.prescription.course.deleted_at) and (
+            self.status in (self.Status.TAKEN, self.Status.SKIPPED) or self.revision > 0
+        )
+
+    @property
+    def cancelled(self):
+        if self.status != self.Status.PLANNED:
+            return self.status == self.Status.CANCELLED
+        closed = self.prescription.closed_at
+        return closed is not None and self.planned_at > closed
+
+    @property
+    def in_plan(self):
+        return self.in_calendar and not self.cancelled
+
+    def counts_at(self, as_of):
+        return self.in_plan and self.planned_at <= as_of
+
+    def can_mark_at(self, as_of):
+        """The caller must check access to the pet separately."""
+        return self.status == self.Status.PLANNED and self.counts_at(as_of)
+
+    def open_due_at(self, as_of):
+        return self.can_mark_at(as_of) and self.prescription.closed_at is None
+
     def state_at(self, as_of):
+        if self.cancelled:
+            return self.Status.CANCELLED
         if self.status != self.Status.PLANNED:
             return self.status
         return "due" if self.planned_at <= as_of else "upcoming"
+
+    def label_at(self, as_of):
+        return STATUS_LABELS[self.state_at(as_of)]
 
     @property
     def label(self):
         return STATUS_LABELS[self.state]
 
-    def can_correct(self, user):
+    def can_correct(self, user, as_of=None):
         return (
             self.status in (self.Status.TAKEN, self.Status.SKIPPED)
             and self.marked_by_id is not None
             and self.marked_at is not None
-            and self.planned_at <= timezone.now()
-            and not self.prescription.course.deleted_at
+            and self.counts_at(as_of or timezone.now())
             and self.prescription.course.pet.owner_id == user.pk
         )
 

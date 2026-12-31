@@ -9,6 +9,11 @@ register.filter("offset_hint", offset_hint)
 
 
 @register.simple_tag
+def intake_status(row, as_of):
+    return {"state": row.state_at(as_of), "label": row.label_at(as_of)}
+
+
+@register.simple_tag
 def icon(name):
     return format_html(
         '<svg class="icon" aria-hidden="true"><use href="{}#{}"></use></svg>',

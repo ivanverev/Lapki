@@ -322,7 +322,9 @@ def close(pk):
         return
     rx.closed_at = timezone.now()
     rx.save(update_fields=["closed_at"])
-    rx.intakes.filter(status="planned", planned_at__gt=rx.closed_at).update(status="cancelled")
+    rx.intakes.filter(status=Intake.Status.PLANNED, planned_at__gt=rx.closed_at).update(
+        status=Intake.Status.CANCELLED
+    )
 
 
 # A one-day typo changes the instant by 24 hours. Crossing midnight need not.
@@ -400,16 +402,11 @@ def locked_intakes():
 def mark(pk, user, status, actual_at=None, *, revision=0, confirmation=None):
     row = (
         locked_intakes()
-        .filter(
-            pk=pk,
-            prescription__course__pet__in=Pet.objects.visible(user),
-            prescription__course__deleted_at=None,
-            status=Intake.Status.PLANNED,
-        )
+        .filter(pk=pk, prescription__course__pet__in=Pet.objects.visible(user))
         .first()
     )
     now = timezone.now()
-    if not row or row.planned_at > now or row.revision != revision:
+    if not row or not row.can_mark_at(now) or row.revision != revision:
         return 0
     validate_mark(row, user, status, actual_at, now, confirmation)
     row.status = status
@@ -424,9 +421,9 @@ def mark(pk, user, status, actual_at=None, *, revision=0, confirmation=None):
 def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirmation=None):
     """Return False if this version of the mark is no longer editable."""
     row = locked_intakes().filter(pk=pk).first()
-    if not row or not row.can_correct(user) or row.revision != revision:
-        return False
     now = timezone.now()
+    if not row or not row.can_correct(user, now) or row.revision != revision:
+        return False
     validate_mark(row, user, status, actual_at, now, confirmation)
     # Telegram keeps seconds, while the website displays and accepts whole minutes.
     if row.status == status and (
@@ -442,9 +439,10 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
 @schedule_write()
 def undo_mark(pk, user, *, revision, reason):
     row = locked_intakes().filter(pk=pk).first()
-    if not row or not row.can_correct(user) or row.revision != revision:
+    now = timezone.now()
+    if not row or not row.can_correct(user, now) or row.revision != revision:
         return False
-    return _save_correction(row, user, reason, Intake.Status.PLANNED, None, timezone.now())
+    return _save_correction(row, user, reason, Intake.Status.PLANNED, None, now)
 
 
 def _save_correction(row, user, reason, status, actual_at, now):

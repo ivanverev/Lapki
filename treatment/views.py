@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -23,13 +22,13 @@ from pets.zones import ZONES
 
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm, UndoMarkForm
 from .models import STATUS_LABELS, Course, Intake, IntakeCorrection
-from .services.calendar import accessible, calendar_data, daily_summary
+from .services.calendar import accessible, calendar_data, daily_summary, request_time
 from .services.reporting import INVALID_LABEL, get_report_data, summarize
 from .services.schedule import correct_mark, mark, recorded_time_error, undo_mark
 
 
 def today(request):
-    context = daily_summary(request.user)
+    context = daily_summary(request.user, request_time(request))
     animals = context["animals"]
     if context["pet_count"] == 1:
         target = reverse("observe", args=[animals[0].pk])
@@ -41,12 +40,13 @@ def today(request):
 
 def calendar(request):
     params = request.GET.copy()
-    params.setdefault("date", timezone.localdate().isoformat())
+    as_of = request_time(request)
+    params.setdefault("date", timezone.localdate(as_of).isoformat())
     params.setdefault("mode", "month")
     form = CalendarForm(params, user=request.user)
     context = {"title": "Календарь", "section": "calendar", "form": form}
     if form.is_valid():
-        context.update(calendar_data(request.user, form.cleaned_data, params.dict()))
+        context.update(calendar_data(request.user, form.cleaned_data, params.dict(), as_of))
     return render(request, "calendar.html", context)
 
 
@@ -65,16 +65,14 @@ def visible_intake(request, pk):
         pk=pk,
         prescription__course__pet__in=Pet.objects.visible(request.user),
     )
-    if row.prescription.course.deleted_at and (
-        request.method == "POST" or (not row.revision and row.status not in ("taken", "skipped"))
-    ):
+    if not row.in_calendar and not (request.method in ("GET", "HEAD") and row.in_archive):
         raise Http404
     return row
 
 
-def intake_snapshot(row, user):
-    state = row.state
-    problem = recorded_time_error(row, timezone.now())
+def intake_snapshot(row, user, as_of):
+    state = row.state_at(as_of)
+    problem = recorded_time_error(row, as_of)
     snapshot = {
         "viewer": user.pk,
         "zone": timezone.get_current_timezone_name(),
@@ -86,9 +84,10 @@ def intake_snapshot(row, user):
         "marked_by": str(row.marked_by) if row.marked_by_id else None,
         "actual_at": timezone.localtime(row.actual_at).isoformat() if row.actual_at else None,
         "marked_at": timezone.localtime(row.marked_at).isoformat() if row.marked_at else None,
-        "archived": bool(row.prescription.course.deleted_at),
-        "can_mark": state == "due" and not row.prescription.course.deleted_at,
-        "can_correct": row.can_correct(user),
+        "archived": row.in_archive,
+        "closed": bool(row.prescription.closed_at),
+        "can_mark": row.can_mark_at(as_of),
+        "can_correct": row.can_correct(user, as_of),
     }
     # The first mark leaves revision at zero. Time and access can change independently too.
     snapshot["version"] = sha256(json.dumps(snapshot).encode()).hexdigest()
@@ -102,7 +101,7 @@ def intake_state(request, pk):
         row = visible_intake(request, pk)
     except Http404:
         return JsonResponse({}, status=404)
-    snapshot = intake_snapshot(row, request.user)
+    snapshot = intake_snapshot(row, request.user, request_time(request))
     version = request.headers.get("X-Intake-Version")
     if version and version != snapshot["version"]:
         context = intake_context(row, snapshot, intake_back(request))
@@ -116,7 +115,7 @@ def intake(request, pk):
     row = visible_intake(request, pk)
     back = intake_back(request)
     form = None
-    if request.method == "POST" and row.state == "due":
+    if request.method == "POST" and row.can_mark_at(request_time(request)):
         form = MarkForm(request.POST)
         if form.is_valid():
             try:
@@ -134,7 +133,7 @@ def intake(request, pk):
                     return redirect(back)
                 row = get_object_or_404(accessible(request.user), pk=pk)
                 form = None
-                if row.state == "due":
+                if row.can_mark_at(request_time(request)):
                     messages.error(request, "Приём уже изменился. Проверьте его перед отметкой.")
     if request.method == "POST" and row.marked_by_id:
         messages.info(request, "Этот приём уже отмечен. Повторная отправка ничего не изменила.")
@@ -169,16 +168,17 @@ def intake_context(row, snapshot, back, *, form=None, correction=None, undo=None
 
 
 def intake_page(request, row, back, **forms):
-    context = intake_context(row, intake_snapshot(row, request.user), back, **forms)
+    snapshot = intake_snapshot(row, request.user, request_time(request))
+    context = intake_context(row, snapshot, back, **forms)
     return render(request, "intake.html", context)
 
 
 @never_cache
 @require_POST
 def correct_intake(request, pk):
-    row = get_object_or_404(accessible(request.user), pk=pk)
-    if not row.can_correct(request.user):
-        raise Http404
+    row = get_object_or_404(
+        accessible(request.user).correctable_by(request.user, request_time(request)), pk=pk
+    )
     back = intake_back(request)
     form = CorrectionForm(request.POST)
     if form.is_valid():
@@ -206,13 +206,13 @@ def undo_intake(request, pk):
     row = get_object_or_404(accessible(request.user), pk=pk)
     back = intake_back(request)
     if (
-        row.state == "due"
+        row.can_mark_at(request_time(request))
         and row.revision
         and row.prescription.course.pet.owner_id == request.user.pk
     ):
         messages.info(request, "Отметка уже отменена. Проверьте текущий результат.")
         return redirect(reverse("intake", args=[pk], query={"back": back}))
-    if not row.can_correct(request.user):
+    if not row.can_correct(request.user, request_time(request)):
         raise Http404
     form = UndoMarkForm(request.POST)
     if form.is_valid():
@@ -237,11 +237,8 @@ def undo_intake(request, pk):
 def archived_history(request, pk):
     pet = get_object_or_404(Pet.objects.visible(request.user), pk=pk)
     rows = (
-        Intake.objects.filter(
-            Q(status__in=["taken", "skipped"]) | Q(revision__gt=0),
-            prescription__course__pet=pet,
-            prescription__course__deleted_at__isnull=False,
-        )
+        Intake.objects.archived()
+        .filter(prescription__course__pet=pet)
         .select_related("prescription__course")
         .order_by("-planned_at", "-pk")
     )
@@ -342,5 +339,6 @@ def report_page(request, pet, form, params, data, *, printing=False):
         "report_url": reverse("report", args=[pet.pk], query=params),
     }
     if data is not None:
+        request.intake_as_of = data.as_of
         context.update(summarize(data))
     return render(request, "report.html", context)

@@ -32,20 +32,29 @@ BATCH_SIZE = 200
 RECOVERY_SPAN = timedelta(days=1)
 
 
-def unqueued():
+def notification_intakes(now, *, include_expired=False):
+    """Eligible events before recipient checks. Recovery also needs expired windows."""
+    rows = Intake.objects.open_due(now).filter(
+        revision=0, prescription__published_at__lte=F("planned_at")
+    )
+    return rows if include_expired else rows.filter(planned_at__gt=now - BUTTON_TTL)
+
+
+def actionable(row, now):
+    return (
+        row.open_due_at(now)
+        and row.revision == 0
+        and row.prescription.published_at <= row.planned_at
+        and now < row.planned_at + BUTTON_TTL
+    )
+
+
+def unqueued(now, *, include_expired=False):
     # Join through the pet once, so each row is one (intake, recipient) pair.
     path = "prescription__course__pet__subscriptions"
     rule = "prescription__course__pet__family_rule"
     scheduled = (
-        Intake.objects.filter(
-            status="planned",
-            # A planned intake with history was explicitly unmarked, even if
-            # no worker had seen it before. Never start a new delivery cycle.
-            revision=0,
-            prescription__published_at__lte=F("planned_at"),
-            prescription__closed_at=None,
-            prescription__course__deleted_at=None,
-        )
+        notification_intakes(now, include_expired=include_expired)
         .annotate(
             recipient=F(path + "__pk"),
             backup_id=F(rule + "__backup_id"),
@@ -115,10 +124,8 @@ def create_jobs(rows, state):
 
 def enqueue(now):
     candidates = (
-        unqueued()
+        unqueued(now)
         .filter(
-            planned_at__gt=now - BUTTON_TTL,
-            planned_at__lte=now,
             enabled__lte=F("planned_at"),
             blocked=False,
             due__gte=now - GRACE,
@@ -151,7 +158,7 @@ def recover(now):
             ended_at__gt=OuterRef("deadline"),
         )
         candidates = (
-            unqueued()
+            unqueued(now, include_expired=True)
             .filter(planned_at__gte=start - BUTTON_TTL, planned_at__lt=stop - GRACE)
             .annotate(deadline=Least(F("due") + GRACE, F("planned_at") + BUTTON_TTL))
             .filter(deadline__gte=start)
@@ -215,17 +222,6 @@ def current_recipient(item):
     )
 
 
-def actionable(row, now):
-    return (
-        row.status == "planned"
-        and row.revision == 0
-        and row.prescription.published_at
-        and not row.prescription.closed_at
-        and not row.prescription.course.deleted_at
-        and row.planned_at <= now < row.planned_at + BUTTON_TTL
-    )
-
-
 def due_filter(now):
     finished = Q(state=Reminder.State.SENT) & (
         ~Q(intake__status="planned")
@@ -260,7 +256,6 @@ def expired_state(item, now, *, attempts):
     account = sub.account
     if (
         not actionable(row, row.planned_at)
-        or row.prescription.published_at > row.planned_at
         or sub.started_at > row.planned_at
         or (sub.skip_through and row.planned_at <= sub.skip_through)
         or (item.automatic and not account.auto_repeat)

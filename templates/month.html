@@ -26,11 +26,12 @@
       {% endif %}
       <div class="entries">
         {% for row in rows %}
-          <a class="event appointment" data-status="{% if row.time_problem %}invalid{% else %}{{ row.state }}{% endif %}" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
-             title="{{ row.planned_at|date:'H:i' }}{{ row.planned_at|offset_hint }} · {{ row.prescription }} · {{ row.prescription.course.pet }} · {{ row.prescription.dose_text }} · {{ row.time_problem|default:row.label }}">
+          {% intake_status row request.intake_as_of as event %}
+          <a class="event appointment" data-status="{% if row.time_problem %}invalid{% else %}{{ event.state }}{% endif %}" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"
+             title="{{ row.planned_at|date:'H:i' }}{{ row.planned_at|offset_hint }} · {{ row.prescription }} · {{ row.prescription.course.pet }} · {{ row.prescription.dose_text }} · {{ row.time_problem|default:event.label }}">
             <time>{{ row.planned_at|date:"H:i" }}{{ row.planned_at|offset_hint }}</time>
             <span class="drug">{{ row.prescription }} · {{ row.prescription.course.pet }}</span>
-            <span class="badge-state visually-hidden">{% if row.time_problem %}Проверить время{% else %}{{ row.label }}{% endif %}</span>
+            <span class="badge-state visually-hidden">{% if row.time_problem %}Проверить время{% else %}{{ event.label }}{% endif %}</span>
             <span class="visually-hidden">{{ row.prescription.dose_text }}</span>
           </a>
         {% endfor %}

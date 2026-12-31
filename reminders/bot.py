@@ -35,25 +35,25 @@ def today(account):
 
 
 def _today(account):
-    day = timezone.localdate()
+    now = timezone.now()
+    day = timezone.localdate(now)
     rows = (
-        Intake.objects.filter(
+        Intake.objects.plan().filter(
             prescription__course__pet__in=accounts.active_pets(account),
-            prescription__course__deleted_at=None,
             planned_at__gte=schedule.midnight(day),
             planned_at__lt=schedule.midnight(day + timedelta(days=1)),
         )
-        .exclude(status="cancelled")
         .select_related("prescription__course__pet")
         .only(
             "status",
             "planned_at",
             "prescription__course__pet__name",
+            "prescription__closed_at",
             "prescription__medicine_name",
             "prescription__dose_text",
         )
     )
-    return messages.today(rows[:40].iterator(chunk_size=10), day)
+    return messages.today(rows[:40].iterator(chunk_size=10), day, now)
 
 
 def account_reply(account, page):

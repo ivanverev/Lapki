@@ -1,6 +1,6 @@
 <p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}{{ row.planned_at|offset_hint }} · {{ request.view_zone }}</p>
 {% if refreshing %}
-  <template data-reminders-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}">
+  <template data-reminders-label="Напоминания{% if due_count %}, сегодня без отметки по открытым назначениям {{ due_count }}{% endif %}">
     {% include "bell.html" with badge=True %}
   </template>
 {% endif %}
@@ -14,6 +14,9 @@
 <section class="panel stack">
   <h2>{{ row.prescription.dose_text }}</h2>
   {% if row.prescription.directions %}<div class="multiline">{{ row.prescription.directions }}</div>{% endif %}
+  {% if snapshot.closed and snapshot.can_mark %}
+    <p class="notice">Назначение закрыто. Приём уже наступил к моменту закрытия. Здесь можно записать результат. Напоминаний об этом приёме не будет.</p>
+  {% endif %}
   {% if form %}
     <form method="post" class="stack">
       {% csrf_token %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{{ form.as_div }}

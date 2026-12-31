@@ -80,7 +80,7 @@
   {% endif %}
   <div class="stats space">
     <div class="accent">
-      <small>Выполнение</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong>
+      <small>Выполнение по наступившим приёмам</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong>
     </div>
     <div>
       <small>Выполнено</small><strong>{{ counts.taken }}</strong>
@@ -93,7 +93,7 @@
     </div>
   </div>
   <p>
-    {% if total %}Учтены наступившие приёмы без отменённых. Всего {{ total }}.{% else %}Нет данных для расчёта.{% endif %}
+    {% if total %}Учтены наступившие приёмы без отменённых. Всего {{ total }}. Выполнено {{ counts.taken }} из {{ total }}.{% else %}Нет данных для расчёта.{% endif %}
   </p>
   <p>
     Медиана положительных задержек — {% if delay != None %}{{ delay|floatformat:"-1" }} мин{% else %}нет данных{% endif %}. Изменение веса за период {% if delta != None %}{% if delta > 0 %}+{% endif %}{{ delta|weight }} кг{% else %}можно вычислить по двум замерам{% endif %}.
@@ -105,7 +105,7 @@
   {% endif %}
   {% if by_medicine %}
     <section class="panel space">
-      <h2>Выполнение по препаратам</h2>
+      <h2>Выполнение по препаратам · Наступившие приёмы</h2>
       {% include "medicine_progress.html" %}
     </section>
   {% endif %}

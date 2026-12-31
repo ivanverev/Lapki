@@ -41,7 +41,7 @@
       badge.hidden = !due;
       badge.lastChild.textContent = due > 9 ? "9+" : due;
       if (badge.parentElement.hasAttribute("aria-label")) {
-        badge.parentElement.ariaLabel = "Напоминания" + (due ? ", без отметки " + due : "");
+        badge.parentElement.ariaLabel = "Напоминания" + (due ? ", сегодня без отметки по открытым назначениям " + due : "");
       }
     }
     result.textContent = "Курс удалён. Напоминания отменены.";

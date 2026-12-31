@@ -6,11 +6,13 @@
 {% block content %}
   <header>
     <div>
-      <p class="eyebrow">{% now "j E" %} · {{ request.view_zone }}</p>
+      <p class="eyebrow">{{ request.intake_as_of|date:"j E" }} · {{ request.view_zone }}</p>
       <h1>Напоминания</h1>
     </div>
     <a class="btn" href="{% url 'calendar' %}">{% icon 'calendar-days' %} Календарь</a>
   </header>
+  <p class="muted">Колокольчик считает приёмы без отметки за сегодня по открытым назначениям всех доступных питомцев, даже без подписки на Telegram.
+    Приёмы, уже наступившие к закрытию назначения, можно отметить на странице <a href="{% url 'today' %}">«Сегодня»</a> или в календаре.</p>
   <div class="reminder-layout">
     <div class="stack">
       {% if uncertain or recovering %}
@@ -29,11 +31,12 @@
           <p class="notice due mb-0" role="status">Бот не успел отправить эти напоминания в срок. Статус приёма зависит только от отметки в журнале.</p>
           {% for job in expired %}
             {% with row=job.intake %}
+              {% intake_status row request.intake_as_of as event %}
               <div class="line flex-wrap">
                 <div class="text-break">
                   <strong>{{ job.due_at|date:"d.m.Y H:i" }}{{ job.due_at|offset_hint }} · {% if job.repeat %}Повтор{% elif job.due_at != row.planned_at %}Семейное уведомление{% else %}Напоминание{% endif %}</strong>
                   <span class="d-block">{{ row.prescription.course.pet }} · {{ row.prescription }}</span>
-                  <small class="d-block">Приём {{ row.planned_at|date:"d.m.Y H:i" }}{{ row.planned_at|offset_hint }} · {{ row.label }}</small>
+                  <small class="d-block">Приём {{ row.planned_at|date:"d.m.Y H:i" }}{{ row.planned_at|offset_hint }} · {{ event.label }}</small>
                 </div>
                 <a href="{% url 'calendar' %}?mode=day&amp;date={{ row.planned_at|date:'Y-m-d' }}&amp;pet={{ row.prescription.course.pet_id }}">Открыть в календаре</a>
               </div>
@@ -51,7 +54,7 @@
       {% if not pair and due_count %}
         <section class="panel flush">
           <header>
-            <h2>Сегодня без отметки · {{ due_count }}</h2>
+            <div><small>Открытые назначения</small><h2>Сегодня без отметки · {{ due_count }}</h2></div>
             <a href="{% url 'today' %}">Весь день {% icon 'chevron-right' %}</a>
           </header>
           {% for row in due_today|slice:":3" %}{% include "event.html" %}{% endfor %}

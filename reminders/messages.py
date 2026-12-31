@@ -313,7 +313,7 @@ def receipt(row):
     elif row.revision:
         result = "Без отметки · Отметка отменена"
     elif row.prescription.closed_at:
-        result = "Назначение закрыто"
+        result = "Назначение закрыто · Без отметки. Уточните результат на сайте."
     else:
         result = "Без отметки · Проверьте журнал на сайте"
     text = f"<b>{result}</b>\n{appointment(row)}"
@@ -326,14 +326,17 @@ def receipt(row):
     return text, appointment_links(row)
 
 
-def today(rows, day):
+def today(rows, day, as_of):
     lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · {timezone.get_current_timezone_name()}"]
     length = visible_length(lines[0])
     for row in rows:
         rx = row.prescription
+        label = row.label_at(as_of)
+        if rx.closed_at:
+            label += " · Назначение закрыто"
         line = (
             f"<b>{timezone.localtime(row.planned_at):%H:%M}{offset_hint(row.planned_at)} · {escape(rx.course.pet.name)}</b>"
-            f" · {row.label}\n{escape(rx.medicine_name)} · {escape(rx.dose_text)}"
+            f" · {label}\n{escape(rx.medicine_name)} · {escape(rx.dose_text)}"
         )
         # The 40th row signals overflow. Reserve room for the morning heading and footer.
         length += 2 + visible_length(line)

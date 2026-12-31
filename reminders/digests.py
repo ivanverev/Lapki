@@ -98,11 +98,11 @@ def statistics(rows, weekly, now):
     counts = summary["counts"]
     if summary["total"]:
         done = completion(counts["taken"], summary["total"], summary["percent"])
-        yield f"Выполнено {done} · Пропущено {counts['skipped']} · Без отметки {counts['due']}"
+        yield f"Наступившие приёмы · Выполнено {done} · Пропущено {counts['skipped']} · Без отметки {counts['due']}"
         if counts.get("invalid"):
             yield f"Проверьте время на сайте · {counts['invalid']}"
     if not weekly:
-        upcoming = sum(row.status == Intake.Status.PLANNED and row.planned_at > now for row in rows)
+        upcoming = sum(row.in_plan and row.state_at(now) == "upcoming" for row in rows)
         if upcoming:
             yield f"Предстоит сегодня · {upcoming}"
     for group in groups:
@@ -135,20 +135,17 @@ def _content(job, now):
         start = day - timedelta(days=7) if weekly else day
         stop = day if weekly else day + timedelta(days=1)
         rows = (
-            Intake.objects.filter(
+            Intake.objects.plan().filter(
                 prescription__course__pet__in=pets,
-                prescription__course__deleted_at=None,
-                prescription__published_at__isnull=False,
                 planned_at__gte=midnight(start),
                 planned_at__lt=midnight(stop),
             )
-            .exclude(status="cancelled")
             .select_related("prescription__course__pet")
         )
         if kind == "morning":
             if not rows.exists():
                 return None
-            text, buttons = messages.today(rows[:40], day)
+            text, buttons = messages.today(rows[:40], day, now)
             return f"<b>{title}</b>\n{text}", buttons
         period = f"{start:%d.%m} – {day - timedelta(days=1):%d.%m}" if weekly else f"{day:%d.%m}"
         title += " · " + period
