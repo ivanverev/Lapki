@@ -39,11 +39,11 @@
           {% endif %}
           <h2>{{ title }}</h2>
           <dl>
-            {% for key,label,value in fields %}
+            {% for label,value in fields %}
               <dt>{{ label }}</dt>
-              {% if key == "strength" and strengths %}
-                <dd class="med-strengths">{% for value in strengths %}<span class="med-tag">{{ value }}</span>{% endfor %}</dd>
-              {% elif key == "strength" %}
+              {% if label == strength_label and strengths %}
+                <dd class="med-strengths">{% for dose in strengths %}<span class="med-tag">{{ dose }}</span>{% endfor %}</dd>
+              {% elif label == strength_label %}
                 <dd>{{ item.display_strength|default:"Нет сведений" }}</dd>
               {% else %}
                 <dd>{{ value|default:"Нет сведений" }}</dd>

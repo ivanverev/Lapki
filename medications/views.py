@@ -170,8 +170,9 @@ def detail(request, pk):
         ("Хранение", ("storage", "shelf_life")),
         ("Регистрация", ("number", "status", "registered", "expires")),
     ]
+    # Keep every row a (label, value) pair, including the strength field.
     blocks = [
-        (title, [(k, item._meta.get_field(k).verbose_name, getattr(item, k)) for k in keys])
+        (title, [(item._meta.get_field(k).verbose_name, getattr(item, k)) for k in keys])
         for title, keys in sections
     ]
     return render(
@@ -186,6 +187,7 @@ def detail(request, pk):
             "lookup": not photo and can_lookup(item),
             "blocks": blocks,
             "variants": other_releases(item),
+            "strength_label": item._meta.get_field("strength").verbose_name,
             "strengths": strength_options(item),
         },
     )

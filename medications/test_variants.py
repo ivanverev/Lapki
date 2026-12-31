@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 
@@ -16,6 +17,20 @@ class ReleaseTests(TestCase):
         return Medication.objects.create(
             external_uuid=uuid4(), name=name, form=form, strength=strength, **fields
         )
+
+    def test_detail_accepts_label_value_pairs_without_variant_metadata(self):
+        item = self.card("Пример", "гель", "5%")
+        response = self.client.get(reverse("medication", args=[item.pk]))
+        blocks = response.context["blocks"]
+        self.assertIn(("Дозировка выпуска", "5%"), blocks[0][1])
+        html = render_to_string(
+            "medications/detail.html",
+            {"item": item, "blocks": blocks},
+            request=response.wsgi_request,
+        )
+        self.assertInHTML("<dd>5%</dd>", html)
+        self.assertInHTML("<dd>гель</dd>", html)
+        self.assertNotIn("Другие формы и дозировки", html)
 
     def test_links_in_every_direction_keep_filters_and_skip_the_current_card(self):
         cards = [
