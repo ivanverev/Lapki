@@ -242,7 +242,7 @@ def ready(now):
     )
 
 
-def expired_state(item, now):
+def expired_state(item, now, *, attempts):
     """Classify an unsent job even when its buttons have also timed out."""
     row = item.intake
     buttons_end = row.planned_at + BUTTON_TTL
@@ -271,7 +271,7 @@ def expired_state(item, now):
         ).exists()
     ):
         return Reminder.State.FINISHED
-    return Reminder.State.FAILED if item.attempts else Reminder.State.EXPIRED
+    return Reminder.State.FAILED if attempts else Reminder.State.EXPIRED
 
 
 @transaction.atomic
@@ -283,7 +283,9 @@ def claim_delivery(pk, now):
     if not has_access(item):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
         return None
-    state = expired_state(item, now) if item.state == Reminder.State.PENDING else None
+    state = None
+    if item.state == Reminder.State.PENDING:
+        state = expired_state(item, now, attempts=item.attempts)
     if state:
         Reminder.objects.filter(pk=pk).update(state=state)
         return None
@@ -350,9 +352,17 @@ def deliver(pk):
     claimed = Reminder.objects.filter(pk=pk, state=item.state, next_try=item.next_try)
     try:
         if item.state == Reminder.State.PENDING:
+            card = messages.card(item)
             if not claimed.exists():
                 return
-            result = telegram.send(account.chat_id, *messages.card(item))
+            now = timezone.now()
+            # The claim reserved an attempt, but Telegram has not been called yet.
+            attempts = item.attempts - 1
+            state = expired_state(item, now, attempts=attempts)
+            if state:
+                claimed.update(state=state, attempts=attempts)
+                return
+            result = telegram.send(account.chat_id, *card)
             record_sent(claimed, item, result["message_id"], timezone.now())
         else:
             telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))

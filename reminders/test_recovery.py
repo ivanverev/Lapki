@@ -57,6 +57,21 @@ class RecoveryTests(ReminderTestCase):
                 Reminder.objects.all().delete()
                 self.api.reset_mock()
 
+    def test_window_closes_while_rendering_before_the_api_call(self):
+        self.before_outage()
+        self.clock.return_value = AT + delivery.GRACE
+
+        def render(item):
+            self.clock.return_value += timedelta(seconds=1)
+            return "card", []
+
+        with patch.object(delivery.messages, "card", side_effect=render):
+            delivery.dispatch()
+        self.api.assert_not_called()
+        job = Reminder.objects.get()
+        self.assertEqual(job.state, "expired")
+        self.assertEqual(job.attempts, 0)
+
     def test_first_run_shows_unknown_interval_without_inventing_a_miss(self):
         self.connect()
         self.clock.return_value = AT + timedelta(minutes=16)
