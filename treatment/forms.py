@@ -14,6 +14,8 @@ from pets.models import Pet
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
 from .services.schedule import (
+    TimeConfirmationRequired,
+    actual_time_error,
     course_version,
     preview_version,
     publication_error,
@@ -330,9 +332,14 @@ class MarkForm(forms.Form):
         if self.cleaned_data.get("status") != "taken":
             return None
         value = self.cleaned_data["actual_at"]
-        if not value or value > timezone.now():
-            raise ValidationError("Укажите фактическое время, не позднее текущего.")
+        if error := actual_time_error(value, None, timezone.now()):
+            raise ValidationError(error)
         return value
+
+    def add_mark_error(self, error):
+        if isinstance(error, TimeConfirmationRequired):
+            self.confirmation_token = error.token
+        self.add_error(None, error)
 
 
 class CorrectionForm(MarkForm):

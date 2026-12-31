@@ -1145,6 +1145,23 @@ class NavigationTests(ReminderTestCase):
 
 
 class BotTests(ReminderTestCase):
+    def test_disputed_time_requires_site_instead_of_telegram_confirmation(self):
+        item = self.send()
+        # The normal 12-hour button lifetime expires before a full day can elapse.
+        with patch.object(delivery, "BUTTON_TTL", timedelta(days=2)):
+            self.clock.return_value += timedelta(days=1)
+            bot.handle_update(callback(item, "taken"))
+            bot.handle_update(callback(item, "confirm_taken", 2))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "planned")
+        self.assertIsNone(self.row.actual_at)
+        reply = self.received("editMessageText")[-1]
+        self.assertIn("21.12.2026", reply["text"])
+        self.assertIn("22.12.2026", reply["text"])
+        self.assertIn("на сайте", reply["text"])
+        self.assertIn(reverse("intake", args=[self.row.pk]), str(reply["reply_markup"]))
+        self.assertNotIn("confirm_taken", str(reply["reply_markup"]))
+
     def test_today_limits_long_schedule_without_per_intake_queries(self):
         self.connect(family=True)
         Intake.objects.bulk_create(

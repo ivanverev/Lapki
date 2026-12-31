@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -188,14 +189,21 @@ def apply_action(chat_id, message_id, data):
     row = item.intake
     account = item.subscription.account
     if not delivery.actionable(row, now):
-        return Reply(
-            "Проверьте итог в сообщении.", messages.receipt(row), item.pk, revision=row.revision
-        )
+        answer = "Проверьте итог в сообщении."
+        if row.status == Intake.Status.PLANNED and now >= row.planned_at + delivery.BUTTON_TTL:
+            answer = "Откройте приём в календаре на сайте."
+        return Reply(answer, messages.receipt(row), item.pk, revision=row.revision)
     if action.startswith("confirm_"):
         status = action.removeprefix("confirm_")
         if status != item.pending_action or not item.confirm_until or now >= item.confirm_until:
             return Reply("Выберите результат ещё раз.", current_card(item))
-        saved = schedule.mark(row.pk, account.user, status, now if status == "taken" else None)
+        try:
+            saved = schedule.mark(row.pk, account.user, status, now if status == "taken" else None)
+        except ValidationError as error:
+            return Reply(
+                "Отметка не сохранена. Проверьте время в форме на сайте.",
+                messages.mark_error(row, error.messages[0]),
+            )
         current = accessible(account.user).filter(pk=row.pk).first()
         if not current:
             return Reply(UNAVAILABLE)

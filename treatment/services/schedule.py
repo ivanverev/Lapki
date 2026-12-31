@@ -331,46 +331,95 @@ def close(pk):
     rx.intakes.filter(status="planned", planned_at__gt=rx.closed_at).update(status="cancelled")
 
 
-def validate_mark(status, actual_at, now):
-    if (
-        status not in ("taken", "skipped")
-        or (status == "taken") != (actual_at is not None)
-        or (actual_at and actual_at > now)
-    ):
+# A one-day typo changes the instant by 24 hours. Crossing midnight need not.
+CONFIRM_DEVIATION = timedelta(days=1)
+
+
+def actual_time_error(actual_at, birth_date, now):
+    if not isinstance(actual_at, datetime) or timezone.is_naive(actual_at) or actual_at.year < 2:
+        return "Укажите фактическое время приёма."
+    if actual_at > now:
+        return "Указано фактическое время в будущем."
+    if birth_date and timezone.localdate(actual_at, timezone.get_default_timezone()) < birth_date:
+        return f"Время приёма раньше даты рождения питомца ({birth_date:%d.%m.%Y})."
+    return ""
+
+
+class TimeConfirmationRequired(ValidationError):
+    def __init__(self, token, planned, actual):
+        self.token = token
+
+        def display(value):
+            local = timezone.localtime(value, timezone.get_default_timezone())
+            return f"{local:%d.%m.%Y} {local.time().isoformat()}"
+
+        super().__init__(
+            f"По плану {display(planned)}, фактически {display(actual)} (Екатеринбург). "
+            "Разница не меньше суток. Проверьте, нет ли опечатки в дате."
+        )
+
+
+def validate_mark(row, user, status, actual_at, now, confirmation):
+    if status == Intake.Status.SKIPPED and actual_at is None:
+        return
+    if status != Intake.Status.TAKEN:
         raise ValidationError("Проверьте результат и фактическое время.")
+    pet = row.prescription.course.pet
+    if error := actual_time_error(actual_at, pet.birth_date, now):
+        raise ValidationError(error)
+    actual = actual_at.astimezone(UTC)
+    if abs(actual - row.planned_at) >= CONFIRM_DEVIATION:
+        values = (
+            user.pk,
+            pet.pk,
+            pet.birth_date,
+            row.pk,
+            row.revision,
+            row.status,
+            row.planned_at.isoformat(),
+            actual.isoformat(),
+        )
+        token = signing.Signer(salt="treatment.actual_at").signature(
+            json.dumps(values, cls=DjangoJSONEncoder)
+        )
+        if confirmation != token:
+            raise TimeConfirmationRequired(token, row.planned_at, actual)
 
 
-@transaction.atomic
-def mark(pk, user, status, actual_at=None):
-    now = timezone.now()
-    validate_mark(status, actual_at, now)
-    pet_id = (
-        Intake.objects.filter(pk=pk).values_list("prescription__course__pet_id", flat=True).first()
-    )
-    if pet_id is None or not Pet.objects.select_for_update().filter(pk=pet_id).first():
-        return 0
-    return Intake.objects.filter(
-        pk=pk,
-        prescription__course__pet__in=Pet.objects.visible(user),
-        prescription__course__deleted_at=None,
-        status="planned",
-        planned_at__lte=now,
-    ).update(status=status, actual_at=actual_at, marked_by=user, marked_at=now)
+def locked_intakes():
+    # Lock the pet together with the event so birth date edits cannot slip in.
+    return Intake.objects.select_for_update().select_related("prescription__course__pet")
 
 
-@transaction.atomic
-def correct_mark(pk, user, *, revision, reason, status, actual_at=None):
-    """Return False if this version of the mark is no longer editable."""
+@schedule_write()
+def mark(pk, user, status, actual_at=None, *, confirmation=None):
     row = (
-        Intake.objects.select_for_update()
-        .select_related("prescription__course__pet")
-        .filter(pk=pk)
+        locked_intakes()
+        .filter(
+            pk=pk,
+            prescription__course__pet__in=Pet.objects.visible(user),
+            prescription__course__deleted_at=None,
+            status=Intake.Status.PLANNED,
+        )
         .first()
     )
+    now = timezone.now()
+    if not row or row.planned_at > now:
+        return 0
+    validate_mark(row, user, status, actual_at, now, confirmation)
+    return Intake.objects.filter(pk=pk, status=Intake.Status.PLANNED).update(
+        status=status, actual_at=actual_at, marked_by=user, marked_at=now
+    )
+
+
+@schedule_write()
+def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirmation=None):
+    """Return False if this version of the mark is no longer editable."""
+    row = locked_intakes().filter(pk=pk).first()
     if not row or not row.can_correct(user) or row.revision != revision:
         return False
     now = timezone.now()
-    validate_mark(status, actual_at, now)
+    validate_mark(row, user, status, actual_at, now, confirmation)
     reason = reason.strip()
     if not reason:
         raise ValidationError("Укажите причину исправления.")

@@ -113,11 +113,21 @@ def intake(request, pk):
     if request.method == "POST" and row.state == "due":
         form = MarkForm(request.POST)
         if form.is_valid():
-            if mark(row.pk, request.user, **form.cleaned_data):
-                messages.success(request, "Отметка сохранена.")
-                return redirect(back)
-            row = get_object_or_404(accessible(request.user), pk=pk)
-            form = None
+            try:
+                saved = mark(
+                    row.pk,
+                    request.user,
+                    confirmation=request.POST.get("confirmation"),
+                    **form.cleaned_data,
+                )
+            except ValidationError as error:
+                form.add_mark_error(error)
+            else:
+                if saved:
+                    messages.success(request, "Отметка сохранена.")
+                    return redirect(back)
+                row = get_object_or_404(accessible(request.user), pk=pk)
+                form = None
     if request.method == "POST" and row.marked_by_id:
         messages.info(request, "Этот приём уже отмечен. Повторная отправка ничего не изменила.")
     return intake_page(request, row, back, form=form)
@@ -160,9 +170,14 @@ def correct_intake(request, pk):
     form = CorrectionForm(request.POST)
     if form.is_valid():
         try:
-            saved = correct_mark(pk, request.user, **form.cleaned_data)
+            saved = correct_mark(
+                pk,
+                request.user,
+                confirmation=request.POST.get("confirmation"),
+                **form.cleaned_data,
+            )
         except ValidationError as error:
-            form.add_error(None, error)
+            form.add_mark_error(error)
         else:
             if saved:
                 messages.success(request, "Отметка исправлена. Изменение сохранено в журнале.")

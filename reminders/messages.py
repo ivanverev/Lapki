@@ -288,6 +288,14 @@ def card(reminder, action=None, repeat_at=None):
     return text, buttons
 
 
+def mark_error(row, reason):
+    text = (
+        f"<b>Отметка не сохранена</b>\n{appointment(row)}\n\n"
+        f"{escape(reason)} Откройте приём в календаре на сайте и проверьте время."
+    )
+    return text, appointment_links(row)
+
+
 def receipt(row):
     if row.status == "taken":
         result = f"✅ Выполнен · {timezone.localtime(row.actual_at):%d.%m, %H:%M}"

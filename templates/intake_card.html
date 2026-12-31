@@ -14,6 +14,7 @@
   {% if form %}
     <form method="post" class="stack">
       {% csrf_token %}{{ form.as_div }}
+      {% include "time_confirmation.html" %}
       <button class="primary" type="submit" data-save>Сохранить отметку</button>
     </form>
   {% elif row.marked_by %}
@@ -29,6 +30,7 @@
         <form method="post" class="stack mt-3"
               action="{% url 'correct_intake' row.pk %}?back={{ back|urlencode:'' }}">
           {% csrf_token %}{{ correction.as_div }}
+          {% include "time_confirmation.html" with form=correction %}
           <button class="primary" type="submit" data-save>Сохранить исправление</button>
         </form>
       </details>

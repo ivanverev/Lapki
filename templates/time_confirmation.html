@@ -1,0 +1,6 @@
+{% if form.confirmation_token %}
+  <label class="notice">
+    <input type="checkbox" name="confirmation" value="{{ form.confirmation_token }}">
+    Обе даты верны. Подтверждаю фактическое время приёма
+  </label>
+{% endif %}
