@@ -10,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import telegram
-from .forms import FamilyForm
+from .forms import FamilyActionForm, FamilyForm
 from .models import FamilyCancellation, FamilyRule, Subscription
 
 
@@ -62,11 +62,17 @@ def family_settings(request, pk):
         .filter(pet=pet)
         .first()
     )
-    if request.method == "POST" and request.POST.get("action") == "disable":
-        if rule:
-            rule.delete()
-        messages.success(request, "Семейное уведомление отключено.")
-        return redirect("reminders")
+    if request.method == "POST":
+        command = FamilyActionForm(request.POST, request.FILES)
+        if not command.is_valid():
+            for errors in command.errors.values():
+                messages.error(request, errors[0])
+            return redirect("family_settings", pk=pk)
+        if command.cleaned_data["action"] == "disable":
+            if rule:
+                rule.delete()
+            messages.success(request, "Семейное уведомление отключено.")
+            return redirect("reminders")
     members = members_for(pet)
     initial = {}
     if rule:

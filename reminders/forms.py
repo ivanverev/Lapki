@@ -167,3 +167,19 @@ class FamilyForm(forms.Form):
         if responsible and backup and responsible.account.user_id == backup.account.user_id:
             self.add_error("backup", "Выберите другого участника семьи.")
         return data
+
+
+class FamilyActionForm(forms.Form):
+    # The role editor submits only the three fields of FamilyForm.
+    action = forms.ChoiceField(
+        choices=[("disable", "Отключить")],
+        required=False,
+        error_messages={"invalid_choice": INVALID_ACTION},
+    )
+
+    def clean(self):
+        data = super().clean()
+        if "action" in self.data and data.get("action") == "":
+            raise forms.ValidationError(INVALID_ACTION)
+        check_parameters(self, () if data.get("action") else FamilyForm.base_fields)
+        return data

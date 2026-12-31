@@ -7,7 +7,7 @@ from pets.models import PetAccess
 from treatment.services import schedule
 
 from . import accounts, bot, delivery, messages, telegram
-from .forms import FamilyForm
+from .forms import INVALID_ACTION, INVALID_FIELDS, FamilyForm
 from .models import FamilyCancellation, FamilyRule, Reminder, TelegramAccount
 from .tests import AT, ReminderTestCase, incoming
 
@@ -31,6 +31,24 @@ class FamilyChannelTests(ReminderTestCase):
     def enable(self):
         self.assertRedirects(self.client.post(self.settings_url, self.roles), self.url)
         return FamilyRule.objects.get()
+
+    def test_only_explicit_disable_can_remove_the_current_rule(self):
+        original = self.enable()
+        changed = {**self.roles, "delay_minutes": 5}
+        for data, error in (
+            ({**changed, "action": "unknown"}, INVALID_ACTION),
+            ({**changed, "action": ""}, INVALID_ACTION),
+            ({**changed, "action": "disable"}, INVALID_FIELDS),
+            ({**changed, "delay_minutes": [30, 5]}, INVALID_FIELDS),
+            ({"action": ["disable", "disable"]}, INVALID_FIELDS),
+        ):
+            page = self.client.post(self.settings_url, data, follow=True)
+            self.assertContains(page, error)
+            current = FamilyRule.objects.get()
+            self.assertEqual(current, original)
+            self.assertEqual(current.delay_minutes, 30)
+        self.assertRedirects(self.client.post(self.settings_url, {"action": "disable"}), self.url)
+        self.assertFalse(FamilyRule.objects.exists())
 
     def dispatch_at(self, minutes, expected):
         self.clock.return_value = AT + timedelta(minutes=minutes)
