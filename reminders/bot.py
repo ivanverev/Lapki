@@ -22,10 +22,19 @@ UNAVAILABLE = "Приём недоступен. Проверьте распис�
 
 
 def active_account(chat_id):
-    return TelegramAccount.objects.filter(chat_id=chat_id, user__is_active=True).first()
+    return (
+        TelegramAccount.objects.select_related("user__time_preference")
+        .filter(chat_id=chat_id, user__is_active=True)
+        .first()
+    )
 
 
 def today(account):
+    with timezone.override(account.zone):
+        return _today(account)
+
+
+def _today(account):
     day = timezone.localdate()
     rows = (
         Intake.objects.filter(
@@ -55,20 +64,24 @@ def account_reply(account, page):
     if page == "today":
         return today(account)
     if page == "medications":
-        day = timezone.localdate()
+        now = timezone.now()
         rows = (
             Prescription.objects.filter(
                 course__pet__in=accounts.active_pets(account),
                 course__deleted_at=None,
                 published_at__isnull=False,
                 closed_at=None,
-                start_date__lte=day,
-                end_date__gte=day,
+                start_date__lte=now.date() + timedelta(days=1),
+                end_date__gte=now.date() - timedelta(days=1),
             )
             .select_related("course__pet")
             .order_by("course__pet__name", "pk")
         )
-        return messages.medications(rows[:21])
+        return messages.medications(
+            rx
+            for rx in rows.iterator()
+            if rx.start_date <= timezone.localdate(now, rx.course.zone) <= rx.end_date
+        )
     if page == "stop":
         account.delete()
         return messages.connect("Telegram отключён. Журнал приёмов на сайте сохранён.")
@@ -186,6 +199,11 @@ def apply_action(chat_id, message_id, data):
     if not item or not delivery.has_access(item):
         return Reply(UNAVAILABLE)
 
+    with timezone.override(item.subscription.account.zone):
+        return _apply_action(item, action)
+
+
+def _apply_action(item, action):
     now = timezone.now()
     row = item.intake
     account = item.subscription.account

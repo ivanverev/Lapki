@@ -21,8 +21,9 @@ from treatment.models import Intake, Prescription
 
 from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
-from .models import Observation, Pet
+from .models import Observation, Pet, TimePreference
 from .queries import visible_pets
+from .zones import BIRTH_ZONE, ZoneForm, midnight
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def pets(request, section="pets"):
         if selected:
             filters = {}
             if target == "report":
-                for key in ("start_date", "end_date", "course"):
+                for key in ("start_date", "end_date", "course", "report_zone"):
                     if key in request.GET:
                         filters[key] = request.GET[key]
             return redirect(reverse(target, args=[selected.pk], query=filters))
@@ -88,7 +89,7 @@ def pet(request, pk):
     taken = Q(intakes__status=Intake.Status.TAKEN, intakes__actual_at__lte=timezone.now())
     taken &= Q(intakes__marked_at=None) | Q(intakes__actual_at__lte=F("intakes__marked_at"))
     if animal.birth_date:
-        taken &= Q(intakes__actual_at__date__gte=animal.birth_date)
+        taken &= Q(intakes__actual_at__gte=midnight(animal.birth_date, BIRTH_ZONE))
     prescriptions = Prescription.objects.annotate(
         history_count=Count(
             "intakes",
@@ -103,8 +104,8 @@ def pet(request, pk):
         Prefetch("prescriptions", queryset=prescriptions)
     )
     groups = {"Действующие": [], "Предстоящие": [], "Завершённые": []}
-    today = timezone.localdate()
     for course in courses:
+        today = timezone.localdate(timezone=course.zone)
         course.has_history = any(rx.history_count for rx in course.prescriptions.all())
         for rx in course.prescriptions.all():
             if not rx.published_at:
@@ -356,8 +357,31 @@ def observation(request, pk, entry=None):
         {
             "section": "diary",
             "title": "Изменить наблюдение" if editing else "Новое наблюдение",
-            "subtitle": f"{animal.name} · Время Екатеринбурга",
+            "subtitle": f"{animal.name} · Время · {request.view_zone}",
             "back": reverse("diary", args=[pk]),
             **context,
+        },
+    )
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def time_settings(request):
+    form = ZoneForm(
+        request.POST if request.method == "POST" else None, initial={"zone": request.view_zone}
+    )
+    if form.is_valid():
+        zone = form.cleaned_data["zone"]
+        TimePreference.objects.update_or_create(user=request.user, defaults={"zone": zone})
+        messages.success(request, f"Часовой пояс просмотра сохранён · {zone}")
+        return redirect("today")
+    return render(
+        request,
+        "form.html",
+        {
+            "form": form,
+            "title": "Часовой пояс",
+            "back": reverse("today"),
+            "subtitle": "Календарь, дневник и Telegram покажут ваше время. Сводки придут в выбранный местный час. Графики курсов и история сохранятся.",
         },
     )

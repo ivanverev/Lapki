@@ -3,12 +3,18 @@
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
+from pets.zones import repeated
 
-def local(value):
-    return timezone.localtime(value).replace(tzinfo=None) if value else None
+
+def local(value, zone):
+    if not value:
+        return None
+    at = timezone.localtime(value, zone)
+    return f"{at:%d.%m.%Y %H:%M} UTC{at:%z}" if repeated(at) else at.replace(tzinfo=None)
 
 
 def display(value):
@@ -25,14 +31,19 @@ def display(value):
 
 
 def schedule_text(rx):
-    return "\n".join(f"{days} в {hour:%H:%M}" for days, hour in rx.times)
+    return (
+        rx.course.schedule_zone
+        + "\n"
+        + "\n".join(f"{days} в {hour:%H:%M}" for days, hour in rx.times)
+    )
 
 
 class Tables:
     def __init__(self, report):
         self.pet = report["pet"]
         self.report = report
-        self.created = local(report["as_of"])
+        self.zone = ZoneInfo(report["report_zone"])
+        self.created = self.local(report["as_of"])
         self.prescriptions = report["prescriptions"]
         self.courses = {rx.course_id: rx.course for rx in self.prescriptions}
         self.groups = {
@@ -41,6 +52,16 @@ class Tables:
         self.weight = next(
             (n.weight_kg for n in reversed(report["notes"]) if n.weight_kg is not None), None
         )
+
+    def local(self, value):
+        return local(value, self.zone)
+
+    def wall_clock(self, value):
+        # The Excel scatter chart needs numeric dates even during the folded hour.
+        return timezone.localtime(value, self.zone).replace(tzinfo=None)
+
+    def course_state(self, course):
+        return course.period_state_on(timezone.localdate(self.report["as_of"], course.zone))
 
     def overview(self):
         r = self.report
@@ -60,7 +81,7 @@ class Tables:
             ("По", r["end"]),
             ("Курс", r["course"].title if r["course"] else "Все курсы"),
             ("Сформирован", self.created),
-            ("Время", timezone.get_current_timezone_name()),
+            ("Время", str(self.zone)),
             ("Наступило без отменённых", r["total"]),
             ("Выполнено", r["counts"]["taken"]),
             ("Пропущено", r["counts"]["skipped"]),
@@ -90,16 +111,16 @@ class Tables:
                     row = event["row"]
                     rx = row.prescription
                     values = (
-                        local(row.planned_at),
+                        self.local(row.planned_at),
                         rx.course.title,
                         self.medicine_name(rx),
                         rx.dose_text,
                         event["label"] + (f". {event['problem']}" if event["problem"] else ""),
-                        local(row.actual_at),
+                        self.local(row.actual_at),
                         event["delay"],
                         row.revision,
                         str(row.marked_by) if row.marked_by else "",
-                        local(row.marked_at),
+                        self.local(row.marked_at),
                     )
                     if with_progress:
                         yield (*values, self.groups.get(rx.pk, {}).get("percent"))
@@ -109,7 +130,7 @@ class Tables:
     def notes(self):
         for note in self.report["notes"]:
             yield (
-                local(note.observed_at),
+                self.local(note.observed_at),
                 note.weight_kg,
                 note.get_appetite_display(),
                 note.get_activity_display(),

@@ -4,7 +4,7 @@
   if (!window.HTMLDialogElement?.prototype.showModal) return;
   const pad = n => String(n).padStart(2, "0");
   const localTime = new Intl.DateTimeFormat("ru-RU", {
-    timeZone: "Asia/Yekaterinburg", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    timeZone: document.body.dataset.inputZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23"
   });
   const dialog = document.createElement("dialog");
   dialog.id = "clock-picker";

@@ -1,7 +1,8 @@
 """Opt-in daily and weekly messages, sent by the existing minute worker."""
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from html import escape
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Q
@@ -23,42 +24,49 @@ KINDS = {
 }
 
 
+def due_time(day, when, zone):
+    # First occurrence only. Round-trip to exclude nonexistent wall times.
+    if when is None:
+        return None
+    wall = datetime.combine(day, when)
+    at = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
+    return at if at.astimezone(zone).replace(tzinfo=None) == wall else None
+
+
 def enqueue(now):
-    current = timezone.localtime(now)
-    start = current - GRACE
-    # A summary belongs to its local date. Do not send yesterday's plan after midnight.
-    lower = start.time() if start.date() == current.date() else time.min
-    window = Q()
+    now = now.astimezone(UTC)
+    enabled = Q()
     for kind in KINDS:
-        window |= Q(**{kind + "_time__range": (lower, current.time())})
-    eligible = TelegramAccount.objects.filter(
-        window,
-        user__is_active=True,
-        blocked=False,
-        enabled_since__lte=now,
-        subscriptions__isnull=False,
-    ).distinct()
+        enabled |= Q(**{kind + "_time__isnull": False})
+    eligible = (
+        TelegramAccount.objects.filter(
+            enabled,
+            user__is_active=True,
+            blocked=False,
+            enabled_since__lte=now,
+            subscriptions__isnull=False,
+        )
+        .select_related("user__time_preference")
+        .distinct()
+    )
     jobs = []
-    for account in eligible:
+    for account in eligible.iterator():
+        zone = ZoneInfo(account.zone)
+        day = now.astimezone(zone).date()
         for kind in KINDS:
-            when = getattr(account, kind + "_time")
-            if not when or (kind == "weekly" and current.weekday() != 0):
+            if kind == "weekly" and day.weekday() != 0:
                 continue
-            at = timezone.make_aware(datetime.combine(current.date(), when))
-            if max(start, account.enabled_since) <= at <= current:
-                jobs.append(
-                    Digest(
-                        account=account,
-                        kind=kind,
-                        day=current.date(),
-                        due_at=at,
-                        next_try=at,
-                    )
-                )
+            at = due_time(day, getattr(account, kind + "_time"), zone)
+            if at and max(now - GRACE, account.enabled_since) <= at <= now:
+                jobs.append(Digest(account=account, kind=kind, day=day, due_at=at, next_try=at))
     if jobs:
-        known = set(Digest.objects.filter(day=current.date()).values_list("account_id", "kind"))
+        known = set(
+            Digest.objects.filter(day__in={job.day for job in jobs}).values_list(
+                "account_id", "kind", "day"
+            )
+        )
         Digest.objects.bulk_create(
-            [job for job in jobs if (job.account_id, job.kind) not in known],
+            [job for job in jobs if (job.account_id, job.kind, job.day) not in known],
             ignore_conflicts=True,
         )
 
@@ -107,6 +115,11 @@ def statistics(rows, weekly, now):
 
 
 def content(job, now):
+    with timezone.override(job.account.zone):
+        return _content(job, now)
+
+
+def _content(job, now):
     account, day, kind = job.account, job.day, job.kind
     pets = accounts.active_pets(account).filter(
         subscriptions__in=account.subscriptions.filter(started_at__lte=job.due_at)
@@ -114,7 +127,7 @@ def content(job, now):
     title = KINDS[kind][0]
     if kind == "ending":
         lines = (
-            f"{escape(course.pet.name)} · {escape(course.title)} — {course.end_date:%d.%m.%Y}"
+            f"{escape(course.pet.name)} · {escape(course.title)} — {course.end_date:%d.%m.%Y} ({course.schedule_zone})"
             for course in ending_courses(pets, day)
         )
     else:
@@ -140,7 +153,7 @@ def content(job, now):
         period = f"{start:%d.%m} – {day - timedelta(days=1):%d.%m}" if weekly else f"{day:%d.%m}"
         title += " · " + period
         lines = statistics(rows, weekly, now)
-    result = [f"<b>{title}</b>"]
+    result = [f"<b>{title}</b> · {account.zone}"]
     length = len(result[0])
     for line in lines:
         length += messages.visible_length(line) + 1
@@ -157,7 +170,7 @@ def content(job, now):
 def claim(pk, now):
     job = (
         Digest.objects.select_for_update()
-        .select_related("account__user")
+        .select_related("account__user__time_preference")
         .filter(
             pk=pk,
             state=Reminder.State.PENDING,
@@ -168,14 +181,21 @@ def claim(pk, now):
     if not job:
         return None
     account = job.account
+    zone = ZoneInfo(account.zone)
+    due = due_time(job.day, getattr(account, job.kind + "_time"), zone)
+    if due != job.due_at and not job.attempts:
+        # A new zone can move this day's summary later. Release only keys for
+        # which no worker could have contacted Telegram.
+        job.delete()
+        return None
     if (
         not account.enabled_since
         or account.enabled_since > job.due_at
         or not account.user.is_active
         or account.blocked
-        or getattr(account, job.kind + "_time") != timezone.localtime(job.due_at).time()
+        or due != job.due_at
         or job.due_at < now - GRACE
-        or job.day != timezone.localdate(now)
+        or job.day != timezone.localdate(now, zone)
     ):
         job.state = Reminder.State.FINISHED
         job.save(update_fields=["state"])
@@ -187,7 +207,7 @@ def claim(pk, now):
 
 
 def deliver(pk):
-    now = timezone.now()
+    now = timezone.now().astimezone(UTC)
     job = claim(pk, now)
     if not job:
         return
@@ -196,7 +216,15 @@ def deliver(pk):
     if not payload:
         claimed.update(state=Reminder.State.FINISHED)
         return
-    if not claimed.exists():
+    live = claimed.select_related("account__user__time_preference").first()
+    if not live:
+        return
+    if live.account.zone != job.account.zone:
+        # The clock changed while rendering. No send has started in this lease.
+        if job.attempts == 1:
+            claimed.delete()
+        else:
+            claimed.update(state=Reminder.State.FINISHED)
         return
     try:
         telegram.send(job.account.chat_id, *payload)
@@ -222,4 +250,4 @@ def dispatch(now, limit):
     ready = Digest.objects.filter(state=Reminder.State.PENDING, next_try__lte=now)
     for pk in list(ready.order_by("next_try", "pk").values_list("pk", flat=True)[:limit]):
         deliver(pk)
-    Digest.objects.filter(day__lt=timezone.localdate(now) - timedelta(days=7)).delete()
+    Digest.objects.filter(day__lt=now.astimezone(UTC).date() - timedelta(days=8)).delete()

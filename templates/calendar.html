@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+  <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone }}</a>
   {{ form.course_options|json_script:"calendar-courses" }}
   {% if month %}{% include 'month.html' %}{% else %}
   <header>

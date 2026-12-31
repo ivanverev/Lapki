@@ -18,7 +18,7 @@ class HistoryAdmin(admin.ModelAdmin):
 
 @admin.register(Course)
 class CourseAdmin(HistoryAdmin):
-    list_display = ("title", "pet", "start_date", "end_date", "deleted_at")
+    list_display = ("title", "pet", "start_date", "end_date", "schedule_zone", "deleted_at")
     search_fields = ("title", "pet__name")
 
 

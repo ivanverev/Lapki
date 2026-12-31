@@ -19,13 +19,14 @@
       <hr>
       {% if publication_error %}
         <p class="notice skipped" role="alert">{{ publication_error }}</p>
-        <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
+        {% if owner and not rx.published_at %}<a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>{% endif %}
       {% else %}
         <h2>Приёмов по графику — {{ preview.count }}</h2>
         <div>
-          Первый · {{ preview.first|date:"d.m.Y H:i" }}
+          <small>В календаре · {{ request.view_zone }}</small><br>
+          Первый · {{ preview.first|date:"d.m.Y H:i" }}{{ preview.first|offset_hint }}
           <br>
-          Последний · {{ preview.last|date:"d.m.Y H:i" }}
+          Последний · {{ preview.last|date:"d.m.Y H:i" }}{{ preview.last|offset_hint }}
         </div>
       {% endif %}
       {% if preview_version %}
@@ -46,8 +47,8 @@
                   <h3>{% if match.possible %}Возможное совпадение по названию{% else %}Одна карточка препарата{% endif %}</h3>
                   {% if match.possible %}<p>Хотя бы одно название указано без карточки каталога.</p>{% endif %}
                   <strong>Совпадений — {{ match.count }}</strong><br>
-                  Первое совпадение · {{ match.first|date:"d.m.Y H:i" }}
-                  {% if match.count > 1 %}<br>Последнее · {{ match.last|date:"d.m.Y H:i" }}{% endif %}
+                  Первое совпадение · {{ match.first|date:"d.m.Y H:i" }}{{ match.first|offset_hint }}
+                  {% if match.count > 1 %}<br>Последнее · {{ match.last|date:"d.m.Y H:i" }}{{ match.last|offset_hint }}{% endif %}
                 </div>
                 <div class="row g-3">
                   <div class="col-sm-6">
@@ -55,7 +56,7 @@
                     <div>{{ match.other.course.title }}</div>
                     <a href="{% url 'rx' match.other.pk %}">{{ match.other.medicine_name }}</a>
                     <div>Доза · <strong>{{ match.other.dose_text }}</strong></div>
-                    <small>{{ match.other.start_date|date:"d.m.Y" }} – {{ match.other.end_date|date:"d.m.Y" }}</small>
+                    <small>{{ match.other.start_date|date:"d.m.Y" }} – {{ match.other.end_date|date:"d.m.Y" }} · {{ match.other.course.schedule_zone }}</small>
                   </div>
                   <div class="col-sm-6">
                     <strong>Черновик</strong>
@@ -80,9 +81,9 @@
             <a class="btn" href="{% url 'edit_rx' rx.pk %}">Изменить</a>
           </div>
         </form>
-      {% elif rx.published_at %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ rx.start_date|date:'Y-m-d' }}">Открыть курс в календаре →</a>
+      {% elif rx.published_at %}<a href="{% url 'calendar' %}?course={{ rx.course_id }}&amp;date={{ preview.first|date:'Y-m-d' }}">Открыть курс в календаре →</a>
         {% if not rx.closed_at %}<a href="{% url 'reminders' %}">{% include "bell.html" %} Настроить напоминания в Telegram</a>{% endif %}
-        {% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}. Прошедшие приёмы сохранены.</small>
+        {% if rx.closed_at %}<small>Закрыто {{ rx.closed_at|date:"d.m.Y H:i" }}{{ rx.closed_at|offset_hint }}. Прошедшие приёмы сохранены.</small>
         {% elif owner %}
           <details>
             <summary>Закрыть назначение</summary>

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static tz %}
 {% block styles %}
   {% if printing %}
     <noscript><style>#print { display: none }</style></noscript>
   {% elif start %}
     <link rel="stylesheet" href="{% static 'export.css' %}?v=2">
-    <script defer src="{% static 'export.js' %}?v=2"></script>
+    <script defer src="{% static 'export.js' %}?v=3"></script>
   {% endif %}
 {% endblock %}
 {% block content %}
@@ -29,6 +29,7 @@
     </form>
   {% endif %}
 {% if start %}
+  {% timezone report_zone %}
   {% if not printing %}
     <p id="report-stale" role="status" hidden>
       <strong>Отчёт на экране устарел.</strong> Файл и версия для печати будут сформированы по новым фильтрам.
@@ -37,11 +38,12 @@
       <p class="notice no-print">После изменения фильтров на экране остаётся прежний отчёт до нажатия «Сформировать». Скачивание и печать используют значения из формы.</p>
     </noscript>
   {% endif %}
-  <header class="report-heading" data-start="{{ start|date:'Y-m-d' }}" data-end="{{ end|date:'Y-m-d' }}" data-course="{{ course.pk|default:'' }}">
+  <header class="report-heading" data-zone="{{ report_zone }}" data-start="{{ start|date:'Y-m-d' }}" data-end="{{ end|date:'Y-m-d' }}" data-course="{{ course.pk|default:'' }}">
     <div>
       <h2>{{ pet }} · {{ pet.get_species_display }}{% if pet.breed %}, {{ pet.breed }}{% endif %}</h2>
       <div>{{ start|date:"d.m.Y" }} – {{ end|date:"d.m.Y" }} · {% if course %}{{ course.title }}{% else %}Все курсы{% endif %}</div>
-      <small>Данные на <time datetime="{{ as_of|date:'c' }}">{{ as_of|date:"d.m.Y H:i:s" }}</time> · Время Екатеринбурга</small>
+      <small>Данные на <time datetime="{{ as_of|date:'c' }}">{{ as_of|date:"d.m.Y H:i:s" }}{{ as_of|offset_hint }}</time> · {{ report_zone }}</small>
+      {% if not printing %}<a class="d-block no-print" id="report-link" href="{{ report_url }}">Ссылка на отчёт с этими фильтрами</a>{% endif %}
     </div>
     {% if not printing %}
       <div class="actions no-print">
@@ -98,7 +100,7 @@
   </p>
   {% if missed_courses %}
     <p class="no-print">
-      Курсы с пропусками за период · {% for c in missed_courses %}<a href="?start_date={{ start|date:'Y-m-d' }}&amp;end_date={{ end|date:'Y-m-d' }}&amp;course={{ c.pk }}">{{ c.title }}</a> {% endfor %}
+      Курсы с пропусками за период · {% for c in missed_courses %}<a href="?start_date={{ start|date:'Y-m-d' }}&amp;end_date={{ end|date:'Y-m-d' }}&amp;course={{ c.pk }}&amp;report_zone={{ report_zone|urlencode:'' }}">{{ c.title }}</a> {% endfor %}
     </p>
   {% endif %}
   {% if by_medicine %}
@@ -125,9 +127,9 @@
     <h2>Назначения</h2>
     {% for r in prescriptions %}
       <article class="rx-note">
-        <strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{% endif %}
+        <strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{{ r.closed_at|offset_hint }}{% endif %}
         <div class="multiline">{{ r.directions }}</div>
-        <small>{% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
+        <small>График · {{ r.course.schedule_zone }} · {% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
       </article>
     {% empty %}
       <p>За этот период назначений нет.</p>
@@ -140,12 +142,12 @@
       <h3>{{ day|date:"j E Y" }}</h3>
       {% for e in items %}
         <article>
-          <time>{{ e.at|date:"H:i" }}</time>
+          <time>{{ e.at|date:"H:i" }}{{ e.at|offset_hint }}</time>
           <div>
           {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.state }}">{{ e.label }}</span>
           {% if e.row.actual_at %}
             <div>
-              Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }}{% if not e.problem %} · Отклонение {{ e.delay|floatformat:"-1" }} мин{% endif %}
+              Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }}{{ e.row.actual_at|offset_hint }}{% if not e.problem %} · Отклонение {{ e.delay|floatformat:"-1" }} мин{% endif %}
             </div>
           {% endif %}
           {% if e.problem %}
@@ -156,7 +158,7 @@
           {% if e.row.marked_by or e.row.revision and not printing %}
             <small>
               {% if e.row.marked_by %}
-                {% if e.row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}
+                {% if e.row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ e.row.marked_by }} · {{ e.row.marked_at|date:"d.m.Y H:i" }}{{ e.row.marked_at|offset_hint }}
               {% endif %}
               {% if e.row.revision and not printing %}
                 <a class="no-print" href="{% url 'intake' e.row.pk %}?back={{ request.get_full_path|urlencode:'' }}">История исправлений</a>
@@ -171,5 +173,6 @@
 {% empty %}
   <p class="empty">За выбранный период записей нет.</p>
 {% endfor %}
+  {% endtimezone %}
 {% endif %}
 {% endblock %}

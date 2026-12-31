@@ -11,6 +11,15 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
+from .zones import BIRTH_ZONE, LEGACY_ZONE, birthday_today, validate_zone
+
+
+class TimePreference(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="time_preference"
+    )
+    zone = models.CharField(max_length=64, default=LEGACY_ZONE, validators=[validate_zone])
+
 
 def age_unit(number, forms):
     last = number % 10
@@ -96,9 +105,7 @@ class Pet(RevisionedModel):
         "Дата рождения",
         blank=True,
         null=True,
-        validators=[
-            MaxValueValidator(timezone.localdate, "Дата рождения не может быть в будущем.")
-        ],
+        validators=[MaxValueValidator(birthday_today, "Дата рождения не может быть в будущем.")],
     )
     sex = models.CharField(
         "Пол", max_length=6, blank=True, choices=[("male", "Самец"), ("female", "Самка")]
@@ -143,7 +150,7 @@ class Pet(RevisionedModel):
         # Only current taken marks have actual_at. Include archived courses too.
         first = self.courses.aggregate(at=models.Min("prescriptions__intakes__actual_at"))["at"]
         if first:
-            day = timezone.localdate(first, timezone.get_default_timezone())
+            day = timezone.localdate(first, BIRTH_ZONE)
             if value > day:
                 raise ValidationError(
                     f"Дата рождения позже первого приёма ({day:%d.%m.%Y}). "
@@ -158,7 +165,7 @@ class Pet(RevisionedModel):
 
     @property
     def age(self):
-        return self.age_on(timezone.localdate())
+        return self.age_on(birthday_today())
 
     def age_on(self, today):
         birthday = self.birth_date

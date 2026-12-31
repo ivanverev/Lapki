@@ -3,7 +3,7 @@ import sqlite3
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from itertools import batched, islice
 from unicodedata import normalize
@@ -18,15 +18,16 @@ from django.utils import timezone
 
 from medications.models import folded
 from pets.models import Pet
+from pets.zones import BIRTH_ZONE, midnight, wall_time
 
 from ..models import Intake, IntakeCorrection, Prescription
 
 
-def midnight(day):
-    return timezone.make_aware(datetime.combine(day, time.min))
+def source_zone(rx):
+    return rx.course.zone if rx.course_id else timezone.get_default_timezone()
 
 
-def events(start, end, slots):
+def events(start, end, slots, zone=None):
     by_day = defaultdict(list)
     for day, hour in sorted(slots):
         by_day[day].append(hour)
@@ -35,23 +36,13 @@ def events(start, end, slots):
     for i in range((end - start).days + 1):
         date = start + timedelta(days=i)
         for hour in by_day[date.weekday()]:
-            yield wall_time(date, hour)
-
-
-def wall_time(day, hour):
-    at = timezone.make_aware(datetime.combine(day, hour))
-    if at.utcoffset() != at.replace(fold=1).utcoffset():
-        raise ValidationError(
-            f"Из-за перевода часов время {at:%d.%m.%Y %H:%M} пропущено или "
-            "повторяется. Выберите другое время в черновике."
-        )
-    return at
+            yield wall_time(date, hour, zone)
 
 
 def hourly_range(rx, hour):
     # Keep elapsed hours constant across midnight and historical offset changes.
-    first = wall_time(rx.start_date, hour).astimezone(UTC)
-    stop = midnight(rx.end_date + timedelta(days=1)).astimezone(UTC)
+    first = wall_time(rx.start_date, hour, source_zone(rx)).astimezone(UTC)
+    stop = midnight(rx.end_date + timedelta(days=1), source_zone(rx)).astimezone(UTC)
     step = timedelta(hours=rx.interval)
     count = (stop - first - timedelta(microseconds=1)) // step + 1
     return first, step, count
@@ -73,7 +64,7 @@ def cycle_lengths(rx):
 
 def planned_events(rx, pairs):
     if rx.schedule in (Prescription.Schedule.WEEKLY, Prescription.Schedule.SPLIT):
-        yield from events(rx.start_date, rx.end_date, pairs)
+        yield from events(rx.start_date, rx.end_date, pairs, source_zone(rx))
         return
     hours = sorted({t for _, t in pairs})
     if not hours:
@@ -81,14 +72,14 @@ def planned_events(rx, pairs):
     if rx.schedule == Prescription.Schedule.HOURS:
         first, step, count = hourly_range(rx, hours[0])
         for i in range(count):
-            yield timezone.localtime(first + step * i)
+            yield timezone.localtime(first + step * i, source_zone(rx))
         return
     active, cycle = cycle_lengths(rx)
     length = (rx.end_date - rx.start_date).days + 1
     for start in range(0, length, cycle):
         for offset in range(start, min(start + active, length)):
             for hour in hours:
-                yield wall_time(rx.start_date + timedelta(days=offset), hour)
+                yield wall_time(rx.start_date + timedelta(days=offset), hour, source_zone(rx))
 
 
 def slot_pairs(rx):
@@ -99,6 +90,7 @@ def course_data(course):
     return (
         course.pk,
         course.title,
+        course.schedule_zone,
         course.start_date,
         course.end_date,
         course.pet_id,
@@ -148,16 +140,16 @@ def summary(rx, pairs=None):
             first, step, count = hourly_range(rx, hours[0])
             return {
                 "count": count,
-                "first": timezone.localtime(first),
-                "last": timezone.localtime(first + (count - 1) * step),
+                "first": timezone.localtime(first, source_zone(rx)),
+                "last": timezone.localtime(first + (count - 1) * step, source_zone(rx)),
             }
         active, cycle = cycle_lengths(rx)
         cycles, remainder = divmod(days, cycle)
         last_day = start + timedelta(days=cycles * cycle + min(remainder, active - 1))
         return {
             "count": (cycles * active + min(remainder + 1, active)) * len(hours),
-            "first": timezone.make_aware(datetime.combine(start, hours[0])),
-            "last": timezone.make_aware(datetime.combine(last_day, hours[-1])),
+            "first": wall_time(start, hours[0], source_zone(rx)),
+            "last": wall_time(last_day, hours[-1], source_zone(rx)),
         }
     weekday = start.weekday()
     count = 0
@@ -176,8 +168,10 @@ def summary(rx, pairs=None):
             last = last_at
     return {
         "count": count,
-        "first": timezone.make_aware(first) if first is not None else None,
-        "last": timezone.make_aware(last) if last is not None else None,
+        "first": wall_time(first.date(), first.time(), source_zone(rx))
+        if first is not None
+        else None,
+        "last": wall_time(last.date(), last.time(), source_zone(rx)) if last is not None else None,
     }
 
 
@@ -340,8 +334,8 @@ def actual_time_error(actual_at, birth_date, now):
         return "Укажите фактическое время приёма."
     if actual_at > now:
         return "Указано фактическое время в будущем."
-    if birth_date and timezone.localdate(actual_at, timezone.get_default_timezone()) < birth_date:
-        return f"Время приёма раньше даты рождения питомца ({birth_date:%d.%m.%Y})."
+    if birth_date and timezone.localdate(actual_at, BIRTH_ZONE) < birth_date:
+        return f"Время приёма раньше даты рождения питомца ({birth_date:%d.%m.%Y}, {BIRTH_ZONE})."
     return ""
 
 
@@ -361,11 +355,11 @@ class TimeConfirmationRequired(ValidationError):
         self.token = token
 
         def display(value):
-            local = timezone.localtime(value, timezone.get_default_timezone())
-            return f"{local:%d.%m.%Y} {local.time().isoformat()}"
+            local = timezone.localtime(value)
+            return f"{local:%d.%m.%Y} {local.time().isoformat()} UTC{local:%z}"
 
         super().__init__(
-            f"По плану {display(planned)}, фактически {display(actual)} (Екатеринбург). "
+            f"По плану {display(planned)}, фактически {display(actual)} ({timezone.get_current_timezone_name()}). "
             "Разница не меньше суток. Проверьте, нет ли опечатки в дате."
         )
 

@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -5,6 +7,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from pets.models import Pet
+from pets.zones import LEGACY_ZONE, validate_zone
 
 DAYS = list(
     enumerate(["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"])
@@ -12,6 +15,14 @@ DAYS = list(
 
 
 class Course(models.Model):
+    schedule_zone = models.CharField(
+        "Часовой пояс графика", max_length=64, default=LEGACY_ZONE, validators=[validate_zone]
+    )
+
+    @property
+    def zone(self):
+        return ZoneInfo(self.schedule_zone)
+
     submission_id = models.UUIDField(null=True, editable=False)
     pet = models.ForeignKey(Pet, on_delete=models.CASCADE, related_name="courses")
     deleted_at = models.DateTimeField("Удалён", null=True, editable=False)
@@ -30,7 +41,7 @@ class Course(models.Model):
 
     @property
     def period_state(self):
-        return self.period_state_on(timezone.localdate())
+        return self.period_state_on(timezone.localdate(timezone=self.zone))
 
     def period_state_on(self, today):
         if self.start_date > today:

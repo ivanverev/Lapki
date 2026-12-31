@@ -129,6 +129,51 @@ class ReportBrowserTests(StaticLiveServerTestCase):
         self.check_preview(page)
         self.assertTrue(page.locator("#report-stale").is_hidden())
 
+    def test_personal_setting_and_course_clock_are_independent(self):
+        page = self.open_report()
+        page.locator("footer a").click()
+        page.locator("#id_zone").select_option("Europe/Moscow")
+        page.locator("form button[data-save]").click()
+        page.wait_for_url(self.live_server_url + "/")
+        self.assertEqual(page.locator("body").get_attribute("data-zone"), "Europe/Moscow")
+        page.goto(self.live_server_url + reverse("new_rx", args=[self.course.pk]))
+        self.assertEqual(
+            page.locator("body").get_attribute("data-input-zone"), "Asia/Yekaterinburg"
+        )
+        page.clock.set_fixed_time("2026-12-20T19:05:00Z")
+        page.locator("#slots .clock-field button").first.click()
+        page.locator("#clock-picker").get_by_text("Сейчас").click()
+        page.locator("#clock-picker").get_by_text("Готово").click()
+        self.assertEqual(page.locator("#id_slots-0-local_time").input_value(), "00:05")
+        page.goto(self.live_server_url + reverse("observe", args=[self.pet.pk]))
+        page.locator(".clock-field button").first.click()
+        page.locator("#clock-picker").get_by_text("Сейчас").click()
+        page.locator("#clock-picker").get_by_text("Готово").click()
+        self.assertEqual(page.locator(".clock-field input").first.input_value(), "22:05")
+
+    def test_report_timezone_is_a_filter_for_preview_csv_and_print(self):
+        page = self.open_report()
+        page.locator("#id_report_zone").select_option("Europe/Moscow")
+        self.assertTrue(page.locator("#report-stale").is_visible())
+        self.select_day(page)
+        with self.download(page, "csv").open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter=";"))
+        self.assertEqual(
+            [r["План"] for r in rows if r["Тип"] == "Приём"],
+            [f"{self.day} 21:59:59", f"{self.day} 22:00:00"],
+        )
+        page.wait_for_url(self.url + "?**")
+        self.assertEqual(
+            page.locator(".report-heading").get_attribute("data-zone"), "Europe/Moscow"
+        )
+        self.assertTrue(page.locator("#report-stale").is_hidden())
+        page.locator("#report-print").click()
+        page.wait_for_url("**/print/?**")
+        self.assertIn("Europe/Moscow", page.locator(".report-heading").inner_text())
+        self.assertEqual(
+            page.locator(".journal time").all_inner_texts(), ["21:59", "21:59", "22:00", "22:00"]
+        )
+
     def test_documents_and_workbook_use_edited_filters(self):
         page = self.open_report()
         for fmt in ("pdf", "docx", "xlsx"):

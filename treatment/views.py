@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from hashlib import sha256
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -18,6 +19,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from pets.models import Pet
 from pets.queries import visible_pets
+from pets.zones import ZONES
 
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm, UndoMarkForm
 from .models import STATUS_LABELS, Course, Intake, IntakeCorrection
@@ -75,6 +77,7 @@ def intake_snapshot(row, user):
     problem = recorded_time_error(row, timezone.now())
     snapshot = {
         "viewer": user.pk,
+        "zone": timezone.get_current_timezone_name(),
         "status": row.status,
         "state": state,
         "label": INVALID_LABEL if problem else STATUS_LABELS[state],
@@ -268,8 +271,10 @@ def correction_log(request, pk):
 
 
 def report_params(request):
-    today = timezone.localdate()
+    zone = request.GET.get("report_zone", request.view_zone)
+    today = timezone.localdate(timezone=ZoneInfo(zone) if zone in ZONES else None)
     return {
+        "report_zone": zone,
         "start_date": request.GET.get("start_date", (today - timedelta(days=29)).isoformat()),
         "end_date": request.GET.get("end_date", today.isoformat()),
         "course": request.GET.get("course", ""),
@@ -309,7 +314,9 @@ def export(request, pk, extension):
             response = report_page(request, pet, form, params, data)
             response.status_code = 400
             return response
-        error = form.errors.get("course", ["Проверьте период и выбранный курс."])[0]
+        error = form.errors.get(
+            "report_zone", form.errors.get("course", ["Проверьте период и выбранный курс."])
+        )[0]
         return JsonResponse({"error": error}, status=400)
     return download(summarize(data), extension)
 
@@ -329,7 +336,9 @@ def report_page(request, pet, form, params, data, *, printing=False):
         "animals": data.animals if data else visible_pets(request.user),
         "printing": printing,
         "form": form,
-        "switch_query": urlencode({k: params[k] for k in ("start_date", "end_date")}),
+        "switch_query": urlencode(
+            {k: params[k] for k in ("start_date", "end_date", "report_zone")}
+        ),
         "report_url": reverse("report", args=[pet.pk], query=params),
     }
     if data is not None:

@@ -17,14 +17,16 @@
   function update() {
     const params = filters();
     stale.hidden = params.get("start_date") === applied.start &&
-      params.get("end_date") === applied.end && params.get("course") === applied.course;
+      params.get("end_date") === applied.end && params.get("course") === applied.course &&
+      params.get("report_zone") === applied.zone;
+    document.getElementById("report-link").search = params;
     printLabel.textContent = stale.hidden ? "Версия для печати" : "Обновить для печати";
     if (pending) menu.setAttribute("aria-busy", "true");
     else menu.removeAttribute("aria-busy");
     label.textContent = pending ? "Формируем файл…" :
       stale.hidden ? "Скачать отчёт" : "Обновить и скачать";
 
-    // A course belongs to just one pet. Carry only the dates to another pet.
+    // A course belongs to just one pet. Carry the dates and zone to another pet.
     params.delete("course");
     for (const link of pets.querySelectorAll("a:not(.selected)")) link.search = params;
   }

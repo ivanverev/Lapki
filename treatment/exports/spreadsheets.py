@@ -4,7 +4,7 @@ from io import TextIOWrapper
 
 import xlsxwriter
 
-from .data import HISTORY, MEDICINES, NOTES, local, schedule_text
+from .data import HISTORY, MEDICINES, NOTES, schedule_text
 
 
 def csv_file(data, stream):
@@ -15,12 +15,29 @@ def csv_file(data, stream):
 
     text = TextIOWrapper(stream, encoding="utf-8-sig", newline="")
     writer = csv.writer(text, delimiter=";")
-    writer.writerow(["Питомец", "Тип", *HISTORY, "Выполнение по препарату, %", *NOTES])
+    writer.writerow(
+        [
+            "Питомец",
+            "Тип",
+            *HISTORY,
+            "Выполнение по препарату, %",
+            *NOTES,
+            f"Часовой пояс ({data.zone})",
+        ]
+    )
     for row in data.history(with_progress=True):
-        writer.writerow([safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES))])
+        writer.writerow(
+            [safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES)), str(data.zone)]
+        )
     for row in data.notes():
         writer.writerow(
-            [safe(data.pet.name), "Дневник", *([""] * (len(HISTORY) + 1)), *map(safe, row)]
+            [
+                safe(data.pet.name),
+                "Дневник",
+                *([""] * (len(HISTORY) + 1)),
+                *map(safe, row),
+                str(data.zone),
+            ]
         )
     text.detach()
 
@@ -64,15 +81,16 @@ def xlsx_file(data, stream):
         sheet("Общая информация", ["Лапки", "Значение"], [37, 58], data.overview())
         sheet(
             "Курсы лечения",
-            ["Курс", "С", "По", "Дней", "Статус"],
-            [38, 17, 17, 14, 28],
+            ["Курс", "С", "По", "Дней", "Статус", "Пояс графика"],
+            [38, 17, 17, 14, 28, 32],
             (
                 (
                     c.title,
                     c.start_date,
                     c.end_date,
                     (c.end_date - c.start_date).days + 1,
-                    c.period_state_on(data.created.date()),
+                    data.course_state(c),
+                    c.schedule_zone,
                 )
                 for c in data.courses.values()
             ),
@@ -91,7 +109,7 @@ def xlsx_file(data, stream):
                     schedule_text(rx),
                     rx.directions,
                     rx.state,
-                    local(rx.closed_at),
+                    data.local(rx.closed_at),
                 )
                 for rx in data.prescriptions
             ),
@@ -119,7 +137,7 @@ def xlsx_file(data, stream):
             ["Дата и время", "Вес, кг"],
             [24, 16],
             (
-                (local(n.observed_at), n.weight_kg)
+                (data.wall_clock(n.observed_at), n.weight_kg)
                 for n in data.report["notes"]
                 if n.weight_kg is not None
             ),

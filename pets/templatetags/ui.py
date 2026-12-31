@@ -2,7 +2,10 @@ from django import template
 from django.templatetags.static import static
 from django.utils.html import format_html
 
+from pets.zones import offset_hint
+
 register = template.Library()
+register.filter("offset_hint", offset_hint)
 
 
 @register.simple_tag

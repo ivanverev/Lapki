@@ -10,6 +10,7 @@ from django.utils import timezone
 from medications.models import Medication
 from pets.forms import SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
+from pets.zones import ZONE_CHOICES
 
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
@@ -17,11 +18,11 @@ from .services.schedule import (
     TimeConfirmationRequired,
     actual_time_error,
     course_version,
+    planned_events,
     preview_version,
     publication_error,
     slot_pairs,
     summary,
-    wall_time,
 )
 
 
@@ -67,9 +68,15 @@ class ScheduleEditForm(SaveOnceForm):
 
 
 class CourseForm(ScheduleEditForm):
+    schedule_zone = forms.ChoiceField(
+        label="Часовой пояс графика",
+        choices=ZONE_CHOICES,
+        help_text="Все даты и часы назначений этого курса вводятся в выбранном поясе. После сохранения он фиксируется.",
+    )
+
     class Meta:
         model = Course
-        fields = ["title", "start_date", "end_date"]
+        fields = ["title", "schedule_zone", "start_date", "end_date"]
         widgets = {"start_date": date_input(), "end_date": date_input()}
 
     @staticmethod
@@ -86,7 +93,11 @@ class CourseForm(ScheduleEditForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if not self.instance.pk:
+            if self.is_bound and "schedule_zone" not in self.data:
+                self.data = self.data.copy()
+                self.data["schedule_zone"] = self.instance.schedule_zone
             return
+        self.fields["schedule_zone"].disabled = True
         self.bounds = self.limits(self.instance)
         version = self.initial["edit_version"] = course_version(self.instance, self.bounds)
         # A newly published schedule must not hide the dates entered before
@@ -151,9 +162,9 @@ class PrescriptionForm(ScheduleEditForm):
             self.initial["edit_version"] = self.version(self.instance)
         else:
             self.initial["schedule"] = Prescription.Schedule.DAILY
-        self.fields["schedule"].help_text = (
-            f"До {settings.MAX_INTAKES_PER_PRESCRIPTION} приёмов на одно назначение."
-        )
+        self.fields[
+            "schedule"
+        ].help_text = f"До {settings.MAX_INTAKES_PER_PRESCRIPTION} приёмов на одно назначение."
         if self.data.get("schedule") == Prescription.Schedule.ONCE:
             self.fields["end_date"].required = False
         for key in ("interval", "active_days", "break_days"):
@@ -307,7 +318,10 @@ def valid_draft(form, slots):
         if error := publication_error(preview["count"]):
             form.add_error(None, error)
             return False
-        wall_time(first.date(), first.time())
+        # Check interior dates as well, but only after the publication limit.
+        if rx.schedule != Prescription.Schedule.HOURS:
+            for _ in planned_events(rx, slots.pairs):
+                pass
     except ValidationError as error:
         form.add_error(None, error)
         return False
@@ -423,6 +437,7 @@ class CalendarForm(forms.Form):
 
 
 class ReportForm(forms.Form):
+    report_zone = forms.ChoiceField(label="Часовой пояс отчёта", choices=ZONE_CHOICES)
     start_date = forms.DateField(label="С", widget=date_input())
     end_date = forms.DateField(label="По", widget=date_input())
     course = forms.ModelChoiceField(
@@ -444,7 +459,12 @@ class ReportForm(forms.Form):
         """Use the same canonical dates and available courses as the displayed snapshot."""
         form = cls(
             pet=data.pet,
-            initial={"start_date": data.start, "end_date": data.end, "course": data.course},
+            initial={
+                "report_zone": data.report_zone,
+                "start_date": data.start,
+                "end_date": data.end,
+                "course": data.course,
+            },
         )
         field = form.fields["course"]
         field.choices = [("", field.empty_label)] + [

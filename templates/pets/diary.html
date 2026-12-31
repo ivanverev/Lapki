@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+  <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone }}</a>
   <header>
     <div>
       <a class="back" href="{% url 'pet' pet.pk %}">{{ pet }} {% icon 'chevron-right' %}</a>
@@ -30,7 +31,7 @@
     {% for n in notes %}
       <article class="panel">
         <header>
-          <strong>{{ n.observed_at|date:"d E Y, H:i" }} · {{ n.author }}</strong>{% if n.author_id == user.id %}<a href="{% url 'edit_observation' pet.pk n.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}
+          <strong>{{ n.observed_at|date:"d E Y, H:i" }}{{ n.observed_at|offset_hint }} · {{ n.author }}</strong>{% if n.author_id == user.id %}<a href="{% url 'edit_observation' pet.pk n.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}
         </header>
         {% include "pets/note.html" %}
       </article>

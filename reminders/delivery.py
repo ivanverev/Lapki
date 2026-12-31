@@ -170,7 +170,7 @@ def recover(now):
 
 def detailed():
     return Reminder.objects.select_related(
-        "subscription__account__user",
+        "subscription__account__user__time_preference",
         "subscription__access",
         "family_rule__responsible__account__user",
         "family_rule__responsible__access",
@@ -379,10 +379,14 @@ def deliver(pk):
             ):
                 claimed.update(state=Reminder.State.FINISHED)
                 return
+            if live.subscription.account.zone != account.zone:
+                card = messages.card(live)
             result = telegram.send(account.chat_id, *card)
             record_sent(claimed, item, result["message_id"], timezone.now())
         else:
-            telegram.edit(account.chat_id, item.message_id, *messages.receipt(item.intake))
+            with timezone.override(account.zone):
+                receipt = messages.receipt(item.intake)
+            telegram.edit(account.chat_id, item.message_id, *receipt)
             claimed.filter(
                 intake__revision=item.intake.revision, intake__status=item.intake.status
             ).update(state=Reminder.State.FINISHED)

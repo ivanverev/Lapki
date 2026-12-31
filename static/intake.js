@@ -26,9 +26,9 @@
   function unavailable() {
     lock(true);
     retry.hidden = false;
-    const time = lastCheck.toLocaleString("ru-RU", { timeZone: "Asia/Yekaterinburg" });
+    const time = lastCheck.toLocaleString("ru-RU", { timeZone: document.body.dataset.zone });
     announce("Не удалось обновить приём. Последняя проверка — " + time +
-      " (Екатеринбург). Перед сохранением проверьте статус ещё раз.");
+      " (" + document.body.dataset.zone + "). Перед сохранением проверьте статус ещё раз.");
   }
 
   function replaceCard(html, notice) {
@@ -91,6 +91,11 @@
       if (pending !== request) return;
       if (String(data.viewer) !== document.body.dataset.user) {
         denyAccess();
+        return;
+      }
+      if (data.zone !== document.body.dataset.zone) {
+        lock(true);
+        announce("Часовой пояс изменился. Обновите страницу перед сохранением.");
         return;
       }
       if (data.version !== intake.dataset.version) {

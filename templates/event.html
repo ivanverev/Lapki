@@ -1,6 +1,6 @@
 <a class="event"
    data-status="{% if row.time_problem %}invalid{% else %}{{ row.state }}{% endif %}"
-   href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"><time>{{ row.planned_at|date:"H:i" }}</time>
+   href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"><time>{{ row.planned_at|date:"H:i" }}{{ row.planned_at|offset_hint }}</time>
   <span class="tile med">{% icon 'pill' %}</span>
   <div class="event-info">
     <strong>{{ row.prescription }}</strong><small>{{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}{% if row.revision and row.status == "planned" %} · Отметка отменена{% elif row.revision %} · Исправлено{% endif %}</small>

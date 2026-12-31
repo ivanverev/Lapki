@@ -37,6 +37,7 @@
     {% endif %}
     <form class="panel stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
       {% csrf_token %}
+      {% if form.observed_at %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{% endif %}
       {% if schedule_conflict %}<h2>Вы ввели</h2>{% endif %}
       {% if review %}
         {% include "pets/conflict.html" %}
@@ -54,7 +55,7 @@
         {% for field in form.visible_fields %}
           {% if field.name == "schedule" %}
             <h2>График приёма</h2>
-            <small>Перенесите из назначения врача даты, интервалы и время. Время Екатеринбурга.</small>
+            <small>Перенесите из назначения врача даты, интервалы и время. Даты и время вводите в поясе курса · <strong>{{ input_zone }}</strong>.</small>
           {% endif %}
           <div data-field="{{ field.name }}">
             {{ field.as_field_group }}

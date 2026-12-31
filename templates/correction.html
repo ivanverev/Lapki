@@ -2,7 +2,7 @@
   {% if show_intake %}
     <h3>
       <a href="{% url 'intake' change.intake_id %}?back={{ request.get_full_path|urlencode:'' }}">
-        {{ change.intake.prescription }} · {{ change.intake.planned_at|date:"d.m.Y H:i" }} →
+        {{ change.intake.prescription }} · {{ change.intake.planned_at|date:"d.m.Y H:i" }}{{ change.intake.planned_at|offset_hint }} →
       </a>
     </h3>
     <small>{{ change.intake.prescription.course.title }}</small>
@@ -14,9 +14,9 @@
         <span class="badge-state {{ change.previous_status }}">{{ change.get_previous_status_display }}</span>
       </div>
       {% if change.previous_actual_at %}
-        <div>Приём · {{ change.previous_actual_at|date:"d.m.Y H:i" }}</div>
+        <div>Приём · {{ change.previous_actual_at|date:"d.m.Y H:i" }}{{ change.previous_actual_at|offset_hint }}</div>
       {% endif %}
-      <small>{{ change.previous_marked_by }} · {{ change.previous_marked_at|date:"d.m.Y H:i" }}</small>
+      <small>{{ change.previous_marked_by }} · {{ change.previous_marked_at|date:"d.m.Y H:i" }}{{ change.previous_marked_at|offset_hint }}</small>
     </div>
     <div>
       <div class="actions mb-1">
@@ -24,9 +24,9 @@
         <span class="badge-state {% if change.status == 'planned' %}due{% else %}{{ change.status }}{% endif %}">{{ change.get_status_display }}</span>
       </div>
       {% if change.actual_at %}
-        <div>Приём · {{ change.actual_at|date:"d.m.Y H:i" }}</div>
+        <div>Приём · {{ change.actual_at|date:"d.m.Y H:i" }}{{ change.actual_at|offset_hint }}</div>
       {% endif %}
-      <small>{% if change.status == "planned" %}Отмена отметки · {% endif %}{{ change.changed_by }} · {{ change.changed_at|date:"d.m.Y H:i" }}</small>
+      <small>{% if change.status == "planned" %}Отмена отметки · {% endif %}{{ change.changed_by }} · {{ change.changed_at|date:"d.m.Y H:i" }}{{ change.changed_at|offset_hint }}</small>
     </div>
   </div>
   <div class="mt-3">

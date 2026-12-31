@@ -2,6 +2,8 @@ from html import escape, unescape
 
 from django.utils import timezone
 
+from pets.zones import offset_hint
+
 from . import telegram
 
 COMMANDS = {
@@ -95,8 +97,8 @@ def menu(account, names, *, settings=False):
             "На сайте откройте «Напоминания», отметьте питомцев и нажмите «Сохранить выбор»."
         )
     resume = button("🔔 Возобновить напоминания", f"nav:resume:{account.pk}", "success")
+    text += f"\n\nЧасовой пояс · {account.zone}"
     if not settings:
-        text += "\n\nВремя Екатеринбурга (UTC+5)"
         if pets:
             buttons = [[today_button()], [button("💊 Медикаменты питомцев", "nav:medications")]]
         else:
@@ -138,7 +140,7 @@ def menu(account, names, *, settings=False):
 
 def digest_menu(account, kinds):
     lines = [
-        "<b>План и сводки</b> · Екатеринбург",
+        f"<b>План и сводки</b> · {account.zone}",
         "Выберите сообщения для подписанных питомцев. Изменить время можно на сайте.",
         (
             "Недельный отчёт приходит в понедельник. Об окончании курса предупрежу "
@@ -206,7 +208,7 @@ def appointment(row):
     pet = escape(rx.course.pet.name)
     when = timezone.localtime(row.planned_at)
     return (
-        f"🐾 <b>{pet}</b> · {when:%d.%m, %H:%M} (Екатеринбург)\n\n"
+        f"🐾 <b>{pet}</b> · {when:%d.%m, %H:%M}{offset_hint(when)} ({timezone.get_current_timezone_name()})\n\n"
         f"💊 <b>{escape(rx.medicine_name)}</b>\nДоза · {escape(rx.dose_text)}"
     )
 
@@ -218,7 +220,7 @@ def medications(rows):
     for i, rx in enumerate(rows, start=1):
         line = (
             f"<b>{i}. {escape(rx.course.pet.name)}</b> · {escape(rx.medicine_name)}"
-            f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y}"
+            f"\n{escape(rx.dose_text)} · до {rx.end_date:%d.%m.%Y} ({rx.course.schedule_zone})"
         )
         length += 2 + visible_length(line)
         if i > 20 or length > 3700:
@@ -249,13 +251,18 @@ def appointment_links(row):
 
 
 def card(reminder, action=None, repeat_at=None):
+    with timezone.override(reminder.subscription.account.zone):
+        return _card(reminder, action, repeat_at)
+
+
+def _card(reminder, action, repeat_at):
     row = reminder.intake
     title = "Повторное напоминание" if reminder.repeat else "Приём по графику"
     if reminder.family_rule_id:
         primary = escape(reminder.family_rule.responsible.account.user.get_username())
         title = f"Нет отметки · Ответственный — {primary}"
     if repeat_at:
-        title = f"⏰ Повтор в {timezone.localtime(repeat_at):%H:%M} · График не изменён"
+        title = f"⏰ Повтор в {timezone.localtime(repeat_at):%H:%M}{offset_hint(repeat_at)} · График не изменён"
     text = f"<b>{title}</b>\n{appointment(row)}"
     if reminder.family_rule_id:
         text += "\n\nУточните у ответственного, был ли приём. В журнале пока нет отметки."
@@ -298,7 +305,7 @@ def mark_error(row, reason):
 
 def receipt(row):
     if row.status == "taken":
-        result = f"✅ Выполнен · {timezone.localtime(row.actual_at):%d.%m, %H:%M}"
+        result = f"✅ Выполнен · {timezone.localtime(row.actual_at):%d.%m, %H:%M}{offset_hint(row.actual_at)}"
     elif row.status == "skipped":
         result = "Пропущен"
     elif row.status == "cancelled":
@@ -320,12 +327,12 @@ def receipt(row):
 
 
 def today(rows, day):
-    lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · Екатеринбург"]
+    lines = [f"📅 <b>Приёмы на {day:%d.%m}</b> · {timezone.get_current_timezone_name()}"]
     length = visible_length(lines[0])
     for row in rows:
         rx = row.prescription
         line = (
-            f"<b>{timezone.localtime(row.planned_at):%H:%M} · {escape(rx.course.pet.name)}</b>"
+            f"<b>{timezone.localtime(row.planned_at):%H:%M}{offset_hint(row.planned_at)} · {escape(rx.course.pet.name)}</b>"
             f" · {row.label}\n{escape(rx.medicine_name)} · {escape(rx.dose_text)}"
         )
         # The 40th row signals overflow. Reserve room for the morning heading and footer.

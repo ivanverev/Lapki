@@ -10,6 +10,7 @@ from django.utils import formats, timezone
 from PIL import Image, ImageOps
 
 from .models import Observation, Pet
+from .zones import LEGACY_ZONE, birthday_today
 
 
 def datetime_input():
@@ -201,7 +202,12 @@ class PetForm(PetValidationMixin, RevisionForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
+        self.fields["birth_date"].widget.attrs.update(
+            {"max": birthday_today().isoformat(), "data-zone": LEGACY_ZONE}
+        )
+        self.fields[
+            "birth_date"
+        ].help_text = f"Дата рождения сравнивается с датами приёмов в {LEGACY_ZONE}."
         self.fields["species"].choices = Pet.SPECIES
         for key in ("sex", "neuter_status"):
             field = self.fields[key]

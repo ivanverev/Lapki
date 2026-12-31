@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+  <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone }}</a>
   <section class="narrow stack">
     <a class="back" href="{% url 'pet' pet.pk %}">{% icon 'arrow-left' %} {{ pet }}</a>
     <h1>История удалённых курсов</h1>
@@ -7,7 +8,7 @@
     {% for row in page %}
       <a class="panel" href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}">
         <strong>{{ row.prescription }} · {{ row.label }}</strong>
-        <small class="d-block">{{ row.planned_at|date:"d.m.Y H:i" }} · {{ row.prescription.course.title }}</small>
+        <small class="d-block">{{ row.planned_at|date:"d.m.Y H:i" }}{{ row.planned_at|offset_hint }} · {{ row.prescription.course.title }}</small>
       </a>
     {% empty %}
       <p class="empty">Сохранённых отметок пока нет.</p>

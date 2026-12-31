@@ -1,13 +1,16 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from pets.charts import weight_chart
 from pets.models import Observation, Pet
+from pets.zones import BIRTH_ZONE
 
 from ..models import STATUS_LABELS, Course, Intake, Prescription
 from .schedule import midnight, recorded_time_error
@@ -27,6 +30,7 @@ class ReportData:
     start: date
     end: date
     as_of: datetime
+    report_zone: str
 
 
 def time_problems(rows, as_of):
@@ -45,22 +49,30 @@ def count_by_day(elapsed, problems):
     return list(daily.values())
 
 
-def published_prescriptions(courses, start_date, end_date):
+def published_prescriptions(courses, start_date, end_date, event_ids):
     return (
         Prescription.objects.filter(
+            # Source and report dates can be two days apart across the date line.
+            Q(pk__in=event_ids)
+            | Q(
+                start_date__lte=end_date + timedelta(days=2),
+                end_date__gte=start_date - timedelta(days=2),
+            ),
             course__in=courses,
             published_at__isnull=False,
-            start_date__lte=end_date,
-            end_date__gte=start_date,
         )
         .prefetch_related("slots")
         .order_by("course__start_date", "course_id", "start_date", "pk")
     )
 
 
-def get_report_data(pet, start_date, end_date, course=None, *, user=None, with_filters=False):
+def get_report_data(
+    pet, start_date, end_date, course=None, *, user=None, with_filters=False, report_zone=None
+):
     """SQLite BEGIN IMMEDIATE protects these reads. Release it before any calculations."""
-    start, stop = midnight(start_date), midnight(end_date + timedelta(days=1))
+    zone = ZoneInfo(report_zone) if report_zone else timezone.get_current_timezone()
+    start = midnight(start_date, zone).astimezone(UTC)
+    stop = midnight(end_date + timedelta(days=1), zone).astimezone(UTC)
     with transaction.atomic():
         as_of = timezone.now()
         pets = (
@@ -78,13 +90,28 @@ def get_report_data(pet, start_date, end_date, course=None, *, user=None, with_f
                 raise Course.DoesNotExist
             course = by_course[course.pk]
 
-        prescriptions = published_prescriptions(selected, start_date, end_date)
-        by_rx = {rx.pk: rx for rx in prescriptions}
+        # Select saved instants first. Even a change to historical IANA rules
+        # must not hide an intake that appears in the calendar.
         rows = list(
             Intake.objects.filter(
-                prescription__in=prescriptions, planned_at__gte=start, planned_at__lt=stop
+                prescription__course__in=selected,
+                prescription__published_at__isnull=False,
+                planned_at__gte=start,
+                planned_at__lt=stop,
             ).select_related("marked_by")
         )
+        event_ids = {row.prescription_id for row in rows}
+        prescriptions = published_prescriptions(selected, start_date, end_date, event_ids)
+        by_rx = {}
+        for rx in prescriptions:
+            rx.course = by_course[rx.course_id]
+            source = rx.course.zone
+            if rx.pk in event_ids or (
+                start < stop
+                and midnight(rx.start_date, source) < stop
+                and midnight(rx.end_date + timedelta(days=1), source) > start
+            ):
+                by_rx[rx.pk] = rx
         notes = list(
             pet.observations.filter(observed_at__gte=start, observed_at__lt=stop)
             .select_related("author")
@@ -92,13 +119,12 @@ def get_report_data(pet, start_date, end_date, course=None, *, user=None, with_f
         )
 
     # Reuse the same objects (including prefetched slots) throughout the report.
-    for rx in by_rx.values():
-        rx.course = by_course[rx.course_id]
     for row in rows:
         row.prescription = by_rx[row.prescription_id]
     return ReportData(
         pet=pet,
         animals=animals,
+        report_zone=str(zone),
         course=course,
         courses=list(by_course.values()),
         prescriptions=list(by_rx.values()),
@@ -223,11 +249,16 @@ def build_charts(daily, notes):
     return charts
 
 
-def build_report(pet, start_date, end_date, course=None):
-    return summarize(get_report_data(pet, start_date, end_date, course))
+def build_report(pet, start_date, end_date, course=None, *, report_zone=None):
+    return summarize(get_report_data(pet, start_date, end_date, course, report_zone=report_zone))
 
 
 def summarize(data):
+    with timezone.override(data.report_zone):
+        return _summarize(data)
+
+
+def _summarize(data):
     elapsed = [
         row
         for row in data.rows
@@ -243,7 +274,8 @@ def summarize(data):
     )
     return {
         "pet": data.pet,
-        "pet_age": data.pet.age_on(timezone.localdate(data.as_of)),
+        "report_zone": data.report_zone,
+        "pet_age": data.pet.age_on(timezone.localdate(data.as_of, BIRTH_ZONE)),
         "as_of": data.as_of,
         "start": data.start,
         "end": data.end,

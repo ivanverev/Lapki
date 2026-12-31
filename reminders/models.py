@@ -6,6 +6,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from pets.models import Pet, PetAccess
+from pets.zones import user_zone
 from treatment.models import Intake
 
 
@@ -26,6 +27,10 @@ class Pairing(models.Model):
 
 
 class TelegramAccount(models.Model):
+    @property
+    def zone(self):
+        return user_zone(self.user)
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     chat_id = models.PositiveBigIntegerField(unique=True)
     username = models.CharField(max_length=64, blank=True)
@@ -237,7 +242,9 @@ class Digest(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     state = models.CharField(
         max_length=10,
-        choices=[choice for choice in Reminder.State.choices if choice[0] != Reminder.State.EXPIRED],
+        choices=[
+            choice for choice in Reminder.State.choices if choice[0] != Reminder.State.EXPIRED
+        ],
         default=Reminder.State.PENDING,
     )
 

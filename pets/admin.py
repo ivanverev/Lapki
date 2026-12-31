@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .forms import ObservationAdminForm, PetAdminForm
-from .models import Observation, Pet, PetAccess
+from .models import Observation, Pet, PetAccess, TimePreference
 
 
 class RevisionAdmin(admin.ModelAdmin):
@@ -30,3 +30,16 @@ class ObservationAdmin(RevisionAdmin):
     form = ObservationAdminForm
     list_display = ("pet", "author", "observed_at", "weight_kg", "appetite", "activity")
     search_fields = ("pet__name", "author__username", "note")
+
+
+@admin.register(TimePreference)
+class TimePreferenceAdmin(admin.ModelAdmin):
+    list_display = ("user", "zone")
+    search_fields = ("user__username", "zone")
+    readonly_fields = ("user", "zone")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

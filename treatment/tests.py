@@ -598,8 +598,8 @@ class FamilyTests(TestCase):
         self.assertIn("Сверили &lt;дневник&gt;", corrected["html"])
         self.assertNotIn("Исправить отметку", corrected["html"])
         headers = {"X-Intake-Version": corrected["version"]}
-        # Session, user and a single joined intake lookup. No form, history or badge queries.
-        with self.assertNumQueries(3):
+        # Session, user, time preference and a single joined intake lookup. No form, history or badge queries.
+        with self.assertNumQueries(4):
             self.assertNotIn("html", self.client.get(url, headers=headers).json())
         self.c.deleted_at = NOW
         self.c.save(update_fields=["deleted_at"])
@@ -1268,6 +1268,7 @@ class FamilyTests(TestCase):
             reverse("report", args=[self.pet.pk]), {**params, "course": self.c.pk}
         )
         self.assertEqual(response.context["course"], self.c)
+        params["report_zone"] = "Asia/Yekaterinburg"
         switch = reverse("report", args=[other.pk]) + "?" + urlencode(params)
         self.assertContains(response, f'href="{escape(switch)}"')
         switched = self.client.get(switch)

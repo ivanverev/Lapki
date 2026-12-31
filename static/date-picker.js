@@ -24,7 +24,7 @@
   }
   function now() {
     const parts = new Intl.DateTimeFormat("ru-RU", {
-      timeZone: "Asia/Yekaterinburg", year: "numeric", month: "2-digit",
+      timeZone: active?.source.dataset.zone || document.querySelector("#id_report_zone, #id_schedule_zone")?.value || document.body.dataset.inputZone, year: "numeric", month: "2-digit",
       day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
     }).formatToParts(new Date());
     const p = Object.fromEntries(parts.map(({type, value}) => [type, value]));
@@ -235,7 +235,7 @@
     if (withTime) {
       time = document.createElement("input");
       time.type = "time";
-      time.setAttribute("aria-label", "Время Екатеринбурга");
+      time.setAttribute("aria-label", "Время · " + document.body.dataset.inputZone);
       time.value = original.slice(11, 16);
       time.defaultValue = time.value;
       box.append(time);

@@ -690,6 +690,15 @@ input[type=radio] {
   flex: 1 1 145px
 }
 
+.filters>div:has(#id_report_zone) {
+  flex-basis: 230px;
+  min-width: 0
+}
+
+.event time {
+  overflow-wrap: anywhere
+}
+
 .filters>div:has(>input[type=hidden]:only-child) {
   display: none
 }
@@ -1615,6 +1624,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .month-grid .appointment{background:var(--calendar-entry);padding:1px;gap:2px;height:32px;flex-wrap:wrap;align-content:center;line-height:13px}
 .month-grid .appointment:before{width:5px;height:5px}
 .month-grid time,.drug,.more{font-size:10px}
+.month-grid time{max-width:100%;overflow-wrap:anywhere;line-height:10px}
 .drug{width:100%}
 }
 @media screen and (max-width:820px) and (min-height:500px) {

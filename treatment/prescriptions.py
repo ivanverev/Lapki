@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Min, Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -43,7 +43,9 @@ def course(request, pet_id=None, pk=None):
         item = get_object_or_404(owned_courses(request.user), pk=pk)
     else:
         item = Course(
-            pet=get_object_or_404(request.user.pets, pk=pet_id), start_date=timezone.localdate()
+            pet=get_object_or_404(request.user.pets, pk=pet_id),
+            start_date=timezone.localdate(),
+            schedule_zone=request.view_zone,
         )
     form = CourseForm(request.POST if request.method == "POST" else None, instance=item)
     conflict = None
@@ -142,6 +144,7 @@ def draft(request, course_id=None, pk=None):
             "title": "Черновик назначения",
             "form": form,
             "slots": slots,
+            "input_zone": c.schedule_zone,
             "schedule_conflict": conflict,
             "animal_species": c.pet.species,
             "selected": medication_summary(selected, c.pet.species) if selected else None,
@@ -162,10 +165,15 @@ def rx(request, pk):
     owner = item.course.pet.owner_id == request.user.pk
     if not owner and not item.published_at:
         raise Http404
-    preview = schedule.summary(item)
-    plan = error = None
-    if not item.published_at:
+    preview = plan = error = None
+    if item.published_at:
+        # Keep published history independent of subsequent changes to IANA rules.
+        preview = item.intakes.aggregate(
+            count=Count("pk"), first=Min("planned_at"), last=Max("planned_at")
+        )
+    else:
         try:
+            preview = schedule.summary(item)
             plan = schedule.publication_plan(item, preview["count"])
         except ValidationError as exc:
             error = " ".join(exc.messages)

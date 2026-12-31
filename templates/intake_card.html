@@ -1,4 +1,4 @@
-<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}</p>
+<p class="eyebrow">{{ row.prescription.course }} · {{ row.planned_at|date:"d E Y, H:i" }}{{ row.planned_at|offset_hint }} · {{ request.view_zone }}</p>
 {% if refreshing %}
   <template data-reminders-label="Напоминания{% if due_count %}, без отметки {{ due_count }}{% endif %}">
     {% include "bell.html" with badge=True %}
@@ -16,23 +16,23 @@
   {% if row.prescription.directions %}<div class="multiline">{{ row.prescription.directions }}</div>{% endif %}
   {% if form %}
     <form method="post" class="stack">
-      {% csrf_token %}{{ form.as_div }}
+      {% csrf_token %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{{ form.as_div }}
       {% include "time_confirmation.html" %}
       <button class="primary" type="submit" data-save>Сохранить отметку</button>
     </form>
   {% elif row.marked_by %}
     <div>
       {% if row.actual_at %}
-        <div>Фактическое время · <strong>{{ row.actual_at|date:"d.m.Y H:i" }}</strong></div>
+        <div>Фактическое время · <strong>{{ row.actual_at|date:"d.m.Y H:i" }}{{ row.actual_at|offset_hint }}</strong></div>
       {% endif %}
-      <small>{% if row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}</small>
+      <small>{% if row.revision %}Исправлено{% else %}Отметка{% endif %} · {{ row.marked_by }} · {{ row.marked_at|date:"d.m.Y H:i" }}{{ row.marked_at|offset_hint }}</small>
     </div>
     {% if correction %}
       <details {% if correction.is_bound %}open{% endif %}>
         <summary class="btn">{% icon 'pencil' %} Исправить отметку</summary>
         <form method="post" class="stack mt-3"
               action="{% url 'correct_intake' row.pk %}?back={{ back|urlencode:'' }}">
-          {% csrf_token %}{{ correction.as_div }}
+          {% csrf_token %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{{ correction.as_div }}
           {% include "time_confirmation.html" with form=correction %}
           <button class="primary" type="submit" data-save>Сохранить исправление</button>
         </form>

@@ -3,12 +3,13 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import include, path
 
-from pets.views import register
+from pets.views import register, time_settings
 from treatment.demo import demo_login
 
 local_demo = getattr(settings, "LOCAL_DEMO", False)
 
 urlpatterns = [
+    path("settings/time/", time_settings, name="time_settings"),
     path("admin/", admin.site.urls),
     path(
         "login/",
