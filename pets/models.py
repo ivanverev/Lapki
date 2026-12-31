@@ -3,6 +3,7 @@ from decimal import Decimal
 from functools import partial
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, router, transaction
 from django.db.models import Q
@@ -46,6 +47,9 @@ class RevisionedModel(models.Model):
     class Meta:
         abstract = True
 
+    def validate_update(self, current, update_fields):
+        """Check related records while the current version is locked."""
+
     def save(self, *args, using=None, update_fields=None, **kwargs):
         if self._state.adding or self.pk is None:
             return super().save(*args, using=using, update_fields=update_fields, **kwargs)
@@ -57,6 +61,7 @@ class RevisionedModel(models.Model):
                 raise ValueError(f"Cannot save an outdated {self._meta.model_name}.")
             if update_fields is not None:
                 update_fields = set(update_fields)
+            self.validate_update(current, update_fields)
             changed = any(
                 field.value_from_object(self) != field.value_from_object(current)
                 for field in self._meta.concrete_fields
@@ -118,6 +123,26 @@ class Pet(RevisionedModel):
 
     def __str__(self):
         return self.name
+
+    def validate_birth_date_change(self, value):
+        value = self._meta.get_field("birth_date").to_python(value)
+        if not self.pk or not value or value == self.birth_date:
+            return
+        # Only current taken marks have actual_at. Include archived courses too.
+        first = self.courses.aggregate(at=models.Min("prescriptions__intakes__actual_at"))["at"]
+        if first:
+            day = timezone.localdate(first, timezone.get_default_timezone())
+            if value > day:
+                raise ValidationError(
+                    f"Дата рождения позже первого приёма ({day:%d.%m.%Y}). "
+                    "Проверьте дату рождения и историю приёмов."
+                )
+
+    def validate_update(self, current, update_fields):
+        if "birth_date" in self.__dict__ and (
+            update_fields is None or "birth_date" in update_fields
+        ):
+            current.validate_birth_date_change(self.birth_date)
 
     @property
     def age(self):

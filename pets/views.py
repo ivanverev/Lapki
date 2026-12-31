@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
+from django.core.exceptions import ValidationError
 from django.db import OperationalError, transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404
@@ -168,6 +169,9 @@ def edit_pet(request, pk=None):
                 current, saved = save_pet(form, request.user)
         except PhotoSaveError:
             form.add_error("photo", "Не удалось сохранить фотографию. Изменения не сохранены.")
+        except ValidationError as error:
+            # A family member may have recorded an earlier intake after form validation.
+            form.add_error("birth_date", error)
         except OperationalError as error:
             code = getattr(error.__cause__, "sqlite_errorcode", 0) & 0xFF
             if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):

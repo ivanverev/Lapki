@@ -75,7 +75,14 @@ class RevisionAdminForm(forms.ModelForm):
         return data
 
 
-class PetAdminForm(RevisionAdminForm):
+class BirthDateMixin:
+    def clean_birth_date(self):
+        value = self.cleaned_data["birth_date"]
+        self.instance.validate_birth_date_change(value)
+        return value
+
+
+class PetAdminForm(BirthDateMixin, RevisionAdminForm):
     version_error = (
         "Карточка изменилась или версия не указана. Откройте её заново и проверьте правки."
     )
@@ -150,7 +157,7 @@ class RevisionForm(SaveOnceForm):
             yield {"key": key, "label": field.label, "current": before, "entered": after}
 
 
-class PetForm(RevisionForm):
+class PetForm(BirthDateMixin, RevisionForm):
     class Meta:
         model = Pet
         fields = [

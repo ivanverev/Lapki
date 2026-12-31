@@ -1,15 +1,18 @@
 from datetime import UTC, date, timedelta
 from unittest.mock import patch
 
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from lxml import html
 
+from pets import views as pet_views
 from pets.models import Pet
 
+from .models import Intake, IntakeCorrection
 from .services import schedule
 from .services.reporting import build_report
 
@@ -142,3 +145,57 @@ class ActualTimeTests(TestCase):
             page = self.client.post(self.url, {"status": "taken", "actual_at": "2026-12-30T08:03"})
         self.assertContains(page, "Повторите попытку.")
         self.assertContains(page, 'value="2026-12-30T08:03"')
+
+    def test_owner_and_admin_cannot_move_birthday_past_archived_intake(self):
+        yesterday = DAY - timedelta(days=1)
+        schedule.mark(
+            self.row.pk, self.owner, "taken", schedule.midnight(DAY) - timedelta(minutes=1)
+        )
+        self.course.deleted_at = NOW
+        self.course.save()
+        edit = reverse("edit_pet", args=[self.pet.pk])
+        post = {"name": self.pet.name, "species": self.pet.species, "birth_date": DAY}
+        revision = self.client.get(edit).context["form"]["revision"].value()
+        page = self.client.post(edit, {**post, "revision": revision})
+        self.assertContains(page, "позже первого приёма (29.12.2026)")
+        self.client.force_login(get_user_model().objects.create_superuser("admin"))
+        url = reverse("admin:pets_pet_change", args=[self.pet.pk])
+        version = self.client.get(url).context["adminform"].form["edit_version"].value()
+        post.update(owner=self.owner.pk, edit_version=version, _save="Save")
+        self.assertContains(self.client.post(url, post), "позже первого приёма")
+        self.pet.refresh_from_db()
+        self.assertEqual(self.pet.birth_date, BIRTH)
+        self.assertEqual(self.client.post(url, {**post, "birth_date": yesterday}).status_code, 302)
+
+    def test_birth_date_rechecked_if_mark_arrives_after_form_validation(self):
+        edit = reverse("edit_pet", args=[self.pet.pk])
+        post = {
+            "name": self.pet.name,
+            "species": self.pet.species,
+            "birth_date": DAY,
+            "revision": self.client.get(edit).context["form"]["revision"].value(),
+        }
+        original_save = pet_views.save_pet
+
+        def save_after_mark(form, owner):
+            schedule.mark(self.row.pk, owner, "taken", PLAN - timedelta(hours=9))
+            return original_save(form, owner)
+
+        with patch.object(pet_views, "save_pet", save_after_mark):
+            page = self.client.post(edit, post)
+        self.assertContains(page, "позже первого приёма")
+        self.pet.refresh_from_db()
+        self.assertEqual(self.pet.birth_date, BIRTH)
+        self.pet.birth_date = DAY
+        with self.assertRaises(ValidationError):
+            self.pet.save(update_fields=["birth_date"])
+
+    def test_admin_has_no_write_actions_on_marks_or_history(self):
+        request = RequestFactory().post("/")
+        request.user = get_user_model().objects.create_superuser("admin")
+        for model in (Intake, IntakeCorrection):
+            model_admin = admin.site.get_model_admin(model)
+            self.assertFalse(model_admin.has_add_permission(request))
+            self.assertFalse(model_admin.has_change_permission(request))
+            self.assertFalse(model_admin.has_delete_permission(request))
+            self.assertFalse(model_admin.get_actions(request))
