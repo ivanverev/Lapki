@@ -1,3 +1,4 @@
+import re
 from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
@@ -11,7 +12,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -168,6 +169,51 @@ class PetPhotoTests(TestCase):
         self.assertEqual(list(Path(settings.MEDIA_ROOT).rglob("*.webp")), [original_path])
         self.assertEqual(Path(pet.photo.path), original_path)
 
+    def test_deletion_is_in_collapsed_settings_and_cancel_returns_to_pet(self):
+        pet = self.owner.pets.create(name="Рыжик", species="cat", photo=photo_upload())
+        note = pet.observations.create(author=self.owner, note="Запись")
+        pet_url = reverse("pet", args=[pet.pk])
+        delete_url = reverse("delete_pet", args=[pet.pk])
+        card = self.client.get(pet_url)
+        self.assertContains(card, delete_url, count=1)
+        sections = re.findall(r"<details([^>]*)>(.*?)</details>", card.content.decode(), re.DOTALL)
+        settings_sections = [(attrs, body) for attrs, body in sections if delete_url in body]
+        self.assertEqual(len(settings_sections), 1)
+        attributes, content = settings_sections[0]
+        self.assertNotIn("open", attributes)
+        self.assertIn("Дополнительные настройки карточки</summary>", content)
+
+        page = self.client.get(delete_url)
+        self.assertContains(page, f"Удалить питомца «{pet.name}»?")
+        self.assertContains(page, "без возможности восстановления")
+        self.assertContains(page, "историю удалённых курсов")
+        self.assertContains(page, "«Удалить курс»")
+        links = re.findall(
+            r'<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>', page.content.decode(), re.DOTALL
+        )
+        cancel_urls = [url for url, label in links if "Отмена" in label]
+        self.assertEqual(cancel_urls, [pet_url])
+        self.assertEqual(self.client.get(cancel_urls[0]).status_code, 200)
+        self.assertQuerySetEqual(pet.observations.all(), [note])
+        self.assertTrue(pet.photo.storage.exists(pet.photo.name))
+
+    def test_delete_pet_requires_owner_and_csrf_protected_post(self):
+        pet = self.owner.pets.create(name="Рыжик", species="cat")
+        url = reverse("delete_pet", args=[pet.pk])
+        self.client.force_login(get_user_model().objects.create_user("outsider"))
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url).status_code, 404)
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.owner)
+        self.assertEqual(client.head(url).status_code, 200)
+        self.assertEqual(client.get(url).status_code, 200)
+        self.assertEqual(client.post(url).status_code, 403)
+        token = client.cookies[settings.CSRF_COOKIE_NAME].value
+        self.assertEqual(client.delete(url, HTTP_X_CSRFTOKEN=token).status_code, 405)
+        self.assertTrue(self.owner.pets.filter(pk=pet.pk).exists())
+        self.assertRedirects(client.post(url, {"csrfmiddlewaretoken": token}), reverse("pets"))
+
     def test_owner_confirms_pet_deletion_and_related_data_is_removed(self):
         self.client.post(
             reverse("new_pet"),
@@ -188,9 +234,6 @@ class PetPhotoTests(TestCase):
         delete_url = reverse("delete_pet", args=[pet.pk])
         pet_url = reverse("pet", args=[pet.pk])
 
-        self.assertContains(self.client.get(pet_url), delete_url)
-        self.assertContains(self.client.get(delete_url), "без возможности восстановления")
-        self.assertTrue(self.owner.pets.filter(pk=pet.pk).exists())
         with self.captureOnCommitCallbacks(execute=True):
             self.assertRedirects(self.client.post(delete_url), reverse("pets"))
             self.assertTrue(pet.photo.storage.exists(pet.photo.name))
@@ -210,7 +253,9 @@ class PetPhotoTests(TestCase):
         delete_url = reverse("delete_pet", args=[pet.pk])
         edit_url = reverse("edit_pet", args=[pet.pk])
 
-        self.assertNotContains(self.client.get(reverse("pet", args=[pet.pk])), delete_url)
+        card = self.client.get(reverse("pet", args=[pet.pk]))
+        self.assertNotContains(card, delete_url)
+        self.assertNotContains(card, "Дополнительные настройки карточки")
         self.assertEqual(self.client.get(delete_url).status_code, 404)
         self.assertEqual(self.client.post(delete_url).status_code, 404)
         response = self.client.post(

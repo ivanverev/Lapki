@@ -85,6 +85,8 @@
       return;
     }
     if (!saved || location.hash || view === "reminders") return;
+    // Show the pet's name and warning before the confirmation controls on every visit.
+    if (view === "delete_pet") return;
     // Keep the conflict and the new draft visible after submitting a long form.
     if (["edit_pet", "edit_observation"].includes(view) && document.querySelector("main form [role=alert], main form [role=status], main form .errorlist")) return;
     if (["edit_course", "edit_rx"].includes(view) && document.querySelector("main [role=alert], main form .errorlist")) return;

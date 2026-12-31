@@ -17,10 +17,7 @@
       </div>
     </div>
     {% if owner %}
-      <div class="actions">
-        <a class="btn" href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>
-        <a class="btn danger" href="{% url 'delete_pet' pet.pk %}">{% icon 'trash-2' %} Удалить питомца</a>
-      </div>
+      <a class="btn" href="{% url 'edit_pet' pet.pk %}">{% icon 'pencil' %} Изменить</a>
     {% endif %}
   </header>
   <div class="actions space">
@@ -107,6 +104,13 @@
     {% endif %}
   </div>
   {% if owner %}
+    <details class="panel mt-4 p-0">
+      <summary class="p-3 fw-bold">Дополнительные настройки карточки</summary>
+      <div class="px-3 pb-3">
+        <p>Вместе с карточкой исчезнет вся история лечения. На следующей странице можно подтвердить или отменить удаление.</p>
+        <a class="btn danger" href="{% url 'delete_pet' pet.pk %}">{% icon 'trash-2' %} Удалить питомца</a>
+      </div>
+    </details>
     <dialog id="delete-course" aria-labelledby="delete-title" aria-describedby="delete-note delete-history">
       <form class="stack" method="post">
         {% csrf_token %}

@@ -1,14 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
   <section class="narrow">
-    <h1>Удалить питомца «{{ pet }}»?</h1>
+    <div class="pet-line space">
+      {% include "pets/avatar.html" %}
+      <h1>Удалить питомца «{{ pet }}»?</h1>
+    </div>
     <form class="panel stack" method="post"
           data-delete-pet="{{ pet.pk }}" data-pet-path="{% url 'pet' pet.pk %}">
       {% csrf_token %}
-      <p>Фотография, записи дневника, курсы, назначения, отметки о приёмах и журнал исправлений будут удалены без возможности восстановления. Семейный доступ закроется.</p>
-      <div class="actions">
-        <a class="btn" href="{% url 'pet' pet.pk %}">Отмена</a>
-        <button class="danger" type="submit">{% icon 'trash-2' %} Удалить питомца</button>
+      <div>
+        <p class="danger mb-2"><strong>Карточка и все данные питомца будут удалены без возможности восстановления.</strong></p>
+        <ul class="mb-2">
+          <li>Фотография и все записи дневника</li>
+          <li>Все курсы лечения и назначения</li>
+          <li>Отметки о приёмах и журнал исправлений, включая историю удалённых курсов</li>
+        </ul>
+        <p class="mb-0">Семейный доступ закроется. Напоминания прекратятся.</p>
+      </div>
+      <p class="mb-0">Чтобы скрыть только один курс, вернитесь в карточку и выберите «Удалить курс». Его отметки и исправления сохранятся в истории удалённых курсов.</p>
+      <div class="d-grid d-sm-flex justify-content-sm-between gap-3">
+        <a class="btn primary" href="{% url 'pet' pet.pk %}">{% icon 'arrow-left' %} Отмена</a>
+        <button class="danger" type="submit">{% icon 'trash-2' %} Удалить питомца навсегда</button>
       </div>
     </form>
   </section>
