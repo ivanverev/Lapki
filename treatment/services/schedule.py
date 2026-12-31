@@ -345,6 +345,17 @@ def actual_time_error(actual_at, birth_date, now):
     return ""
 
 
+def recorded_time_error(row, as_of):
+    """Evaluate the current mark without treating a large deviation as impossible."""
+    if row.status != Intake.Status.TAKEN:
+        return ""
+    if error := actual_time_error(row.actual_at, row.prescription.course.pet.birth_date, as_of):
+        return error
+    if row.marked_at and row.actual_at > row.marked_at:
+        return "Фактическое время позже момента сохранения отметки."
+    return ""
+
+
 class TimeConfirmationRequired(ValidationError):
     def __init__(self, token, planned, actual):
         self.token = token

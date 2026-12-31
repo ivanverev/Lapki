@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 REGULAR = settings.BASE_DIR / "static/vendor/lapki-450.ttf"
 BOLD = settings.BASE_DIR / "static/vendor/lapki-750.ttf"
 INK = "#203932"
-COLORS = ("#155947", "#b4775e", "#efda94")
+COLORS = ("#155947", "#b4775e", "#efda94", "#957abf")
 
 
 def images(charts):
@@ -37,7 +37,7 @@ def plot(series, bars):
         label = "По дням" if group == 1 else f"По {group} дат с приёмами"
         draw.text((10, 4), label, font=font, fill=INK)
         for i, trace in enumerate(series):
-            x = 533 + 262 * i
+            x = 1320 - 242 * (len(series) - i)
             draw.rectangle((x, 10, x + 24, 31), fill=COLORS[i], outline=INK)
             draw.text((x + 36, 4), trace["name"], fill=INK, font=font)
         low, high = 0, max(map(sum, zip(*values)))

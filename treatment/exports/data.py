@@ -44,7 +44,7 @@ class Tables:
 
     def overview(self):
         r = self.report
-        return [
+        rows = [
             ("Сервис", "Лапки"),
             ("Питомец", self.pet.name),
             ("Вид", self.pet.get_species_display()),
@@ -69,10 +69,16 @@ class Tables:
             ("Медиана задержки, мин", r["delay"]),
             ("Изменение веса, кг", r["delta"]),
         ]
+        if r["time_warning"]:
+            rows.append(("Внимание", r["time_warning"]))
+        return rows
 
     def medicines(self):
         for m in self.report["by_medicine"]:
-            yield m["name"], m["total"], m["taken"], m["skipped"], m["due"], m["percent"]
+            name = m["name"]
+            if m["invalid"]:
+                name += f"\nПроверить время · {m['invalid']}"
+            yield name, m["total"], m["taken"], m["skipped"], m["due"], m["percent"]
 
     def medicine_name(self, rx):
         return rx.medicine_name + self.groups.get(rx.pk, {}).get("suffix", "")
@@ -88,7 +94,7 @@ class Tables:
                         rx.course.title,
                         self.medicine_name(rx),
                         rx.dose_text,
-                        event["label"],
+                        event["label"] + (f". {event['problem']}" if event["problem"] else ""),
                         local(row.actual_at),
                         event["delay"],
                         row.revision,

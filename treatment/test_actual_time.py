@@ -1,10 +1,15 @@
 from datetime import UTC, date, timedelta
+from io import BytesIO, StringIO
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.db import connection
 from django.test import RequestFactory, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from lxml import html
@@ -15,6 +20,7 @@ from pets.models import Pet
 from .models import Intake, IntakeCorrection
 from .services import schedule
 from .services.reporting import build_report
+from .test_report_snapshot import document_text, read_sheet
 
 DAY = date(2026, 12, 30)
 PLAN = schedule.midnight(DAY) + timedelta(hours=8)
@@ -199,3 +205,96 @@ class ActualTimeTests(TestCase):
             self.assertFalse(model_admin.has_change_permission(request))
             self.assertFalse(model_admin.has_delete_permission(request))
             self.assertFalse(model_admin.get_actions(request))
+
+    def legacy_mark(self, actual_at):
+        self.row.status = "taken"
+        self.row.actual_at = actual_at
+        self.row.marked_by = self.owner
+        self.row.marked_at = NOW
+        self.row.save()
+
+    def test_existing_impossible_time_stays_visible_but_never_counts(self):
+        actual = schedule.midnight(date(2020, 3, 1))
+        self.legacy_mark(actual)
+        report = build_report(self.pet, DAY, DAY)
+        self.assertEqual((report["total"], report["percent"]), (1, 0))
+        self.assertEqual(report["counts"], {"taken": 0, "skipped": 0, "due": 0, "invalid": 1})
+        self.assertEqual(report["by_medicine"][0]["percent"], 0)
+        self.assertEqual(report["daily"][0]["taken"], 0)
+        self.assertEqual([s["y"] for s in report["charts"]["statuses"]], [[0], [0], [0], [1]])
+        self.assertIsNone(report["timeline"][0][1][0]["delay"])
+        today = self.client.get("/")
+        self.assertEqual(today.context["taken"], 0)
+        self.assertContains(today, 'class="badge-state invalid"')
+        self.assertContains(self.client.get(reverse("calendar")), 'data-status="invalid"')
+        self.assertContains(self.client.get(self.url), "Приём не засчитан как выполненный")
+        self.assertContains(self.client.get(reverse("pet", args=[self.pet.pk])), "Выполнено 0 из 1")
+        for view in ("report", "print_report"):
+            page = self.client.get(reverse(view, args=[self.pet.pk]))
+            self.assertContains(page, "Проверьте фактическое время")
+            self.assertContains(page, "раньше даты рождения")
+            self.assertContains(page, "01.03.2020 00:00")
+            self.assertNotContains(page, "100%")
+        self.row.refresh_from_db()
+        self.assertEqual((self.row.status, self.row.actual_at), ("taken", actual))
+        self.assertFalse(self.row.corrections.exists())
+        schedule.correct_mark(
+            self.row.pk, self.owner, revision=0, status="taken", actual_at=PLAN, reason="Год"
+        )
+        self.assertEqual(self.row.corrections.get().previous_actual_at, actual)
+        report = build_report(self.pet, DAY, DAY)
+        self.assertFalse(report["time_warning"])
+        self.assertEqual(report["percent"], 100)
+
+    def test_exports_warn_and_keep_invalid_time_out_of_totals(self):
+        self.legacy_mark(schedule.midnight(date(2020, 3, 1)))
+        for ext in ("pdf", "docx", "csv", "xlsx"):
+            with self.subTest(ext=ext):
+                response = self.client.get(reverse("export_report", args=[self.pet.pk, ext]))
+                body = b"".join(response.streaming_content)
+                if ext in ("pdf", "docx"):
+                    text = " ".join(document_text(ext, body).split())
+                    self.assertIn("Проверьте фактическое время", text)
+                    self.assertIn("Выполнено 0 из 1", text)
+                elif ext == "csv":
+                    text = body.decode("utf-8-sig")
+                    self.assertIn("Проверить время", text)
+                    self.assertNotIn("Выполнен;", text)
+                else:
+                    with ZipFile(BytesIO(body)) as archive:
+                        overview = {r["A"]: r.get("B") for r in read_sheet(archive, 1)}
+                        self.assertIn("Проверьте фактическое время", overview["Внимание"])
+                        self.assertEqual(overview["Выполнено"], "0")
+                        day = next(read_sheet(archive, 6))
+                        self.assertEqual((day["B"], day["E"], day["F"]), ("0", "1", "1"))
+
+    def test_audit_reads_only_and_includes_archived_marks(self):
+        self.legacy_mark(schedule.midnight(date(2020, 3, 1)))
+        self.rx.intakes.create(
+            planned_at=PLAN + timedelta(minutes=5),
+            status="taken",
+            actual_at=NOW + timedelta(minutes=1),
+            marked_at=NOW,
+            marked_by=self.owner,
+        )
+        self.course.deleted_at = NOW
+        self.course.save()
+        out = StringIO()
+        with CaptureQueriesContext(connection) as queries:
+            call_command("audit_intake_times", stdout=out)
+        self.assertTrue(queries)
+        self.assertTrue(all(q["sql"].startswith("SELECT") for q in queries))
+        self.assertIn("раньше даты рождения", out.getvalue())
+        self.assertIn("в будущем", out.getvalue())
+        self.assertIn("Требуют проверки — 2", out.getvalue())
+
+    def test_impossible_delay_does_not_change_valid_median(self):
+        self.legacy_mark(NOW + timedelta(minutes=1))
+        row = self.rx.intakes.create(planned_at=PLAN + timedelta(hours=1))
+        schedule.mark(row.pk, self.owner, "taken", row.planned_at + timedelta(minutes=10))
+        report = build_report(self.pet, DAY, DAY)
+        self.assertEqual((report["percent"], report["delay"]), (50, 10))
+        self.assertEqual(report["by_medicine"][0]["taken"], 1)
+        with patch("django.utils.timezone.now", return_value=NOW + timedelta(hours=1)):
+            report = build_report(self.pet, DAY, DAY)
+            self.assertEqual((report["percent"], report["delay"]), (50, 10))

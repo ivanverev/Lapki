@@ -9,8 +9,8 @@ from pets.models import Pet
 from pets.queries import visible_pets
 
 from ..models import Intake
-from .reporting import medicine_progress
-from .schedule import midnight
+from .reporting import medicine_progress, time_problems
+from .schedule import midnight, recorded_time_error
 
 MIN_DATE = date(2, 1, 1)
 MAX_DATE = date(9998, 12, 31)
@@ -31,12 +31,15 @@ def daily_summary(user):
         )
     )
     due = sum(r.state == "due" for r in rows)
-    taken = sum(r.status == "taken" for r in rows)
+    problems = time_problems(rows, timezone.now())
+    for row in rows:
+        row.time_problem = problems.get(row.pk)
+    taken = sum(r.status == "taken" and r.pk not in problems for r in rows)
     total = sum(r.status != "cancelled" for r in rows)
     animals = list(visible_pets(user))
     return {
         "day": day,
-        "by_medicine": medicine_progress(rows),
+        "by_medicine": medicine_progress(rows, problems=problems),
         "rows": rows,
         "animals": animals,
         "pet_count": len(animals),
@@ -73,7 +76,9 @@ def calendar_data(user, filters, params):
         rows = rows.filter(status=filters["status"])
     days = {start + timedelta(days=i): [] for i in range(span.days)}
     grid = {first + timedelta(days=i): [] for i in range((stop - first).days)} if month else days
+    as_of = timezone.now()
     for row in rows:
+        row.time_problem = recorded_time_error(row, as_of)
         grid[timezone.localdate(row.planned_at)].append(row)
 
     def link(**changes):

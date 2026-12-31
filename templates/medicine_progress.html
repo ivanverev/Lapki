@@ -8,6 +8,7 @@
     {% if m.total %}
       <progress class="w-100" style="accent-color:var(--progress);height:.55rem" aria-label="Выполнение · {{ m.name }}" value="{{ m.taken|unlocalize }}" max="{{ m.total|unlocalize }}"></progress>
       <small class="d-block">Выполнено {{ m.taken }} из {{ m.total }} · Пропущено {{ m.skipped }} · Без отметки {{ m.due }}{% if m.upcoming %} · Предстоит {{ m.upcoming }}{% endif %}</small>
+      {% if m.invalid %}<small>Проверить время · {{ m.invalid }}</small>{% endif %}
     {% else %}<small>Приёмы ещё не наступили.</small>{% endif %}
   </div>
 {% endfor %}

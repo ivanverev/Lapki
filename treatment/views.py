@@ -21,8 +21,8 @@ from pets.queries import visible_pets
 from .forms import CalendarForm, CorrectionForm, MarkForm, ReportForm
 from .models import STATUS_LABELS, Course, Intake, IntakeCorrection
 from .services.calendar import accessible, calendar_data, daily_summary
-from .services.reporting import get_report_data, summarize
-from .services.schedule import correct_mark, mark
+from .services.reporting import INVALID_LABEL, get_report_data, summarize
+from .services.schedule import correct_mark, mark, recorded_time_error
 
 
 def today(request):
@@ -71,11 +71,13 @@ def visible_intake(request, pk):
 
 def intake_snapshot(row, user):
     state = row.state
+    problem = recorded_time_error(row, timezone.now())
     snapshot = {
         "viewer": user.pk,
         "status": row.status,
         "state": state,
-        "label": STATUS_LABELS[state],
+        "label": INVALID_LABEL if problem else STATUS_LABELS[state],
+        "time_problem": problem,
         "revision": row.revision,
         "marked_by": str(row.marked_by) if row.marked_by_id else None,
         "actual_at": timezone.localtime(row.actual_at).isoformat() if row.actual_at else None,

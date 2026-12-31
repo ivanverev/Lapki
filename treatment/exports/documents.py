@@ -37,6 +37,8 @@ def intro(data):
     course = r["course"].title if r["course"] else "Все курсы"
     yield f"{display(r['start'])} – {display(r['end'])} · {course} · Время Екатеринбурга"
     yield data.summary()
+    if r["time_warning"]:
+        yield r["time_warning"]
     delay = f"{display(r['delay'])} мин" if r["delay"] is not None else "нет данных"
     delta = r["delta"]
     if delta is None:

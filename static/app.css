@@ -917,6 +917,11 @@ input[type=radio] {
   color: var(--taken)
 }
 
+.badge-state.invalid {
+  background: var(--lilac-bg);
+  color: var(--lilac)
+}
+
 .due {
   background: var(--due-bg);
   color: var(--due)
@@ -1593,6 +1598,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 .month-grid .appointment,.more{position:relative;display:flex;align-items:center;gap:5px;height:24px;min-height:0;padding:2px 4px;border:0;border-radius:5px;color:var(--ink);font-size:12px;line-height:18px;text-decoration:none}
 .month-grid .appointment:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot-upcoming);flex:none}
 .month-grid [data-status=taken]:before{background:var(--dot-taken)}
+.month-grid [data-status=invalid]:before{background:var(--lilac)}
 .month-grid [data-status=due]:before{background:var(--dot-due)}
 .month-grid [data-status=skipped]:before{background:var(--dot-skipped)}
 .month-grid [data-status=cancelled]{text-decoration:line-through;color:var(--muted)}

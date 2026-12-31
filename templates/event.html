@@ -1,8 +1,9 @@
 <a class="event"
-   data-status="{{ row.state }}"
+   data-status="{% if row.time_problem %}invalid{% else %}{{ row.state }}{% endif %}"
    href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"><time>{{ row.planned_at|date:"H:i" }}</time>
   <span class="tile med">{% icon 'pill' %}</span>
   <div class="event-info">
     <strong>{{ row.prescription }}</strong><small>{{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}{% if row.revision %} · Исправлено{% endif %}</small>
   </div>
-  <span class="badge-state {{ row.state }}">{{ row.label }}</span>{% icon 'chevron-right' %}</a>
+  {% if row.time_problem %}<span class="badge-state invalid">Проверить время</span>
+  {% else %}<span class="badge-state {{ row.state }}">{{ row.label }}</span>{% endif %}{% icon 'chevron-right' %}</a>

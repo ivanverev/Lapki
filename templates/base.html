@@ -8,9 +8,9 @@
     <link rel="icon" type="image/svg+xml" href="{% static 'favicon.svg' %}">
     {% if not printing %}<script src="{% static 'theme.js' %}?v=1"></script>{% endif %}
     <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}">
-    <link rel="stylesheet" href="{% static 'app.css' %}?v=theme4">
+    <link rel="stylesheet" href="{% static 'app.css' %}?v=intake-time">
     {% block styles %}{% endblock %}
-    <script defer src="{% static 'app.js' %}?v=observation-revision"></script>
+    <script defer src="{% static 'app.js' %}?v=intake-time"></script>
     <script defer src="{% static 'navigation.js' %}?v=schedule-revision"></script>
     {% if not printing and user.is_authenticated %}
       <link rel="stylesheet" href="{% static 'date-picker.css' %}?v=2">

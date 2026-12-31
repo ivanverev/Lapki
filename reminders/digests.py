@@ -91,6 +91,8 @@ def statistics(rows, weekly, now):
     if summary["total"]:
         done = completion(counts["taken"], summary["total"], summary["percent"])
         yield f"Выполнено {done} · Пропущено {counts['skipped']} · Без отметки {counts['due']}"
+        if counts.get("invalid"):
+            yield f"Проверьте время на сайте · {counts['invalid']}"
     if not weekly:
         upcoming = sum(row.status == Intake.Status.PLANNED and row.planned_at > now for row in rows)
         if upcoming:

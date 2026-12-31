@@ -51,11 +51,11 @@ function setupCalendarFilters(data) {
 function chartPalette(traces, dark) {
   const styles = getComputedStyle(document.documentElement);
   const color = name => styles.getPropertyValue("--" + name).trim();
-  const light = { taken: "#278474", skipped: "#c05e4a", due: "#eab24d", primary: "#197965" };
+  const light = { taken: "#278474", skipped: "#c05e4a", due: "#eab24d", invalid: "#8065ad", primary: "#197965" };
   return {
     text: dark ? color("muted") : "#45635b",
     grid: dark ? color("line") : "#e3ebe7",
-    series: traces.map(({ uid = "primary" }) => dark ? color(uid) : light[uid])
+    series: traces.map(({ uid = "primary" }) => dark ? color(uid === "invalid" ? "lilac" : uid) : light[uid])
   };
 }
 

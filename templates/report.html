@@ -73,6 +73,9 @@
   </header>
   {% if not printing %}<p role="status" id="export-status" class="notice no-print" hidden></p>{% endif %}
   {% include "pets/profile.html" %}
+  {% if time_warning %}
+    <p class="notice" role="alert"><strong>{{ time_warning }}</strong></p>
+  {% endif %}
   <div class="stats space">
     <div class="accent">
       <small>Выполнение</small><strong>{% if total %}{{ percent|floatformat:"-1" }}%{% else %}—{% endif %}</strong>
@@ -142,7 +145,12 @@
           {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.state }}">{{ e.label }}</span>
           {% if e.row.actual_at %}
             <div>
-              Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }} · Отклонение {{ e.delay|floatformat:"-1" }} мин
+              Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }}{% if not e.problem %} · Отклонение {{ e.delay|floatformat:"-1" }} мин{% endif %}
+            </div>
+          {% endif %}
+          {% if e.problem %}
+            <div><strong>{{ e.problem }}</strong>
+              {% if not printing %}<a href="{% url 'intake' e.row.pk %}?back={{ request.get_full_path|urlencode:'' }}">Проверить приём</a>{% endif %}
             </div>
           {% endif %}
           {% if e.row.marked_by %}

@@ -10,7 +10,9 @@ from pets.charts import weight_chart
 from pets.models import Observation, Pet
 
 from ..models import STATUS_LABELS, Course, Intake, Prescription
-from .schedule import midnight
+from .schedule import midnight, recorded_time_error
+
+INVALID_LABEL = "Проверить время"
 
 
 @dataclass
@@ -27,12 +29,19 @@ class ReportData:
     as_of: datetime
 
 
-def count_by_day(elapsed):
+def time_problems(rows, as_of):
+    return {row.pk: reason for row in rows if (reason := recorded_time_error(row, as_of))}
+
+
+def count_by_day(elapsed, problems):
     daily = {}
     for row in elapsed:
         day = timezone.localdate(row.planned_at)
-        counts = daily.setdefault(day, {"day": day, "taken": 0, "skipped": 0, "due": 0})
-        counts["due" if row.status == Intake.Status.PLANNED else row.status] += 1
+        counts = daily.setdefault(
+            day, {"day": day, "taken": 0, "skipped": 0, "due": 0, "invalid": 0}
+        )
+        status = "due" if row.status == Intake.Status.PLANNED else row.status
+        counts["invalid" if row.pk in problems else status] += 1
     return list(daily.values())
 
 
@@ -103,14 +112,17 @@ def get_report_data(pet, start_date, end_date, course=None, *, user=None, with_f
 
 def calculate_adherence(daily):
     counts = {key: sum(day[key] for day in daily) for key in ("taken", "skipped", "due")}
+    if invalid := sum(day.get("invalid", 0) for day in daily):
+        counts["invalid"] = invalid
     total = sum(counts.values())
     percent = round(100 * counts["taken"] / total, 1) if total else None
     return {"counts": counts, "total": total, "percent": percent}
 
 
-def medicine_progress(rows, *, as_of=None):
+def medicine_progress(rows, *, as_of=None, problems=None):
     """Report through as_of, or the entire day's plan when no cutoff is given."""
     groups = {}
+    now = as_of or timezone.now()
     for row in rows:
         if row.status == Intake.Status.CANCELLED:
             continue
@@ -127,13 +139,17 @@ def medicine_progress(rows, *, as_of=None):
                 "skipped": 0,
                 "due": 0,
                 "upcoming": 0,
+                "invalid": 0,
                 "prescription_ids": set(),
             },
         )
         group["prescription_ids"].add(rx.pk)
         if as_of and row.planned_at > as_of:
             continue
-        if row.status == Intake.Status.PLANNED:
+        problem = problems.get(row.pk) if problems is not None else recorded_time_error(row, now)
+        if problem:
+            group["invalid"] += 1
+        elif row.status == Intake.Status.PLANNED:
             group["due" if as_of else row.state] += 1
         else:
             group[row.status] += 1
@@ -144,7 +160,7 @@ def medicine_progress(rows, *, as_of=None):
             source = f"каталог №{medication_id}" if medication_id else f"назначение №{rx_id}"
             group["suffix"] = f" · {source}"
             group["name"] += group["suffix"]
-        total = sum(group[key] for key in ("taken", "skipped", "due", "upcoming"))
+        total = sum(group[key] for key in ("taken", "skipped", "due", "upcoming", "invalid"))
         group["total"] = total
         group["percent"] = round(100 * group["taken"] / total, 1) if total else None
     return list(groups.values())
@@ -160,20 +176,23 @@ def calculate_weight_change(notes):
     return weights[-1] - weights[0] if len(weights) > 1 else None
 
 
-def build_timeline(rows, notes, *, as_of=None):
+def build_timeline(rows, notes, *, as_of=None, problems=None):
     as_of = as_of or timezone.now()
+    problems = problems or {}
     timeline = defaultdict(list)
     for row in rows:
         day = timezone.localdate(row.planned_at)
-        state = row.state_at(as_of)
+        problem = problems.get(row.pk)
+        state = "invalid" if problem else row.state_at(as_of)
         timeline[day].append(
             {
                 "at": row.planned_at,
                 "row": row,
                 "state": state,
-                "label": STATUS_LABELS[state],
+                "label": INVALID_LABEL if problem else STATUS_LABELS[state],
+                "problem": problem,
                 "delay": round((row.actual_at - row.planned_at).total_seconds() / 60, 1)
-                if row.actual_at
+                if row.actual_at and not problem
                 else None,
             }
         )
@@ -187,16 +206,19 @@ def build_timeline(rows, notes, *, as_of=None):
 def build_charts(daily, notes):
     charts = weight_chart(notes)
     if daily:
+        keys = ["taken", "skipped", "due"]
+        if any(day["invalid"] for day in daily):
+            keys.append("invalid")
         charts["statuses"] = [
             {
                 "type": "bar",
                 "uid": key,
-                "name": STATUS_LABELS[key],
+                "name": STATUS_LABELS.get(key, INVALID_LABEL),
                 "x": [day["day"].isoformat() for day in daily],
                 "y": [day[key] for day in daily],
                 "hovertemplate": "%{x|%d.%m} · %{y}<extra>%{fullData.name}</extra>",
             }
-            for key in ("taken", "skipped", "due")
+            for key in keys
         ]
     return charts
 
@@ -211,10 +233,13 @@ def summarize(data):
         for row in data.rows
         if row.planned_at <= data.as_of and row.status != Intake.Status.CANCELLED
     ]
-    daily = count_by_day(elapsed)
+    problems = time_problems(data.rows, data.as_of)
+    daily = count_by_day(elapsed, problems)
     missed = {row.prescription.course_id for row in elapsed if row.status == Intake.Status.SKIPPED}
     deviations = (
-        row.actual_at - row.planned_at for row in elapsed if row.status == Intake.Status.TAKEN
+        row.actual_at - row.planned_at
+        for row in elapsed
+        if row.status == Intake.Status.TAKEN and row.pk not in problems
     )
     return {
         "pet": data.pet,
@@ -224,12 +249,19 @@ def summarize(data):
         "end": data.end,
         "course": data.course,
         **calculate_adherence(daily),
-        "by_medicine": medicine_progress(data.rows, as_of=data.as_of),
+        "time_warning": (
+            f"Проверьте фактическое время. Противоречивых отметок — {len(problems)}. "
+            "Они не засчитаны как выполненные и не участвуют в расчёте задержек. "
+            "Наступившие приёмы остаются в общем числе."
+        )
+        if problems
+        else "",
+        "by_medicine": medicine_progress(data.rows, as_of=data.as_of, problems=problems),
         "delay": calculate_delays(deviations),
         "delta": calculate_weight_change(data.notes),
         "notes": data.notes,
         "daily": daily,
-        "timeline": build_timeline(data.rows, data.notes, as_of=data.as_of),
+        "timeline": build_timeline(data.rows, data.notes, as_of=data.as_of, problems=problems),
         "charts": build_charts(daily, data.notes),
         "prescriptions": data.prescriptions,
         "missed_courses": [c for c in data.courses if c.pk in missed],

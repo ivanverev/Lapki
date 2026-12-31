@@ -100,10 +100,17 @@ def xlsx_file(data, stream):
         sheet("Дневник", NOTES, [23, 15, 21, 21, 54, 22], data.notes())
         days = sheet(
             "Статистика",
-            ["Дата", "Выполнено", "Пропущено", "Без отметки", "План без отмен"],
-            [18, 19, 19, 19, 23],
+            ["Дата", "Выполнено", "Пропущено", "Без отметки", "План без отмен", "Проверить время"],
+            [18, 19, 19, 19, 23, 24],
             (
-                (d["day"], d["taken"], d["skipped"], d["due"], d["taken"] + d["skipped"] + d["due"])
+                (
+                    d["day"],
+                    d["taken"],
+                    d["skipped"],
+                    d["due"],
+                    d["taken"] + d["skipped"] + d["due"] + d["invalid"],
+                    d["invalid"],
+                )
                 for d in data.report["daily"]
             ),
         )
@@ -122,7 +129,10 @@ def xlsx_file(data, stream):
         charts.hide_gridlines(2)
         if days:
             chart = book.add_chart({"type": "column", "subtype": "stacked"})
-            for col, color in enumerate(["#166858", "#BB674D", "#E1BD68"], 1):
+            colors = {1: "#166858", 2: "#BB674D", 3: "#E1BD68"}
+            if data.report["counts"].get("invalid"):
+                colors[5] = "#957ABF"
+            for col, color in colors.items():
                 chart.add_series(
                     {
                         "name": ["Статистика", 0, col],

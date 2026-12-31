@@ -6,8 +6,11 @@
 {% endif %}
 <header>
   <h1>{{ row.prescription }}</h1>
-  <span class="badge-state {{ snapshot.state }}">{{ snapshot.label }}</span>
+  <span class="badge-state {% if snapshot.time_problem %}invalid{% else %}{{ snapshot.state }}{% endif %}">{{ snapshot.label }}</span>
 </header>
+{% if snapshot.time_problem %}
+  <p class="notice" role="alert">{{ snapshot.time_problem }} Приём не засчитан как выполненный.</p>
+{% endif %}
 <section class="panel stack">
   <h2>{{ row.prescription.dose_text }}</h2>
   {% if row.prescription.directions %}<div class="multiline">{{ row.prescription.directions }}</div>{% endif %}

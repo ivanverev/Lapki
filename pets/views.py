@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
 from django.db import OperationalError, transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -85,9 +85,13 @@ def pet(request, pk):
             return redirect("pet", pk)
     elif request.method == "POST":
         raise Http404
+    taken = Q(intakes__status=Intake.Status.TAKEN, intakes__actual_at__lte=timezone.now())
+    taken &= Q(intakes__marked_at=None) | Q(intakes__actual_at__lte=F("intakes__marked_at"))
+    if animal.birth_date:
+        taken &= Q(intakes__actual_at__date__gte=animal.birth_date)
     prescriptions = Prescription.objects.annotate(
         marked=Count("intakes", filter=Q(intakes__status__in=["taken", "skipped"])),
-        taken=Count("intakes", filter=Q(intakes__status=Intake.Status.TAKEN)),
+        taken=Count("intakes", filter=taken),
         scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
     ).order_by("start_date", "pk")
     if not owner:
