@@ -12,6 +12,7 @@ from .models import EnabledPeriod, Pairing, Reminder, Subscription, TelegramAcco
 
 PAIRING_TTL = timedelta(minutes=10)
 EXPIRED = "Срок ссылки истёк или код уже использован. Создайте новую ссылку."
+PETS_CHANGED = "Список питомцев изменился. Проверьте выбор."
 
 
 def digest(value):
@@ -84,7 +85,10 @@ def confirm(user, token, code, pet_ids):
     except IntegrityError:
         pair.delete()
         return "Один из аккаунтов уже подключён. Сначала отключите прежнюю связь."
-    set_subscriptions(account, pet_ids)
+    if not set_subscriptions(account, pet_ids):
+        # Roll back the new account and keep the link usable for a corrected selection.
+        transaction.set_rollback(True)
+        return PETS_CHANGED
     pair.delete()
     return None
 
@@ -92,19 +96,26 @@ def confirm(user, token, code, pet_ids):
 @transaction.atomic
 def set_subscriptions(account, pet_ids):
     # The chat can be disconnected between reading the form and saving its selection.
-    if not TelegramAccount.objects.select_for_update().filter(pk=account.pk).exists():
+    current = TelegramAccount.objects.select_for_update().filter(
+        pk=account.pk, user_id=account.user_id
+    )
+    if not current.exists():
         return False
-    pets = Pet.objects.visible(account.user).filter(pk__in=pet_ids)
-    existing = account.subscriptions.all()
-    existing.exclude(pet__in=pets).delete()
-    new_pets = pets.exclude(pk__in=existing.values("pet_id"))
-    for pet in new_pets:
-        access = None
-        if pet.owner_id != account.user_id:
-            access = PetAccess.objects.filter(user=account.user, pet=pet).first()
-            if access is None:
-                continue
-        Subscription.objects.get_or_create(account=account, pet=pet, defaults={"access": access})
+    selected = {int(pk) for pk in pet_ids}
+    visible = Pet.objects.visible(account.user_id).filter(pk__in=selected)
+    pets = Pet.objects.select_for_update().filter(pk__in=visible.values("pk"))
+    shared = {pet.pk for pet in pets if pet.owner_id != account.user_id}
+    grants = PetAccess.objects.select_for_update().filter(
+        user_id=account.user_id, pet_id__in=shared
+    )
+    access = {grant.pet_id: grant for grant in grants}
+    # Validate the entire selection before removing any subscriptions or family rules.
+    if len(pets) != len(selected) or access.keys() != shared:
+        return False
+    existing = account.subscriptions
+    existing.exclude(pet_id__in=selected).delete()
+    for pk in selected.difference(existing.values_list("pet_id", flat=True)):
+        existing.create(pet_id=pk, access=access.get(pk))
     return True
 
 
