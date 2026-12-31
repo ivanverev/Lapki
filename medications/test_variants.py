@@ -1,0 +1,96 @@
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from .models import Medication
+from .variants import other_releases
+
+
+class ReleaseTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user("reader"))
+
+    def card(self, name, form, strength="", **fields):
+        return Medication.objects.create(
+            external_uuid=uuid4(), name=name, form=form, strength=strength, **fields
+        )
+
+    def test_links_in_every_direction_keep_filters_and_skip_the_current_card(self):
+        cards = [
+            self.card("Пример® сироп", "сироп", "2 мг/мл"),
+            self.card("ПРИМЕР-гель", "гель", "5%"),
+            self.card("Мазь Пример", "мазь", "10%"),
+            self.card("Пример", "таблетки", "10 мг"),
+            self.card("Пример", "таблетки", "2 мг"),
+        ]
+        for current in cards:
+            response = self.client.get(
+                reverse("medication", args=[current.pk]), {"q": "test", "form": "gel"}
+            )
+            self.assertContains(response, "Другие формы и дозировки")
+            self.assertCountEqual(response.context["variants"], set(cards) - {current})
+            for other in cards:
+                url = reverse("medication", args=[other.pk])
+                self.assertContains(
+                    response, f'href="{url}?q=test&amp;form=gel"', count=int(other != current)
+                )
+        with self.assertNumQueries(1):
+            variants = other_releases(cards[0])
+            self.assertEqual(
+                [v.release_label for v in variants[-2:]], ["таблетки · 2 мг", "таблетки · 10 мг"]
+            )
+
+    def test_different_products_and_duplicate_releases_are_excluded(self):
+        details = {"producer": "ООО Завод", "substances": "Вещество"}
+        item = self.card("Линия", "таблетки", "10 мг", **details)
+        self.card("Линия", "Таблетки", "10мг", **details)
+        self.card("Линия Форте", "мазь", **details)
+        self.card("Линия+", "мазь", **details)
+        self.card("Линия для кошек", "капли", **details)
+        self.card("Другая линия", "гель", **details)
+        self.card("Линия", "гель", producer="Фабрика", substances="Вещество")
+        self.card("Линия", "мазь", producer="Завод", substances="Другой состав")
+        self.card("Линия", "", "#####", **details)
+        response = self.client.get(reverse("medication", args=[item.pk]))
+        self.assertNotContains(response, "Другие формы и дозировки")
+        self.card("Линия", "гель", "2%", is_current=False, **details)
+        gel = self.card(
+            "Линия®-гель",
+            "гель",
+            "2%",
+            producer='Общество с ограниченной ответственностью "ЗАВОД"',
+            is_current=True,
+        )
+        self.assertEqual(other_releases(item), [gel])
+
+    def test_strengths_in_titles_and_registration_warnings(self):
+        item = self.card("Пример® 5% раствор для инъекций", "раствор для инъекций")
+        other = self.card("Пример 10%", "раствор для инъекций", is_current=False)
+        response = self.client.get(reverse("medication", args=[item.pk]))
+        self.assertEqual(response.context["variants"], [other])
+        self.assertContains(response, other.warning)
+        self.assertEqual(other_releases(other), [item])
+
+    def test_letter_codes_are_specific_to_the_trade_name(self):
+        syrup = self.card("Гельминтал сироп", "суспензия")
+        tablets = self.card("Гельминтал Т", "таблетки")
+        self.card("Гельминтал Мини Табс", "таблетки")
+        self.assertEqual(other_releases(syrup), [tablets])
+        self.assertEqual(other_releases(tablets), [syrup])
+        first = self.card("Витамин А", "капли")
+        self.card("Витамин Е", "капсулы")
+        self.assertEqual(other_releases(first), [])
+
+    def test_single_card_keeps_decimal_commas_and_combined_strengths_intact(self):
+        item = self.card("Пример", "таблетки", "0,75 мг; 3 мг; 7,5 мг", substances="Одно")
+        url = reverse("medication", args=[item.pk])
+        response = self.client.get(url)
+        self.assertContains(response, '<span class="med-tag">0,75 мг</span>', html=True)
+        self.assertNotContains(response, "Другие формы и дозировки")
+        item.substances = "Одно; Другое"
+        item.save()
+        response = self.client.get(url)
+        self.assertNotContains(response, "med-strengths")
+        self.assertContains(response, item.strength)

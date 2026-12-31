@@ -300,6 +300,28 @@ html:has(#med-drawer[open]) { overflow: hidden }
 .med-detail dl, .med-detail .notice { margin-bottom: 0 }
 .med-detail dt { margin: 18px 0 4px; color: var(--primary) }
 .med-detail dd { white-space: pre-wrap; line-height: 1.7; margin: 0; max-width: 75ch }
+.med-strengths { display: flex; flex-wrap: wrap; gap: 6px }
+.med-variant-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 10px;
+}
+.med-variant-list a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--control-line);
+  border-radius: 14px;
+}
+.med-variant-list a:is(:hover, :focus-visible) {
+  background: var(--hover);
+  border-color: var(--control-hover);
+  text-decoration: none;
+}
+.med-variant-list small { display: block; margin-top: 4px }
+.med-variant-list .icon { flex: none }
 .med-notice { margin-top: 16px }
 #med-picker { overflow-wrap: anywhere }
 #med-status { color: var(--muted); font-size: 14px }

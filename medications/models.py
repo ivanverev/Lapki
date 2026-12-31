@@ -1,3 +1,5 @@
+import re
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -105,6 +107,18 @@ class Medication(models.Model):
         if not self.is_current:
             return "Актуальность регистрации не подтверждена."
         return ""
+
+    @property
+    def display_strength(self):
+        # Some registry records use a row of hash signs for missing data.
+        return self.strength if self.strength.strip("# \n\r\t") else ""
+
+    @property
+    def release_label(self):
+        form = self.form
+        if form and re.search(rf"(?<!\w){re.escape(folded(form))}(?!\w)", folded(self.name)):
+            form = ""
+        return " · ".join(filter(None, (form, self.display_strength)))
 
     @property
     def dispensing(self):

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static tz %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=leaflets1">
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=variants1">
   {% if photo or lookup %}<script defer src="{% static 'catalog.js' %}?v=priority1"></script>{% endif %}
 {% endblock %}
 {% block content %}
@@ -39,9 +39,15 @@
           {% endif %}
           <h2>{{ title }}</h2>
           <dl>
-            {% for label,value in fields %}
+            {% for key,label,value in fields %}
               <dt>{{ label }}</dt>
-              <dd>{{ value|default:"Нет сведений" }}</dd>
+              {% if key == "strength" and strengths %}
+                <dd class="med-strengths">{% for value in strengths %}<span class="med-tag">{{ value }}</span>{% endfor %}</dd>
+              {% elif key == "strength" %}
+                <dd>{{ item.display_strength|default:"Нет сведений" }}</dd>
+              {% else %}
+                <dd>{{ value|default:"Нет сведений" }}</dd>
+              {% endif %}
             {% endfor %}
           </dl>
         </section>
@@ -64,6 +70,24 @@
           <small>Добавлено в «Лапки» · {{ item.synced_at|date:"d.m.Y H:i" }}</small>
         {% endif %}
       </section>
+      {% if variants %}
+        <section class="panel med-variants" aria-labelledby="variants-title">
+          <h2 id="variants-title">Другие формы и дозировки</h2>
+          <p class="muted">У разных вариантов могут отличаться состав и показания. Сверьте их с назначением врача.</p>
+          <div class="med-variant-list">
+            {% for variant in variants %}
+              <a href="{% url 'medication' variant.pk %}{% querystring %}">
+                <span>
+                  <strong>{{ variant.name }}</strong>
+                  {% if variant.release_label %}<small>{{ variant.release_label }}</small>{% endif %}
+                  {% if variant.warning %}<small class="med-warning">{{ variant.warning }}</small>{% endif %}
+                </span>
+                {% icon 'chevron-right' %}
+              </a>
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
     </div>
   </div>
 {% endblock %}

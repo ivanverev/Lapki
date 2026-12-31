@@ -26,6 +26,7 @@ from .photos import IDENTITY, directory, leaflet_for, photo_for, photo_index
 from .presentation import summary
 from .proposals import submit
 from .sync import extend_catalog, registry_progress
+from .variants import other_releases, strength_options
 
 PREVIEW_FIELDS = (
     "external_uuid",
@@ -170,7 +171,7 @@ def detail(request, pk):
         ("Регистрация", ("number", "status", "registered", "expires")),
     ]
     blocks = [
-        (title, [(item._meta.get_field(k).verbose_name, getattr(item, k)) for k in keys])
+        (title, [(k, item._meta.get_field(k).verbose_name, getattr(item, k)) for k in keys])
         for title, keys in sections
     ]
     return render(
@@ -184,6 +185,8 @@ def detail(request, pk):
             "is_leaflet": not photo,
             "lookup": not photo and can_lookup(item),
             "blocks": blocks,
+            "variants": other_releases(item),
+            "strengths": strength_options(item),
         },
     )
 
