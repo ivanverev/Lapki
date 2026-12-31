@@ -1,12 +1,13 @@
 <fieldset class="subscription-list">
   <legend>Напоминания по питомцам</legend>
+  {{ subscription_form.pet.errors }}
   {% if pets %}
     <p class="muted">Выберите питомцев. В Telegram будут видны кличка, время, препарат, доза и указания из назначения.</p>
     {% for pet in pets %}
       <label class="pet-line">
         {% include "pets/avatar.html" %}
         <span>{{ pet.name }}<small>{% if pet.owner_id == user.pk %}Мой питомец{% else %}Семейный доступ{% endif %}</small></span>
-        <input type="checkbox" name="pet" value="{{ pet.pk }}" {% if pet.pk in selected %}checked{% endif %}>
+        <input type="checkbox" name="{{ subscription_form.pet.html_name }}" value="{{ pet.pk }}" {% if pet.pk in checked %}checked{% endif %}>
       </label>
     {% endfor %}
   {% else %}

@@ -128,8 +128,8 @@
               <span>2</span>
               <div>
                 <label for="pair-code">Введите код из чата</label>
-                <input id="pair-code" type="text" name="code" required inputmode="numeric"
-                       pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+                {{ subscription_form.code }}
+                {{ subscription_form.code.errors }}
               </div>
             </div>
             {% include "subscriptions.html" %}

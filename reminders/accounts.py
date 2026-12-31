@@ -5,10 +5,11 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
+from django.views.decorators.debug import sensitive_variables
 
 from pets.models import Pet, PetAccess
 
-from .models import EnabledPeriod, Pairing, Reminder, Subscription, TelegramAccount
+from .models import EnabledPeriod, Pairing, Reminder, TelegramAccount
 
 PAIRING_TTL = timedelta(minutes=10)
 EXPIRED = "Срок ссылки истёк или код уже использован. Создайте новую ссылку."
@@ -19,6 +20,7 @@ def digest(value):
     return salted_hmac("reminders.pairing", value, algorithm="sha256").hexdigest()
 
 
+@sensitive_variables("token")
 def start_pairing(user):
     token = secrets.token_urlsafe(24)
     Pairing.objects.update_or_create(
@@ -60,6 +62,7 @@ def claim(token, chat_id, username):
 
 
 @transaction.atomic
+@sensitive_variables("token", "code", "pair", "account")
 def confirm(user, token, code, pet_ids):
     pair = (
         Pairing.objects.select_for_update()

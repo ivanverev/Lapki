@@ -130,7 +130,7 @@ class FamilyChannelTests(ReminderTestCase):
         self.api.side_effect = None
         self.client.force_login(self.family)
         for action in ("pause", "resume"):
-            self.client.post(self.url, {"action": action})
+            self.client.post(self.url, {"action": action, "account_id": self.backup.pk})
         self.backup.refresh_from_db()
         self.assertTrue(self.backup.blocked)
         self.assertIsNone(self.backup.enabled_since)
@@ -151,11 +151,11 @@ class FamilyChannelTests(ReminderTestCase):
     def test_site_test_restores_connection_but_does_not_resume_automatically(self):
         accounts.set_enabled(self.backup, False, blocked=True)
         self.client.force_login(self.family)
-        self.client.post(self.url, {"action": "test"})
+        self.client.post(self.url, {"action": "test", "account_id": self.backup.pk})
         self.backup.refresh_from_db()
         self.assertFalse(self.backup.blocked)
         self.assertIsNone(self.backup.enabled_since)
-        self.client.post(self.url, {"action": "resume"})
+        self.client.post(self.url, {"action": "resume", "account_id": self.backup.pk})
         self.client.force_login(self.owner)
         self.enable()
 

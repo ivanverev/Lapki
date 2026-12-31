@@ -7,29 +7,39 @@ from django.db.models import F, Min, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
 from pets.models import Pet
 from treatment.services.calendar import accessible, request_time
 
 from . import accounts, delivery, telegram
-from .forms import DigestForm, RepeatForm
+from .forms import (
+    ACCOUNT_CHANGED,
+    ConfirmForm,
+    DigestForm,
+    RepeatForm,
+    SettingsActionForm,
+    SubscriptionForm,
+)
 from .messages import connection_test
 from .models import DispatchStatus, Pairing, Reminder, TelegramAccount
 from .timing import GRACE
 
 SESSION_KEY = "telegram_start"
 SELECTION_KEY = "telegram_selected_pets"
-ACCOUNT_CHANGED = "Подключение Telegram изменилось. Проверьте текущие настройки."
 
 
+@sensitive_variables()
 def test_message(request, account):
     now = timezone.now()
-    allowed = TelegramAccount.objects.filter(pk=account.pk).filter(
-        Q(last_test_at=None) | Q(last_test_at__lt=now - timedelta(minutes=1))
-    )
-    if not allowed.update(last_test_at=now):
-        messages.info(request, "Проверку можно повторить через минуту.")
+    current = TelegramAccount.objects.filter(pk=account.pk, user=request.user)
+    allowed = Q(last_test_at=None) | Q(last_test_at__lte=now - timedelta(minutes=1))
+    if not current.filter(allowed).update(last_test_at=now):
+        if current.exists():
+            messages.info(request, "Проверку можно повторить через минуту.")
+        else:
+            messages.error(request, ACCOUNT_CHANGED)
         return
     try:
         telegram.send(account.chat_id, *connection_test())
@@ -39,44 +49,69 @@ def test_message(request, account):
         messages.error(request, "Не удалось отправить сообщение. Проверьте доступ к боту.")
     else:
         if account.blocked:
-            TelegramAccount.objects.filter(pk=account.pk, blocked=True).update(blocked=False)
+            current.filter(blocked=True).update(blocked=False)
             messages.success(request, "Связь восстановлена. Теперь возобновите напоминания.")
         else:
             messages.success(request, "Проверочное сообщение отправлено в Telegram.")
 
 
-def change(request, account, pets, token):
-    action = request.POST.get("action")
-    previous = request.POST.get("account_id")
-    if previous is not None and (not account or previous != str(account.pk)):
-        messages.error(request, ACCOUNT_CHANGED)
+@sensitive_variables()
+def change(request, account, token):
+    """Return a bound form for correction or None for a redirect."""
+    command = SettingsActionForm(request.POST, request.FILES, account=account)
+    if not command.is_valid():
+        for errors in command.errors.values():
+            messages.error(request, errors[0])
         return
-    if action == "disconnect" and account:
-        account.delete()
-        messages.success(request, "Telegram отключён. История приёмов сохранена.")
-        return
-    if action == "cancel":
-        Pairing.objects.filter(user=request.user, token_hash=accounts.digest(token)).delete()
+    action = command.cleaned_data["action"]
+    if action == "disconnect":
+        deleted, _ = TelegramAccount.objects.filter(pk=account.pk, user=request.user).delete()
+        if deleted:
+            messages.success(request, "Telegram отключён. История приёмов сохранена.")
+        else:
+            messages.error(request, ACCOUNT_CHANGED)
+    elif action == "cancel":
+        deleted, _ = Pairing.objects.filter(
+            user=request.user, token_hash=accounts.digest(token)
+        ).delete()
+        if not deleted:
+            messages.error(request, accounts.EXPIRED)
         request.session.pop(SESSION_KEY, None)
         request.session.pop(SELECTION_KEY, None)
-        return
-    if not telegram.configured():
+    elif action == "repeat":
+        form = RepeatForm(request.POST, instance=account)
+        if not form.is_valid():
+            return form
+        if accounts.set_repeat(
+            account, form.cleaned_data["repeat_minutes"], form.cleaned_data["auto_repeat"]
+        ):
+            messages.success(request, "Настройки повтора сохранены.")
+        else:
+            messages.error(request, ACCOUNT_CHANGED)
+    elif action == "digests":
+        form = DigestForm(request.POST, instance=account)
+        if not form.is_valid():
+            return form
+        current = TelegramAccount.objects.filter(pk=account.pk, user=request.user)
+        if current.update(**form.cleaned_data):
+            messages.success(request, "Время уведомлений сохранено.")
+        else:
+            messages.error(request, ACCOUNT_CHANGED)
+    elif not telegram.configured():
         messages.error(request, "Бот ещё не настроен.")
-        return
-    if action == "connect" and not account:
+    elif action == "connect":
         request.session[SESSION_KEY] = accounts.start_pairing(request.user)
         request.session.pop(SELECTION_KEY, None)
     elif action in ("confirm", "save"):
-        selected = set(request.POST.getlist("pet"))
-        if not selected.issubset({str(p.pk) for p in pets}):
-            messages.error(request, "Список питомцев изменился. Проверьте выбор.")
-            return
-        if action == "confirm" and not account:
-            error = accounts.confirm(
-                request.user, token, request.POST.get("code", "").strip(), selected
-            )
+        form_class = ConfirmForm if action == "confirm" else SubscriptionForm
+        form = form_class(request.POST, user=request.user)
+        if not form.is_valid():
+            return form
+        selected = form.cleaned_data["pet"]
+        if action == "confirm":
+            error = accounts.confirm(request.user, token, form.cleaned_data["code"], selected)
             if error:
-                request.session[SELECTION_KEY] = [int(pk) for pk in selected]
+                request.session[SELECTION_KEY] = selected
                 messages.error(request, error)
                 return
             request.session.pop(SESSION_KEY, None)
@@ -85,19 +120,26 @@ def change(request, account, pets, token):
                 request,
                 "Telegram подключён. В чате нажмите «Проверить подключение», чтобы открыть меню.",
             )
-        elif action == "save" and account:
-            if accounts.set_subscriptions(account, selected):
-                messages.success(request, "Выбор питомцев сохранён.")
+        elif accounts.set_subscriptions(account, selected):
+            messages.success(request, "Выбор питомцев сохранён.")
+        elif TelegramAccount.objects.filter(pk=account.pk, user=request.user).exists():
+            form.add_error("pet", accounts.PETS_CHANGED)
+            return form
+        else:
+            messages.error(request, ACCOUNT_CHANGED)
+    elif action in ("pause", "resume"):
+        if not accounts.set_enabled(account, action == "resume", from_site=True):
+            if TelegramAccount.objects.filter(
+                pk=account.pk, user=request.user, blocked=True
+            ).exists():
+                messages.error(request, "Проверьте связь с ботом перед возобновлением.")
             else:
                 messages.error(request, ACCOUNT_CHANGED)
-    elif action in ("pause", "resume") and account:
-        if not accounts.set_enabled(account, action == "resume", from_site=True):
-            messages.error(request, "Проверьте связь с ботом перед возобновлением.")
             return
         messages.success(
             request, "Напоминания включены." if account.enabled_since else "Напоминания на паузе."
         )
-    elif action == "test" and account:
+    elif action == "test":
         test_message(request, account)
 
 
@@ -127,10 +169,19 @@ def uncertain_period(account, selected, status, now):
     return None
 
 
+@sensitive_post_parameters()
+@sensitive_variables()
 @never_cache
 @require_http_methods(["GET", "HEAD", "POST"])
 def reminders(request):
     account = TelegramAccount.objects.filter(user=request.user).first()
+    token = request.session.get(SESSION_KEY, "")
+    invalid = None
+    if request.method == "POST":
+        invalid = change(request, account, token)
+        if invalid is None:
+            return redirect("reminders")
+
     pets = list(
         Pet.objects.visible(request.user).select_related(
             "family_rule__responsible__account__user",
@@ -140,34 +191,6 @@ def reminders(request):
             "family_cancellation",
         )
     )
-    token = request.session.get(SESSION_KEY, "")
-    repeat_form = RepeatForm(instance=account)
-    digest_form = DigestForm(instance=account)
-    action = request.POST.get("action")
-    if request.method == "POST" and action in ("repeat", "digests"):
-        if not account or request.POST.get("account_id") != str(account.pk):
-            messages.error(request, ACCOUNT_CHANGED)
-            return redirect("reminders")
-        if action == "repeat":
-            repeat_form = RepeatForm(request.POST, instance=account)
-            if repeat_form.is_valid():
-                if accounts.set_repeat(account, account.repeat_minutes, account.auto_repeat):
-                    messages.success(request, "Настройки повтора сохранены.")
-                else:
-                    messages.error(request, ACCOUNT_CHANGED)
-                return redirect("reminders")
-        else:
-            digest_form = DigestForm(request.POST, instance=account)
-            if digest_form.is_valid():
-                if TelegramAccount.objects.filter(pk=account.pk).update(**digest_form.cleaned_data):
-                    messages.success(request, "Время уведомлений сохранено.")
-                else:
-                    messages.error(request, ACCOUNT_CHANGED)
-                return redirect("reminders")
-    elif request.method == "POST":
-        change(request, account, pets, token)
-        return redirect("reminders")
-
     now = request_time(request)
     pair = None
     if token and not account:
@@ -221,6 +244,20 @@ def reminders(request):
             upcoming = accessible(request.user).upcoming(now).filter(
                 prescription__course__pet_id__in=selected, prescription__closed_at=None
             )[:3]
+    if isinstance(invalid, ConfirmForm) and not pair:
+        messages.error(request, accounts.EXPIRED)
+        return redirect("reminders")
+
+    repeat_form = invalid if isinstance(invalid, RepeatForm) else RepeatForm(instance=account)
+    digest_form = invalid if isinstance(invalid, DigestForm) else DigestForm(instance=account)
+    if isinstance(invalid, SubscriptionForm):
+        subscription_form = invalid
+        requested = set(invalid["pet"].value())
+        checked = {pet.pk for pet in pets if str(pet.pk) in requested}
+    else:
+        form_class = SubscriptionForm if account else ConfirmForm
+        subscription_form = form_class(user=request.user, initial={"pet": selected})
+        checked = selected
     return render(
         request,
         "reminders.html",
@@ -231,6 +268,8 @@ def reminders(request):
             "account": account,
             "repeat_form": repeat_form,
             "digest_form": digest_form,
+            "subscription_form": subscription_form,
+            "checked": checked,
             "warning": warning,
             "expired": expired,
             "uncertain": uncertain,

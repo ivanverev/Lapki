@@ -190,7 +190,7 @@ class LinkTests(ReminderTestCase):
         self.assertIn("Главное меню", menu["text"])
         self.assertNotIn("<code>", menu["text"])
         self.assertIsNone(accounts.claim(accounts.start_pairing(self.other), 1001, ""))
-        self.client.post(self.url, {"action": "disconnect"})
+        self.client.post(self.url, {"action": "disconnect", "account_id": account.pk})
         self.assertFalse(TelegramAccount.objects.exists())
         self.assertTrue(self.rx.intakes.exists())
 
@@ -221,9 +221,11 @@ class LinkTests(ReminderTestCase):
         protected.force_login(self.owner)
         self.assertEqual(protected.post(self.url, {"action": "connect"}).status_code, 403)
         account = self.connect()
-        self.client.post(self.url, {"action": "save", "pet": [self.other_pet.pk]})
+        self.client.post(
+            self.url, {"action": "save", "account_id": account.pk, "pet": [self.other_pet.pk]}
+        )
         self.assertEqual(account.subscriptions.get().pet, self.pet)
-        self.client.post(self.url, {"action": "save"})
+        self.client.post(self.url, {"action": "save", "account_id": account.pk})
         self.assertFalse(account.subscriptions.exists())
 
     def test_disconnect_during_save_does_not_restore_subscriptions(self):
@@ -268,9 +270,9 @@ class LinkTests(ReminderTestCase):
         self.api.assert_not_called()
 
     def test_test_message_has_cooldown_and_no_intake_data(self):
-        self.connect()
+        account = self.connect()
         for _ in range(2):
-            self.client.post(self.url, {"action": "test"})
+            self.client.post(self.url, {"action": "test", "account_id": account.pk})
         self.assertEqual(len(self.received()), 1)
         self.assertNotIn("Луна", self.received()[0]["text"])
         self.assertEqual(button_data(self.received()[0], "Главное меню"), "nav:menu")
@@ -284,11 +286,11 @@ class LinkTests(ReminderTestCase):
         self.assertNotContains(page, "checked")
 
     def test_site_warns_if_scheduler_offline_even_after_successful_test(self):
-        self.connect()
+        account = self.connect()
         delivery.dispatch()
         self.assertNotContains(self.client.get(self.url), "не запускалась")
         self.clock.return_value += timedelta(minutes=4)
-        self.client.post(self.url, {"action": "test"})
+        self.client.post(self.url, {"action": "test", "account_id": account.pk})
         self.assertContains(self.client.get(self.url), "Рассылка не запускалась")
         delivery.dispatch()
         self.assertNotContains(self.client.get(self.url), "не запускалась")
@@ -1456,10 +1458,10 @@ class BotTests(ReminderTestCase):
         self.assertIn("08:05", self.received()[-1]["text"])
         bot.handle_update(incoming("/pause", number=2))
         self.assertContains(self.client.get(self.url), "На паузе")
-        self.client.post(self.url, {"action": "resume"})
+        self.client.post(self.url, {"action": "resume", "account_id": account.pk})
         account.refresh_from_db()
         self.assertEqual(account.enabled_since, AT)
-        self.client.post(self.url, {"action": "pause"})
+        self.client.post(self.url, {"action": "pause", "account_id": account.pk})
         bot.handle_update(incoming("/resume", number=3))
         self.assertContains(self.client.get(self.url), "Включены")
         bot.handle_update(incoming("/stop", number=4))
