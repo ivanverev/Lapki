@@ -27,13 +27,17 @@ class DigestForm(forms.ModelForm):
 
 
 class MemberField(forms.ModelChoiceField):
+    default_error_messages = {
+        "invalid_choice": "Участник недоступен. Проверьте подписку, доступ и состояние чата."
+    }
+
     def label_from_instance(self, obj):
         return obj.account.user.get_username()
 
 
 class FamilyForm(forms.Form):
     responsible = MemberField(label="Ответственный", queryset=Subscription.objects.none())
-    backup = MemberField(label="Кого предупредить", queryset=Subscription.objects.none())
+    backup = MemberField(label="Резервный получатель", queryset=Subscription.objects.none())
     delay_minutes = forms.IntegerField(
         label="Задержка, мин", min_value=1, max_value=719, initial=30
     )
@@ -46,6 +50,7 @@ class FamilyForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if data.get("backup") and data["backup"] == data.get("responsible"):
+        responsible, backup = data.get("responsible"), data.get("backup")
+        if responsible and backup and responsible.account.user_id == backup.account.user_id:
             self.add_error("backup", "Выберите другого участника семьи.")
         return data

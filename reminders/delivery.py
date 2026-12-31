@@ -181,30 +181,38 @@ def detailed():
 
 def has_access(reminder):
     sub = reminder.subscription
-    user = sub.account.user
     pet = reminder.intake.prescription.course.pet
-    if not user.is_active or sub.pet_id != pet.pk:
+    if not sub.has_access_to(pet):
         return False
     rule = reminder.family_rule
-    if rule:
-        primary = rule.responsible
-        if (
-            rule.pet_id != pet.pk
-            or rule.backup_id != sub.pk
-            or primary.pet_id != pet.pk
-            or not primary.account.user.is_active
-        ):
-            return False
-        if primary.account.user_id != pet.owner_id and (
-            not primary.access
-            or primary.access.pet_id != pet.pk
-            or primary.access.user_id != primary.account.user_id
-        ):
-            return False
-    if user.pk == pet.owner_id:
-        return True
-    access = sub.access
-    return access is not None and access.pet_id == pet.pk and access.user_id == user.pk
+    # A quiet or blocked primary still has access. The backup has its own window.
+    return not rule or (
+        rule.pet_id == pet.pk
+        and rule.backup_id == sub.pk
+        and rule.responsible.account.user_id != sub.account.user_id
+        and rule.responsible.has_access_to(pet)
+    )
+
+
+def current_recipient(item):
+    sub = item.subscription
+    at = item.intake.planned_at
+    if sub.started_at > at or (sub.skip_through and at <= sub.skip_through):
+        return False
+    rule = item.family_rule
+    if rule and (
+        rule.started_at > at
+        or rule.responsible.started_at > at
+        or (not item.repeat and item.due_at != at + timedelta(minutes=rule.delay_minutes))
+    ):
+        return False
+    account = sub.account
+    return (
+        account.enabled_since is not None
+        and account.enabled_since <= item.due_at
+        and (not (rule or item.automatic) or account.enabled_since <= at)
+        and (not item.automatic or account.auto_repeat)
+    )
 
 
 def actionable(row, now):
@@ -291,16 +299,7 @@ def claim_delivery(pk, now):
         return None
     if account.blocked or (
         item.state == Reminder.State.PENDING
-        and (
-            not account.enabled_since
-            or account.enabled_since > item.due_at
-            or (item.family_rule_id and account.enabled_since > item.intake.planned_at)
-            or (
-                item.automatic
-                and (not account.auto_repeat or account.enabled_since > item.intake.planned_at)
-            )
-            or not actionable(item.intake, now)
-        )
+        and (not current_recipient(item) or not actionable(item.intake, now))
     ):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
         return None
@@ -339,7 +338,12 @@ def record_sent(claimed, item, message_id, sent_at):
             subscription=item.subscription,
             intake=item.intake,
             repeat=True,
-            defaults={"automatic": True, "due_at": at, "next_try": at},
+            defaults={
+                "automatic": True,
+                "family_rule_id": item.family_rule_id,
+                "due_at": at,
+                "next_try": at,
+            },
         )
 
 
@@ -353,14 +357,27 @@ def deliver(pk):
     try:
         if item.state == Reminder.State.PENDING:
             card = messages.card(item)
-            if not claimed.exists():
+            # Recheck after rendering, outside the claim transaction and before network I/O.
+            live = detailed().filter(pk=pk, state=item.state, next_try=item.next_try).first()
+            if not live:
                 return
             now = timezone.now()
             # The claim reserved an attempt, but Telegram has not been called yet.
-            attempts = item.attempts - 1
-            state = expired_state(item, now, attempts=attempts)
+            attempts = live.attempts - 1
+            state = expired_state(live, now, attempts=attempts)
             if state:
                 claimed.update(state=state, attempts=attempts)
+                return
+            if (
+                live.family_rule_id != item.family_rule_id
+                or live.subscription.account.chat_id != account.chat_id
+                or live.subscription.account.blocked
+                or not has_access(live)
+                or not current_recipient(live)
+                or not actionable(live.intake, now)
+                or live.due_at > now
+            ):
+                claimed.update(state=Reminder.State.FINISHED)
                 return
             result = telegram.send(account.chat_id, *card)
             record_sent(claimed, item, result["message_id"], timezone.now())

@@ -109,20 +109,24 @@ def set_subscriptions(account, pet_ids):
 
 
 @transaction.atomic
-def set_enabled(account, enabled, *, blocked=False):
+def set_enabled(account, enabled, *, blocked=False, from_site=False):
     current = TelegramAccount.objects.select_for_update().filter(pk=account.pk).first()
     if not current:
-        return
+        return False
+    # A site toggle cannot confirm that Telegram accepts messages again.
+    if enabled and from_site and current.blocked:
+        return False
     now = timezone.now()
     if not enabled and current.enabled_since and current.enabled_since < now:
         EnabledPeriod.objects.create(
             account=current, started_at=current.enabled_since, ended_at=now
         )
     account.enabled_since = (current.enabled_since or now) if enabled else None
-    account.blocked = blocked
+    account.blocked = blocked or (current.blocked and not enabled)
     TelegramAccount.objects.filter(pk=account.pk).update(
-        enabled_since=account.enabled_since, blocked=blocked
+        enabled_since=account.enabled_since, blocked=account.blocked
     )
+    return True
 
 
 @transaction.atomic

@@ -229,13 +229,18 @@ def apply_action(chat_id, message_id, data):
         if not account.enabled_since:
             return Reply("Напоминания на паузе. Возобновите их в главном меню.")
         at = now + timedelta(minutes=account.repeat_minutes)
-        if item.repeat or at >= row.planned_at + delivery.BUTTON_TTL:
+        skip = item.subscription.skip_through
+        if (
+            item.repeat
+            or (skip and row.planned_at <= skip)
+            or at >= row.planned_at + delivery.BUTTON_TTL
+        ):
             return Reply("Повтор недоступен.")
         repeat, _ = Reminder.objects.get_or_create(
             subscription=item.subscription,
             intake=row,
             repeat=True,
-            defaults={"due_at": at, "next_try": at},
+            defaults={"due_at": at, "next_try": at, "family_rule_id": item.family_rule_id},
         )
         if repeat.state != Reminder.State.PENDING or repeat.attempts:
             return Reply("Повтор уже использован.")

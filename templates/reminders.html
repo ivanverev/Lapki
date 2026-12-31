@@ -87,20 +87,20 @@
         {% elif account %}
           {% if warning and selected %}<div class="notice due mb-0" role="status">{{ warning }}</div>{% endif %}
           {% if account.blocked %}
-            <p>Telegram не принимает сообщения. Разблокируйте бота, напишите /start и возобновите напоминания.</p>
+            <p>Telegram не принимает сообщения. Разблокируйте бота и отправьте ему /resume или проверьте связь здесь и возобновите напоминания.</p>
           {% elif account.enabled_since and not selected %}
             <p>Telegram подключён. Выберите питомцев, чтобы получать напоминания.</p>
           {% elif account.enabled_since %}
-            <p>Бот напишет в личный чат по графику или с задержкой, если вы подстраховываете другого участника. Если кто-то из семьи уже отметил приём, напоминание не придёт.</p>
+            <p>Бот планирует напоминание по графику или с задержкой, если вы подстраховываете другого участника. Отметка о приёме отменяет отправку.</p>
           {% else %}
-            <p>Новые напоминания приостановлены. После возобновления бот напишет о следующих приёмах.</p>
+            <p>Новые напоминания приостановлены. После возобновления они действуют со следующего приёма.</p>
           {% endif %}
           <form method="post" class="actions">
             {% csrf_token %}
             <input type="hidden" name="account_id" value="{{ account.pk }}">
-            {% if account.enabled_since %}
+            {% if account.enabled_since and not account.blocked %}
               <button name="action" value="pause">{% icon 'clock' %} На паузу</button>
-            {% else %}
+            {% elif not account.blocked %}
               <button class="primary" name="action" value="resume">Возобновить</button>
             {% endif %}
             <button name="action" value="test">Проверить связь</button>
@@ -180,18 +180,16 @@
           {% if pets %}<div><button class="primary" data-save>Сохранить выбор</button></div>{% endif %}
         </form>
       {% endif %}
-      {% if configured and pets %}
+      {% if pets %}
         <section class="panel stack">
           <h2>Семейные уведомления</h2>
           <p>Если никто не отметил приём, бот может предупредить другого участника семьи. Роли назначает владелец питомца.</p>
           {% for pet in pets %}
+          {% if not configured %}<p>Бот не настроен. Отправка недоступна.</p>{% endif %}
             <div class="line flex-wrap">
               <div class="text-break">
                 <strong>{{ pet }}</strong>
-                {% if pet.family_rule %}
-                  <small class="d-block">Ответственный · {{ pet.family_rule.responsible.account.user }}</small>
-                  <small class="d-block">При отсутствии отметки через {{ pet.family_rule.delay_minutes }} мин · {{ pet.family_rule.backup.account.user }}</small>
-                {% else %}<small class="d-block">Не настроено</small>{% endif %}
+                {% include "family_status.html" with rule=pet.family_rule %}
               </div>
               {% if pet.owner_id == user.pk %}
                 <a class="btn" href="{% url 'family_settings' pet.pk %}">Настроить</a>

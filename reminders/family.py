@@ -9,8 +9,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from . import telegram
 from .forms import FamilyForm
-from .models import FamilyRule, Subscription
+from .models import FamilyCancellation, FamilyRule, Subscription
 
 
 def members_for(pet):
@@ -20,10 +21,29 @@ def members_for(pet):
             | Q(access__pet_id=pet.pk, access__user_id=F("account__user_id")),
             pet=pet,
             account__user__is_active=True,
+            account__blocked=False,
+            account__enabled_since__isnull=False,
         )
         .select_related("account__user")
         .order_by("account__user__username")
     )
+
+
+def channel_statuses(pet):
+    subscriptions = {
+        sub.account.user_id: sub
+        for sub in pet.subscriptions.select_related("account__user", "access")
+    }
+    users = [pet.owner, *(member.user for member in pet.access.select_related("user"))]
+    for user in users:
+        sub = subscriptions.get(user.pk)
+        if not user.is_active:
+            reason = "Учётная запись неактивна"
+        elif not sub:
+            reason = "Нет подписки на питомца"
+        else:
+            reason = sub.unavailable_reason(pet)
+        yield user.get_username(), reason
 
 
 @never_cache
@@ -31,7 +51,17 @@ def members_for(pet):
 @transaction.atomic
 def family_settings(request, pk):
     pet = get_object_or_404(request.user.pets.select_for_update(), pk=pk)
-    rule = FamilyRule.objects.filter(pet=pet).first()
+    rule = (
+        FamilyRule.objects.select_related(
+            "pet",
+            "responsible__account__user",
+            "responsible__access",
+            "backup__account__user",
+            "backup__access",
+        )
+        .filter(pet=pet)
+        .first()
+    )
     if request.method == "POST" and request.POST.get("action") == "disable":
         if rule:
             rule.delete()
@@ -51,13 +81,20 @@ def family_settings(request, pk):
         members=members,
     )
     if request.method == "POST" and form.is_valid():
-        if form.has_changed():
+        # Re-read both participants before deleting the previous rule.
+        chosen = [form.cleaned_data[key].pk for key in ("responsible", "backup")]
+        current = members_for(pet).select_for_update().filter(pk__in=chosen)
+        if len(current) != 2:
+            form.add_error(None, "Доступность участников изменилась. Проверьте обе роли.")
+        elif form.has_changed():
             # Replacing a rule also invalidates queued alerts addressed by the old rule.
             if rule:
                 rule.delete()
             FamilyRule.objects.create(pet=pet, started_at=timezone.now(), **form.cleaned_data)
-        messages.success(request, "Семейное уведомление сохранено.")
-        return redirect("reminders")
+            FamilyCancellation.objects.filter(pet=pet).delete()
+        if not form.errors:
+            messages.success(request, "Семейное уведомление сохранено.")
+            return redirect("reminders")
     return render(
         request,
         "family_alert.html",
@@ -68,6 +105,8 @@ def family_settings(request, pk):
             "pet": pet,
             "rule": rule,
             "can_assign": members.count() >= 2,
+            "channels": channel_statuses(pet),
+            "configured": telegram.configured(),
             "back": reverse("reminders"),
         },
     )

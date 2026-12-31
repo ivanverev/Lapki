@@ -38,7 +38,11 @@ def test_message(request, account):
             accounts.set_enabled(account, False, blocked=True)
         messages.error(request, "Не удалось отправить сообщение. Проверьте доступ к боту.")
     else:
-        messages.success(request, "Проверочное сообщение отправлено в Telegram.")
+        if account.blocked:
+            TelegramAccount.objects.filter(pk=account.pk, blocked=True).update(blocked=False)
+            messages.success(request, "Связь восстановлена. Теперь возобновите напоминания.")
+        else:
+            messages.success(request, "Проверочное сообщение отправлено в Telegram.")
 
 
 def change(request, account, pets, token):
@@ -87,7 +91,9 @@ def change(request, account, pets, token):
             else:
                 messages.error(request, ACCOUNT_CHANGED)
     elif action in ("pause", "resume") and account:
-        accounts.set_enabled(account, action == "resume")
+        if not accounts.set_enabled(account, action == "resume", from_site=True):
+            messages.error(request, "Проверьте связь с ботом перед возобновлением.")
+            return
         messages.success(
             request, "Напоминания включены." if account.enabled_since else "Напоминания на паузе."
         )
@@ -127,7 +133,11 @@ def reminders(request):
     account = TelegramAccount.objects.filter(user=request.user).first()
     pets = list(
         Pet.objects.visible(request.user).select_related(
-            "family_rule__responsible__account__user", "family_rule__backup__account__user"
+            "family_rule__responsible__account__user",
+            "family_rule__responsible__access",
+            "family_rule__backup__account__user",
+            "family_rule__backup__access",
+            "family_cancellation",
         )
     )
     token = request.session.get(SESSION_KEY, "")

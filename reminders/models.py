@@ -79,6 +79,27 @@ class Subscription(models.Model):
             models.UniqueConstraint(fields=["account", "pet"], name="one_telegram_subscription")
         ]
         verbose_name = "подписка"
+    def has_access_to(self, pet):
+        user = self.account.user
+        if self.pet_id != pet.pk or not user.is_active:
+            return False
+        return user.pk == pet.owner_id or (
+            self.access_id is not None
+            and self.access.pet_id == pet.pk
+            and self.access.user_id == user.pk
+        )
+
+    def unavailable_reason(self, pet):
+        if not self.account.user.is_active:
+            return "Учётная запись неактивна"
+        if not self.has_access_to(pet):
+            return "Нет доступа к питомцу"
+        if self.account.blocked:
+            return "Telegram отклонил отправку, чат заблокирован"
+        if not self.account.enabled_since:
+            return "Напоминания на паузе"
+        return ""
+
         verbose_name_plural = "Подписки на питомцев"
 
 
@@ -100,6 +121,16 @@ class FamilyRule(models.Model):
         verbose_name_plural = "Правила семейных уведомлений"
         constraints = [
             models.CheckConstraint(
+    @property
+    def responsible_issue(self):
+        return self.responsible.unavailable_reason(self.pet)
+
+    @property
+    def backup_issue(self):
+        if not self.responsible.has_access_to(self.pet):
+            return "Отправка отменена из-за отсутствия доступа у ответственного"
+        return self.backup.unavailable_reason(self.pet)
+
                 condition=~models.Q(responsible=models.F("backup")), name="different_family_members"
             ),
         ]
@@ -110,6 +141,22 @@ class Reminder(models.Model):
         PENDING = "pending", "В очереди"
         SENT = "sent", "Отправлено"
         FINISHED = "finished", "Завершено"
+class FamilyCancellation(models.Model):
+    """Keep only the cause when a cascade removes the rule and its participants."""
+
+    class Reason(models.TextChoices):
+        ACCESS = "access", "Отозван семейный доступ"
+        SUBSCRIPTION = "subscription", "Один из участников отписался от питомца"
+        DISCONNECT = "disconnect", "Один из участников отключил Telegram"
+
+    pet = models.OneToOneField(Pet, on_delete=models.CASCADE, related_name="family_cancellation")
+    reason = models.CharField("Причина", max_length=12, choices=Reason)
+
+    class Meta:
+        verbose_name = "отмена семейного уведомления"
+        verbose_name_plural = "Отмены семейных уведомлений"
+
+
         FAILED = "failed", "Ошибка"
         EXPIRED = "expired", "Окно отправки истекло"
 
@@ -139,7 +186,17 @@ class Reminder(models.Model):
 
 
 @receiver(pre_delete, sender=FamilyRule)
-def cancel_family_alerts(sender, instance, using, **kwargs):
+def cancel_family_alerts(sender, instance, using, origin, **kwargs):
+    # A direct delete (disable or replace) is deliberate. Only report lost channels.
+    reason = {
+        PetAccess: FamilyCancellation.Reason.ACCESS,
+        Subscription: FamilyCancellation.Reason.SUBSCRIPTION,
+        TelegramAccount: FamilyCancellation.Reason.DISCONNECT,
+    }.get(getattr(origin, "model", type(origin)))
+    if reason:
+        FamilyCancellation.objects.using(using).update_or_create(
+            pet_id=instance.pet_id, defaults={"reason": reason}
+        )
     # Otherwise a delayed worker could send an ordinary reminder to the former
     # backup during the 15-minute window, bypassing the cancelled family rule.
     Subscription.objects.using(using).filter(pk=instance.backup_id).update(

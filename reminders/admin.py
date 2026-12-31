@@ -5,6 +5,7 @@ from .models import (
     Digest,
     DispatchStatus,
     EnabledPeriod,
+    FamilyCancellation,
     FamilyRule,
     Pairing,
     Reminder,
@@ -84,6 +85,13 @@ class FamilyRuleAdmin(ReadOnlyAdmin):
     @admin.display(description="Кого предупредить")
     def backup_user(self, obj):
         return obj.backup.account.user
+
+
+@admin.register(FamilyCancellation)
+class FamilyCancellationAdmin(ReadOnlyAdmin):
+    list_display = ("pet", "reason")
+    search_fields = ("pet__name",)
+    list_filter = ("reason",)
 
 
 @admin.register(Reminder)

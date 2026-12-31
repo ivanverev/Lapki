@@ -1,0 +1,19 @@
+{% if rule %}
+  <small class="d-block">Ответственный · {{ rule.responsible.account.user }}</small>
+  {% if pet.owner_id == user.pk %}
+    {% with issue=rule.responsible_issue %}
+      {% if issue %}<strong class="d-block">{{ issue }}. Первое напоминание недоступно.</strong>{% endif %}
+    {% endwith %}
+  {% endif %}
+  <small class="d-block">Резерв через {{ rule.delay_minutes }} мин без отметки · {{ rule.backup.account.user }}</small>
+  {% if pet.owner_id == user.pk %}
+    {% with issue=rule.backup_issue %}
+      {% if issue %}<strong class="d-block">{{ issue }}. Резервное уведомление недоступно.</strong>{% endif %}
+    {% endwith %}
+  {% endif %}
+{% elif pet.owner_id == user.pk and pet.family_cancellation %}
+  <strong class="d-block">Семейное уведомление отключено. {{ pet.family_cancellation.get_reason_display }}.</strong>
+  <small class="d-block">После восстановления доступа и подписок назначьте роли заново.</small>
+{% else %}
+  <small class="d-block">Не настроено</small>
+{% endif %}
