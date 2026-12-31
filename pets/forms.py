@@ -202,8 +202,7 @@ class PetForm(PetValidationMixin, RevisionForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
-        species = self.fields["species"]
-        species.choices = [("", "Выберите вид"), *list(species.choices)[1:]]
+        self.fields["species"].choices = Pet.SPECIES
         for key in ("sex", "neuter_status"):
             field = self.fields[key]
             field.choices = [("", "Не указано"), *list(field.choices)[1:]]

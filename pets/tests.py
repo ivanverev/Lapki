@@ -222,6 +222,33 @@ class PetPhotoTests(TestCase):
 
 
 class PetEditingTests(TestCase):
+    def test_edit_species_offers_only_animals_and_other_with_a_text_field(self):
+        owner = get_user_model().objects.create_user("owner")
+        self.client.force_login(owner)
+        pet = owner.pets.create(name="Лапка", species="dog")
+        url = reverse("edit_pet", args=[pet.pk])
+        for path in (url, reverse("new_pet")):
+            response = self.client.get(path)
+            form = response.context["form"]
+            self.assertEqual(list(form.fields["species"].choices), list(Pet.SPECIES.items()))
+            self.assertNotContains(response, "Выберите вид")
+            fields = list(form.fields)
+            self.assertEqual(fields[fields.index("species") + 1], "custom_species")
+        form = self.client.get(url).context["form"]
+        self.assertEqual(form["species"].value(), "dog")
+        response = self.client.post(
+            url,
+            {
+                "name": pet.name,
+                "species": "other",
+                "custom_species": "Хорёк",
+                "revision": form["revision"].value(),
+            },
+        )
+        self.assertRedirects(response, reverse("pet", args=[pet.pk]))
+        pet.refresh_from_db()
+        self.assertEqual((pet.species, pet.get_species_display()), ("other", "Хорёк"))
+
     def test_custom_species_is_required_displayed_and_cleared_on_switch(self):
         owner = get_user_model().objects.create_user("owner")
         self.client.force_login(owner)
