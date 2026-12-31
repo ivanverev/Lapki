@@ -1,0 +1,16 @@
+<div class="notice skipped" role="alert">
+  {% if current.published_at %}
+    <h2>Назначение уже опубликовано</h2>
+    <p>Ваши правки не сохранены. Изменить опубликованный график нельзя.</p>
+    <a class="btn" href="{{ back }}">Открыть опубликованный график</a>
+  {% else %}
+    <h2>Форма устарела или её версия недействительна</h2>
+    <p>Ваши правки не сохранены. Сравните оба варианта и перенесите нужные изменения в актуальную форму.</p>
+    <div class="actions">
+      <a class="btn" href="{{ request.path }}" target="_blank" rel="noopener">Открыть актуальную форму в новой вкладке</a>
+      {% if slots %}
+        <a class="btn" href="{{ back }}" target="_blank" rel="noopener">Заново проверить предпросмотр</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>

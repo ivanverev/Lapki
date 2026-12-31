@@ -144,6 +144,12 @@ class FamilyTests(TestCase):
         self.assertContains(page, f'name="preview_version" value="{version}"')
         return {"preview_version": version}
 
+    def edit_version(self, url):
+        page = self.client.get(url)
+        version = page.context["form"]["edit_version"].value()
+        self.assertContains(page, f'name="edit_version" value="{version}"')
+        return version
+
     def draft_data(self, **updates):
         return {
             "submission_id": uuid4(),
@@ -178,7 +184,9 @@ class FamilyTests(TestCase):
         item.name = "Новое название"
         item.save()
         data["slots-INITIAL_FORMS"] = 1
-        self.assertEqual(self.client.post(reverse("edit_rx", args=[rx.pk]), data).status_code, 302)
+        edit = reverse("edit_rx", args=[rx.pk])
+        data["edit_version"] = self.edit_version(edit)
+        self.assertEqual(self.client.post(edit, data).status_code, 302)
         rx.refresh_from_db()
         self.assertEqual(rx.medicine_name, "Каталог")
         self.assertEqual(rx.dose_text, data["dose_text"])
@@ -402,6 +410,7 @@ class FamilyTests(TestCase):
         self.assertEqual(list(rx.slots.values_list("pk", flat=True)), original_slots)
 
         edit = reverse("edit_rx", args=[rx.pk])
+        data["edit_version"] = self.edit_version(edit)
         self.assertRedirects(
             self.client.post(edit, {**data, "slots-0-local_time": "12:00"}), first.url
         )
@@ -444,13 +453,15 @@ class FamilyTests(TestCase):
     def test_publication_requires_the_current_preview(self):
         url = reverse("publish", args=[self.rx.pk])
         edit = reverse("edit_rx", args=[self.rx.pk])
-        fields = self.draft_data(**{"slots-INITIAL_FORMS": 1})
+        fields = self.draft_data(edit_version=self.edit_version(edit), **{"slots-INITIAL_FORMS": 1})
         self.assertEqual(self.client.post(edit, fields).status_code, 302)
         first = self.preview_data(self.rx)
         fields["dose_text"] = "Другая доза"
+        fields["edit_version"] = self.edit_version(edit)
         self.assertEqual(self.client.post(edit, fields).status_code, 302)
         second = self.preview_data(self.rx)
         self.assertNotEqual(first, second)
+        fields["edit_version"] = self.edit_version(edit)
         self.assertEqual(
             self.client.post(edit, {**fields, "slots-0-local_time": "12:00"}).status_code, 302
         )
@@ -874,9 +885,15 @@ class FamilyTests(TestCase):
 
     def test_course_dates_locked_after_publication(self):
         self.publish()
+        edit = reverse("edit_course", args=[self.c.pk])
         self.client.post(
-            reverse("edit_course", args=[self.c.pk]),
-            {"title": "Название", "start_date": DAY, "end_date": DAY},
+            edit,
+            {
+                "edit_version": self.edit_version(edit),
+                "title": "Название",
+                "start_date": DAY,
+                "end_date": DAY,
+            },
         )
         self.c.refresh_from_db()
         self.assertEqual(self.c.title, "Название")

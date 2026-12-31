@@ -11,12 +11,33 @@
     {% include "pets/crop.html" %}
     <script defer src="{% static 'crop.js' %}?v=avatar3"></script>
   {% endif %}
-  <section class="narrow">
+  <section{% if not schedule_conflict %} class="narrow"{% endif %}>
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
     <h1>{{ title }}</h1>
     <p class="muted">{{ subtitle }}</p>
+    {% if schedule_conflict %}
+      {% include "schedule_conflict.html" with current=schedule_conflict %}
+      <div class="row g-3">
+        <div class="col-xl-5">
+          <section class="panel stack text-break">
+            <h2>Сейчас сохранено</h2>
+            {% if slots %}
+              <strong>{{ schedule_conflict.medicine_name }}</strong>
+              {% if schedule_conflict.medication_id %}
+                <a href="{% url 'medication' schedule_conflict.medication_id %}" target="_blank" rel="noopener">Карточка препарата ↗</a>
+              {% endif %}
+              {% include "rx_details.html" with rx=schedule_conflict %}
+            {% else %}
+              <strong>{{ schedule_conflict.title }}</strong>
+              <div>{{ schedule_conflict.start_date|date:"d.m.Y" }} – {{ schedule_conflict.end_date|date:"d.m.Y" }}</div>
+            {% endif %}
+          </section>
+        </div>
+        <div class="col-xl-7">
+    {% endif %}
     <form class="panel stack" method="post"{% if form.is_multipart %} enctype="multipart/form-data"{% endif %}>
       {% csrf_token %}
+      {% if schedule_conflict %}<h2>Вы ввели</h2>{% endif %}
       {% if review %}
         {% include "pets/conflict.html" %}
       {% elif reviewed and section == "diary" %}
@@ -59,10 +80,13 @@
         </details>
       {% else %}{{ form.as_div }}{% endif %}
       <div class="actions">
-        <button class="primary" type="submit" data-save>{% if review %}Проверить правки{% else %}{{ submit|default:"Сохранить" }}{% endif %}</button>
+        {% if not schedule_conflict %}
+          <button class="primary" type="submit" data-save>{% if review %}Проверить правки{% else %}{{ submit|default:"Сохранить" }}{% endif %}</button>
+        {% endif %}
         {% if form.revision.errors %}<a class="btn" href="{{ request.path }}">{% if section == "diary" %}Открыть актуальное наблюдение{% else %}Открыть актуальную карточку{% endif %}</a>{% endif %}
         <a class="btn" href="{{ back }}">Отмена</a>
       </div>
     </form>
+    {% if schedule_conflict %}</div></div>{% endif %}
   </section>
 {% endblock %}

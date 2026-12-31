@@ -2,8 +2,9 @@ from collections import defaultdict
 
 from django import forms
 from django.conf import settings
+from django.core import signing
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Count, Max, Min
 from django.utils import timezone
 
 from medications.models import Medication
@@ -12,7 +13,14 @@ from pets.models import Pet
 
 from .models import DAYS, MARK_CHOICES, STATUS_LABELS, Course, IntakeCorrection, Prescription
 from .services.calendar import MAX_DATE, MIN_DATE
-from .services.schedule import publication_error, slot_pairs, summary, wall_time
+from .services.schedule import (
+    course_version,
+    preview_version,
+    publication_error,
+    slot_pairs,
+    summary,
+    wall_time,
+)
 
 
 def date_input():
@@ -31,17 +39,58 @@ def ordered(data):
     return a, b
 
 
-class CourseForm(SaveOnceForm):
+class ScheduleEditForm(SaveOnceForm):
+    edit_version = forms.CharField(
+        widget=forms.HiddenInput,
+        strip=False,
+        error_messages={"required": "Версия формы отсутствует. Откройте её заново."},
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            del self.fields["edit_version"]
+
+    def matches(self, current):
+        # Validation mutates self.instance. Compare the original snapshot and the
+        # submitted token to a separate, locked copy before writing any fields.
+        if hasattr(self.data, "getlist") and len(self.data.getlist("edit_version")) != 1:
+            return False
+        version = self.cleaned_data.get("edit_version")
+        return version == self.initial["edit_version"] == self.version(current)
+
+    def save_edit(self):
+        self.instance.save(update_fields=self._meta.fields)
+        return self.instance
+
+
+class CourseForm(ScheduleEditForm):
     class Meta:
         model = Course
         fields = ["title", "start_date", "end_date"]
         widgets = {"start_date": date_input(), "end_date": date_input()}
 
+    @staticmethod
+    def limits(course):
+        # These are the constraints on editable dates, including drafts added
+        # or moved since the course form was opened.
+        return course.prescriptions.aggregate(
+            first=Min("start_date"), last=Max("end_date"), published=Count("published_at")
+        )
+
+    def version(self, course):
+        return course_version(course, self.limits(course))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if (
-            self.instance.pk
-            and self.instance.prescriptions.filter(published_at__isnull=False).exists()
+        if not self.instance.pk:
+            return
+        self.bounds = self.limits(self.instance)
+        version = self.initial["edit_version"] = course_version(self.instance, self.bounds)
+        # A newly published schedule must not hide the dates entered before
+        # publication. A stale form can only be shown for comparison.
+        if self.bounds["published"] and (
+            not self.is_bound or self.data.get("edit_version") == version
         ):
             for field in ("start_date", "end_date"):
                 self.fields[field].disabled = True
@@ -56,7 +105,8 @@ class CourseForm(SaveOnceForm):
             self.instance.pk
             and a
             and b
-            and self.instance.prescriptions.filter(Q(start_date__lt=a) | Q(end_date__gt=b)).exists()
+            and self.bounds["first"]
+            and (self.bounds["first"] < a or self.bounds["last"] > b)
         ):
             raise ValidationError(
                 "В этот период не помещаются все назначения. Сначала измените даты черновиков."
@@ -64,7 +114,11 @@ class CourseForm(SaveOnceForm):
         return data
 
 
-class PrescriptionForm(SaveOnceForm):
+class PrescriptionForm(ScheduleEditForm):
+    @staticmethod
+    def version(rx):
+        return signing.Signer(salt="treatment.draft.edit").signature(preview_version(rx))
+
     medication = forms.ModelChoiceField(
         queryset=Medication.objects.all(),
         required=False,
@@ -91,7 +145,9 @@ class PrescriptionForm(SaveOnceForm):
             # Forms opened before the new schedule selector used weekly slots.
             self.data = self.data.copy()
             self.data["schedule"] = Prescription.Schedule.WEEKLY
-        if not self.instance.pk:
+        if self.instance.pk:
+            self.initial["edit_version"] = self.version(self.instance)
+        else:
             self.initial["schedule"] = Prescription.Schedule.DAILY
         self.fields["schedule"].help_text = (
             f"До {settings.MAX_INTAKES_PER_PRESCRIPTION} приёмов на одно назначение."

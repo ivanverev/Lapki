@@ -14,12 +14,8 @@
           {% if rx.medication.warning %}<p class="notice skipped">{{ rx.medication.warning }}</p>{% endif %}
         </div>
       {% endif %}
-      <h2>{{ rx.dose_text }}</h2>
-      <div class="multiline">{{ rx.directions }}</div>
-      <strong>{{ rx.start_date|date:"d.m.Y" }} – {{ rx.end_date|date:"d.m.Y" }}</strong>
-      {% for day,t in lines %}
-        <div>{{ day }} · {{ t|time:"H:i" }}</div>
-      {% endfor %}
+      <small>Период курса · {{ rx.course.start_date|date:"d.m.Y" }} – {{ rx.course.end_date|date:"d.m.Y" }}</small>
+      {% include "rx_details.html" %}
       <hr>
       {% if publication_error %}
         <p class="notice skipped" role="alert">{{ publication_error }}</p>

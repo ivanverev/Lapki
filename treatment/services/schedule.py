@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from hashlib import sha256
@@ -94,16 +95,29 @@ def slot_pairs(rx):
     return [(slot.weekday, slot.local_time) for slot in rx.slots.all()]
 
 
+def course_data(course):
+    return (
+        course.pk,
+        course.title,
+        course.start_date,
+        course.end_date,
+        course.pet_id,
+        course.pet.owner_id,
+    )
+
+
+def course_version(course, limits):
+    data = (*course_data(course), limits)
+    return signing.Signer(salt="treatment.course.edit").signature(
+        json.dumps(data, cls=DjangoJSONEncoder, sort_keys=True)
+    )
+
+
 def preview_version(rx):
     """Identify the exact prescription and times shown to the owner."""
     data = (
         rx.pk,
-        rx.course_id,
-        rx.course.title,
-        rx.course.start_date,
-        rx.course.end_date,
-        rx.course.pet_id,
-        rx.course.pet.owner_id,
+        *course_data(rx.course),
         rx.published_at.isoformat() if rx.published_at else None,
         rx.medication_id,
         rx.medicine_name,
@@ -263,12 +277,13 @@ def publication_plan(rx, count):
     return Publication(times, overlaps, version)
 
 
-def publish(pk, *, user, expected_version, confirmations=()):
+@contextmanager
+def schedule_write():
     # SQLite uses BEGIN IMMEDIATE (config.settings) before the first read.
     # On databases with row locks the joined pet serializes different drafts.
     try:
         with transaction.atomic():
-            return _publish(pk, user, expected_version, confirmations)
+            yield
     except OperationalError as exc:
         # Shared-cache SQLite can return LOCKED immediately instead of waiting.
         code = getattr(exc.__cause__, "sqlite_errorcode", 0)
@@ -277,13 +292,21 @@ def publish(pk, *, user, expected_version, confirmations=()):
         raise ValidationError("Календарь обновляется. Проверьте график ещё раз.") from exc
 
 
-def _publish(pk, user, expected_version, confirmations):
-    rx = (
-        Prescription.objects.select_for_update()
-        .select_related("course__pet")
+def owned_prescriptions(user):
+    return (
+        Prescription.objects.select_related("course__pet")
         .prefetch_related("slots")
-        .get(pk=pk, course__pet__owner=user, course__deleted_at=None)
+        .filter(course__pet__owner=user, course__deleted_at=None)
     )
+
+
+def publish(pk, *, user, expected_version, confirmations=()):
+    with schedule_write():
+        rx = owned_prescriptions(user).select_for_update().get(pk=pk)
+        return _publish(rx, expected_version, confirmations)
+
+
+def _publish(rx, expected_version, confirmations):
     if rx.published_at:
         return False
     plan = publication_plan(rx, summary(rx)["count"])

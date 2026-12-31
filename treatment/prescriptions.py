@@ -17,24 +17,49 @@ from .models import Course, Intake, Prescription, PrescriptionSlot
 from .services import schedule
 
 
-@transaction.atomic
+def owned_courses(user):
+    return Course.objects.select_related("pet").filter(pet__owner=user, deleted_at=None)
+
+
+def save_course(form, user):
+    valid = form.is_valid()
+    item = form.instance
+    with schedule.schedule_write():
+        if item.pk:
+            current = get_object_or_404(owned_courses(user).select_for_update(), pk=item.pk)
+            if not form.matches(current):
+                return current, False
+            if valid:
+                return form.save_edit(), True
+        elif valid:
+            pet = get_object_or_404(user.pets.select_for_update(), pk=item.pet_id)
+            return form.save_once(pet=pet)
+    return None, False
+
+
 def course(request, pet_id=None, pk=None):
     if pk:
-        item = get_object_or_404(
-            Course.objects.select_for_update(), pk=pk, pet__owner=request.user, deleted_at=None
-        )
+        item = get_object_or_404(owned_courses(request.user), pk=pk)
     else:
         item = Course(
             pet=get_object_or_404(request.user.pets, pk=pet_id), start_date=timezone.localdate()
         )
     form = CourseForm(request.POST if request.method == "POST" else None, instance=item)
-    if request.method == "POST" and form.is_valid():
-        item, saved = form.save_once(pet_id=item.pet_id)
-        if saved:
-            messages.success(request, "Курс сохранён.")
+    conflict = None
+    if form.is_bound:
+        try:
+            current, saved = save_course(form, request.user)
+        except ValidationError as exc:
+            form.add_error(None, exc)
         else:
-            messages.info(request, "Этот курс уже сохранён.")
-        return redirect("pet", item.pet_id)
+            if current and pk and not saved:
+                conflict = current
+            elif current:
+                if saved:
+                    messages.success(request, "Курс сохранён.")
+                else:
+                    messages.info(request, "Этот курс уже сохранён.")
+                return redirect("pet", current.pet_id)
     return render(
         request,
         "form.html",
@@ -43,44 +68,69 @@ def course(request, pet_id=None, pk=None):
             "title": "Изменить курс" if pk else "Новый курс",
             "subtitle": item.pet,
             "form": form,
+            "schedule_conflict": conflict,
             "back": reverse("pet", args=[item.pet_id]),
         },
     )
 
 
-@transaction.atomic
-def draft(request, course_id=None, pk=None):
-    if pk:
-        item = get_object_or_404(
-            Prescription.objects.select_for_update(),
-            pk=pk,
-            course__pet__owner=request.user,
-            course__deleted_at=None,
-            published_at=None,
-        )
-    else:
-        c = get_object_or_404(
-            Course.objects.select_for_update(),
-            pk=course_id,
-            pet__owner=request.user,
-            deleted_at=None,
-        )
-        item = Prescription(course=c, start_date=c.start_date, end_date=c.end_date)
-    c = item.course
-    data = request.POST if request.method == "POST" else None
-    form = PrescriptionForm(data, instance=item)
-    slots = Slots(data, initial=initial_slots(item), prefix="slots")
-    if data is not None and valid_draft(form, slots):
-        item, saved = form.save_once(course=c)
-        if not saved:
-            messages.info(request, "Назначение уже сохранено. График остался без изменений.")
-            return redirect("rx", item.pk)
-        if pk:
-            item.slots.all().delete()
+def save_draft(form, slots, user):
+    valid = valid_draft(form, slots)
+    item = form.instance
+    with schedule.schedule_write():
+        if item.pk:
+            current = get_object_or_404(
+                schedule.owned_prescriptions(user).select_for_update(), pk=item.pk
+            )
+            if current.published_at or not form.matches(current):
+                return current, False
+        if not valid:
+            return None, False
+        if item.pk:
+            form.save_edit()
+            current.slots.all().delete()
+        else:
+            course = get_object_or_404(owned_courses(user).select_for_update(), pk=item.course_id)
+            if not course.start_date <= item.start_date <= item.end_date <= course.end_date:
+                form.add_error(None, "Даты курса изменились. Проверьте период назначения.")
+                return None, False
+            item, saved = form.save_once(course=course)
+            if not saved:
+                return item, False
         PrescriptionSlot.objects.bulk_create(
             [PrescriptionSlot(prescription=item, weekday=d, local_time=t) for d, t in slots.pairs]
         )
-        return redirect("rx", item.pk)
+        return item, True
+
+
+def draft(request, course_id=None, pk=None):
+    data = request.POST if request.method == "POST" else None
+    if pk:
+        item = get_object_or_404(schedule.owned_prescriptions(request.user), pk=pk)
+        if item.published_at and data is None:
+            raise Http404
+    else:
+        c = get_object_or_404(owned_courses(request.user), pk=course_id)
+        item = Prescription(course=c, start_date=c.start_date, end_date=c.end_date)
+    c = item.course
+    form = PrescriptionForm(data, instance=item)
+    slots = Slots(data, initial=initial_slots(item), prefix="slots")
+    conflict = None
+    if form.is_bound:
+        try:
+            current, saved = save_draft(form, slots, request.user)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            if current and pk and not saved:
+                conflict = current
+                c = current.course
+            elif current:
+                if not saved:
+                    messages.info(
+                        request, "Назначение уже сохранено. График остался без изменений."
+                    )
+                return redirect("rx", current.pk)
     selected = form.cleaned_data.get("medication") if form.is_bound else item.medication
     back = reverse("rx", args=[pk]) if pk else reverse("pet", args=[c.pet_id])
     return render(
@@ -91,6 +141,7 @@ def draft(request, course_id=None, pk=None):
             "title": "Черновик назначения",
             "form": form,
             "slots": slots,
+            "schedule_conflict": conflict,
             "animal_species": c.pet.species,
             "selected": medication_summary(selected, c.pet.species) if selected else None,
             "back": back,
@@ -128,7 +179,6 @@ def rx(request, pk):
             if item.medication_id
             else "",
             "owner": owner,
-            "lines": item.times,
             "preview": preview,
             "publication_error": error,
             "preview_version": plan.version if plan else None,
@@ -142,10 +192,11 @@ def rx(request, pk):
 def change(request, pk, action):
     try:
         if action == "publish":
+            versions = request.POST.getlist("preview_version")
             created = schedule.publish(
                 pk,
                 user=request.user,
-                expected_version=request.POST.get("preview_version", ""),
+                expected_version=versions[0] if len(versions) == 1 else None,
                 confirmations=request.POST.getlist("confirm_overlap"),
             )
             if created:
