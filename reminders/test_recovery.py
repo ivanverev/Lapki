@@ -1,10 +1,12 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.urls import reverse
+
 from treatment.models import Intake
 from treatment.services import schedule
 
-from . import accounts, delivery
+from . import accounts, delivery, telegram
 from .models import DispatchStatus, FamilyRule, Reminder
 from .tests import AT, ReminderTestCase
 
@@ -30,6 +32,19 @@ class RecoveryTests(ReminderTestCase):
         self.assertEqual(job.attempts, 0)
         self.row.refresh_from_db()
         self.assertEqual(self.row.status, "planned")
+        page = self.client.get(self.url)
+        self.assertContains(page, "Пропущенные отправки · 1")
+        self.assertContains(page, "21.12.2026 00:05 · Напоминание")
+        self.assertContains(page, "Приём 21.12.2026 00:05 · Без отметки")
+        self.assertNotContains(page, "не удалось отправить")
+        self.assertNotContains(page, "не хватает данных")
+        link = f"{reverse('calendar')}?mode=day&date=2026-12-21&pet={self.pet.pk}"
+        self.assertContains(page, link.replace("&", "&amp;"))
+        self.assertContains(self.client.get(link), self.pet.name.replace("&", "&amp;"))
+        schedule.mark(self.row.pk, self.owner, "taken", AT)
+        page = self.client.get(self.url)
+        self.assertContains(page, "Приём 21.12.2026 00:05 · Выполнен")
+        self.assertContains(page, "Пропущенные отправки · 1")
 
     def test_deadline_is_inclusive_to_the_second(self):
         self.before_outage()
@@ -41,6 +56,18 @@ class RecoveryTests(ReminderTestCase):
                 self.assertEqual(len(self.received()), int(state == "sent"))
                 Reminder.objects.all().delete()
                 self.api.reset_mock()
+
+    def test_first_run_shows_unknown_interval_without_inventing_a_miss(self):
+        self.connect()
+        self.clock.return_value = AT + timedelta(minutes=16)
+        delivery.dispatch()
+        self.clock.return_value += timedelta(minutes=1)
+        delivery.dispatch()
+        self.api.assert_not_called()
+        self.assertFalse(Reminder.objects.exists())
+        page = self.client.get(self.url)
+        self.assertContains(page, "С 20.12.2026 23:05 по 21.12.2026 00:06 не хватает данных")
+        self.assertNotContains(page, "Пропущенные отправки")
 
     def test_existing_job_survives_first_run_and_button_timeout(self):
         self.connect()
@@ -60,6 +87,7 @@ class RecoveryTests(ReminderTestCase):
         accounts.set_enabled(account, True)
         delivery.dispatch()
         self.assertEqual(Reminder.objects.get().due_at, AT)
+        self.assertNotContains(self.client.get(self.url), "не хватает данных")
         self.api.assert_not_called()
 
     def test_pause_before_due_then_resume_does_not_create_a_miss(self):
@@ -70,6 +98,7 @@ class RecoveryTests(ReminderTestCase):
         self.clock.return_value += timedelta(minutes=16)
         delivery.dispatch()
         self.assertFalse(Reminder.objects.exists())
+        self.assertNotContains(self.client.get(self.url), "не хватает данных")
 
     def test_late_subscription_and_late_family_access(self):
         account = self.before_outage()
@@ -80,6 +109,7 @@ class RecoveryTests(ReminderTestCase):
         self.clock.return_value = AT + timedelta(minutes=16)
         delivery.dispatch()
         self.assertFalse(Reminder.objects.exists())
+        self.assertNotContains(self.client.get(self.url), "Пропущенные отправки")
 
     def test_closed_prescription_and_completed_intake_are_excluded(self):
         self.before_outage()
@@ -95,7 +125,7 @@ class RecoveryTests(ReminderTestCase):
         self.assertFalse(Reminder.objects.exists())
         self.api.assert_not_called()
 
-    def test_unqueued_backup_uses_its_own_deadline(self):
+    def test_unqueued_backup_uses_its_own_deadline_and_revocation_hides_history(self):
         primary = self.before_outage()
         backup = self.connect(family=True)
         FamilyRule.objects.create(
@@ -112,6 +142,15 @@ class RecoveryTests(ReminderTestCase):
             Reminder.objects.filter(state="expired").values_list("due_at", flat=True),
             [AT, AT + timedelta(minutes=30)],
         )
+        self.client.force_login(self.family)
+        page = self.client.get(self.url)
+        self.assertContains(page, "00:35 · Семейное уведомление")
+        self.assertContains(page, "Пропущенные отправки · 1")
+        self.access.delete()
+        page = self.client.get(self.url)
+        self.assertNotContains(page, "Пропущенные отправки")
+        self.assertNotContains(page, "00:35")
+        self.assertNotContains(page, "Луна")
 
     def test_repeat_window_starts_at_repeat_time(self):
         account = self.connect()
@@ -123,6 +162,20 @@ class RecoveryTests(ReminderTestCase):
         self.clock.return_value = AT + timedelta(minutes=45, seconds=1)
         delivery.dispatch()
         self.assertEqual(Reminder.objects.get(repeat=True).state, "expired")
+        self.assertContains(self.client.get(self.url), "00:35 · Повтор")
+        self.assertEqual(len(self.received()), 1)
+
+    def test_api_failure_is_not_an_unattempted_send(self):
+        self.connect()
+        self.api.side_effect = telegram.TelegramError(503)
+        with self.assertLogs("reminders.delivery", level="WARNING"):
+            delivery.dispatch()
+        self.clock.return_value += timedelta(minutes=16)
+        delivery.dispatch()
+        page = self.client.get(self.url)
+        self.assertContains(page, "не удалось отправить напоминание")
+        self.assertNotContains(page, "Пропущенные отправки")
+        self.assertEqual(Reminder.objects.get().state, "failed")
         self.assertEqual(len(self.received()), 1)
 
     @patch.object(delivery, "BATCH_SIZE", 1)
@@ -133,10 +186,12 @@ class RecoveryTests(ReminderTestCase):
         delivery.dispatch()
         self.assertEqual(len(self.received()), 1)
         self.assertEqual(Reminder.objects.filter(state="expired").count(), 1)
+        self.assertContains(self.client.get(self.url), "Проверяем окна отправки")
         delivery.dispatch()
         delivery.dispatch()
         self.assertEqual(len(self.received()), 2)
         self.assertEqual(Reminder.objects.filter(state="expired").count(), 2)
+        self.assertNotContains(self.client.get(self.url), "Проверяем окна отправки")
 
     def test_long_gap_resumes_after_rollback_and_covers_days_beyond_button_ttl(self):
         self.before_outage()

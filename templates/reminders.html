@@ -13,6 +13,41 @@
   </header>
   <div class="reminder-layout">
     <div class="stack">
+      {% if uncertain or recovering %}
+        <div class="notice due mb-0" role="status">
+          {% if uncertain %}
+            <p>С {{ uncertain.0|date:"d.m.Y H:i" }} по {{ uncertain.1|date:"d.m.Y H:i" }} не хватает данных, чтобы установить, все ли напоминания были отправлены. <a href="{% url 'calendar' %}?date={{ uncertain.0|date:'Y-m-d' }}">Свериться с календарём</a></p>
+          {% endif %}
+          {% if recovering %}
+            <p>Проверяем окна отправки, которые закрылись с {{ recovering.recovery_from|date:"d.m.Y H:i" }} по {{ recovering.checked_at|date:"d.m.Y H:i" }}. Список ещё может пополниться.</p>
+          {% endif %}
+        </div>
+      {% endif %}
+      {% if expired %}
+        <section class="panel stack" id="missed">
+          <h2>Пропущенные отправки · {{ expired.paginator.count }}</h2>
+          <p class="notice due mb-0" role="status">Бот не успел отправить эти напоминания в срок. Статус приёма зависит только от отметки в журнале.</p>
+          {% for job in expired %}
+            {% with row=job.intake %}
+              <div class="line flex-wrap">
+                <div class="text-break">
+                  <strong>{{ job.due_at|date:"d.m.Y H:i" }} · {% if job.repeat %}Повтор{% elif job.due_at != row.planned_at %}Семейное уведомление{% else %}Напоминание{% endif %}</strong>
+                  <span class="d-block">{{ row.prescription.course.pet }} · {{ row.prescription }}</span>
+                  <small class="d-block">Приём {{ row.planned_at|date:"d.m.Y H:i" }} · {{ row.label }}</small>
+                </div>
+                <a href="{% url 'calendar' %}?mode=day&amp;date={{ row.planned_at|date:'Y-m-d' }}&amp;pet={{ row.prescription.course.pet_id }}">Открыть в календаре</a>
+              </div>
+            {% endwith %}
+          {% endfor %}
+          {% if expired.has_other_pages %}
+            <nav class="actions" aria-label="Пропущенные отправки">
+              {% if expired.has_previous %}<a href="?missed={{ expired.previous_page_number }}#missed">Новее</a>{% endif %}
+              <span>{{ expired.number }} из {{ expired.paginator.num_pages }}</span>
+              {% if expired.has_next %}<a href="?missed={{ expired.next_page_number }}#missed">Старее</a>{% endif %}
+            </nav>
+          {% endif %}
+        </section>
+      {% endif %}
       {% if not pair and due_count %}
         <section class="panel flush">
           <header>
