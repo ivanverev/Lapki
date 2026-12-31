@@ -403,7 +403,7 @@ def locked_intakes():
 
 
 @schedule_write()
-def mark(pk, user, status, actual_at=None, *, confirmation=None):
+def mark(pk, user, status, actual_at=None, *, revision=0, confirmation=None):
     row = (
         locked_intakes()
         .filter(
@@ -415,12 +415,15 @@ def mark(pk, user, status, actual_at=None, *, confirmation=None):
         .first()
     )
     now = timezone.now()
-    if not row or row.planned_at > now:
+    if not row or row.planned_at > now or row.revision != revision:
         return 0
     validate_mark(row, user, status, actual_at, now, confirmation)
-    return Intake.objects.filter(pk=pk, status=Intake.Status.PLANNED).update(
-        status=status, actual_at=actual_at, marked_by=user, marked_at=now
-    )
+    row.status = status
+    row.actual_at = actual_at
+    row.marked_by = user
+    row.marked_at = now
+    row.save(update_fields=["status", "actual_at", "marked_by", "marked_at"])
+    return 1
 
 
 @schedule_write()
@@ -431,9 +434,6 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
         return False
     now = timezone.now()
     validate_mark(row, user, status, actual_at, now, confirmation)
-    reason = reason.strip()
-    if not reason:
-        raise ValidationError("Укажите причину исправления.")
     # Telegram keeps seconds, while the website displays and accepts whole minutes.
     if row.status == status and (
         not actual_at
@@ -442,6 +442,22 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
     ):
         raise ValidationError("Измените результат или фактическое время приёма.")
 
+    return _save_correction(row, user, reason, status, actual_at, now)
+
+
+@schedule_write()
+def undo_mark(pk, user, *, revision, reason):
+    row = locked_intakes().filter(pk=pk).first()
+    if not row or not row.can_correct(user) or row.revision != revision:
+        return False
+    return _save_correction(row, user, reason, Intake.Status.PLANNED, None, timezone.now())
+
+
+def _save_correction(row, user, reason, status, actual_at, now):
+    reason = (reason or "").strip()
+    if not reason:
+        raise ValidationError("Укажите причину исправления.")
+    IntakeCorrection._meta.get_field("reason").run_validators(reason)
     IntakeCorrection.objects.create(
         intake=row,
         previous_status=row.status,
@@ -456,8 +472,9 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
     )
     row.status = status
     row.actual_at = actual_at
-    row.marked_by = user
-    row.marked_at = now
+    cleared = status == Intake.Status.PLANNED
+    row.marked_by = None if cleared else user
+    row.marked_at = None if cleared else now
     row.revision += 1
     row.save(update_fields=["status", "actual_at", "marked_by", "marked_at", "revision"])
     return True

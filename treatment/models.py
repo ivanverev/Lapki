@@ -224,7 +224,9 @@ class IntakeCorrection(models.Model):
         verbose_name="Автор прежней отметки",
     )
     previous_marked_at = models.DateTimeField("Время прежней отметки")
-    status = models.CharField("Стало", max_length=10, choices=MARK_CHOICES)
+    status = models.CharField(
+        "Стало", max_length=10, choices=[*MARK_CHOICES, (Intake.Status.PLANNED, "Без отметки")]
+    )
     actual_at = models.DateTimeField("Новое время приёма", null=True, blank=True)
     changed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, verbose_name="Кто исправил"
