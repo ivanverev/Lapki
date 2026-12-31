@@ -74,11 +74,6 @@ class Subscription(models.Model):
     # Keep the cancellation boundary even if the worker has not queued the alert yet.
     skip_through = models.DateTimeField(null=True, editable=False)
 
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=["account", "pet"], name="one_telegram_subscription")
-        ]
-        verbose_name = "подписка"
     def has_access_to(self, pet):
         user = self.account.user
         if self.pet_id != pet.pk or not user.is_active:
@@ -100,6 +95,11 @@ class Subscription(models.Model):
             return "Напоминания на паузе"
         return ""
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "pet"], name="one_telegram_subscription")
+        ]
+        verbose_name = "подписка"
         verbose_name_plural = "Подписки на питомцев"
 
 
@@ -116,11 +116,6 @@ class FamilyRule(models.Model):
         "Задержка, мин", default=30, validators=[MinValueValidator(1), MaxValueValidator(719)]
     )
 
-    class Meta:
-        verbose_name = "правило семейных уведомлений"
-        verbose_name_plural = "Правила семейных уведомлений"
-        constraints = [
-            models.CheckConstraint(
     @property
     def responsible_issue(self):
         return self.responsible.unavailable_reason(self.pet)
@@ -131,16 +126,16 @@ class FamilyRule(models.Model):
             return "Отправка отменена из-за отсутствия доступа у ответственного"
         return self.backup.unavailable_reason(self.pet)
 
+    class Meta:
+        verbose_name = "правило семейных уведомлений"
+        verbose_name_plural = "Правила семейных уведомлений"
+        constraints = [
+            models.CheckConstraint(
                 condition=~models.Q(responsible=models.F("backup")), name="different_family_members"
             ),
         ]
 
 
-class Reminder(models.Model):
-    class State(models.TextChoices):
-        PENDING = "pending", "В очереди"
-        SENT = "sent", "Отправлено"
-        FINISHED = "finished", "Завершено"
 class FamilyCancellation(models.Model):
     """Keep only the cause when a cascade removes the rule and its participants."""
 
@@ -157,6 +152,11 @@ class FamilyCancellation(models.Model):
         verbose_name_plural = "Отмены семейных уведомлений"
 
 
+class Reminder(models.Model):
+    class State(models.TextChoices):
+        PENDING = "pending", "В очереди"
+        SENT = "sent", "Отправлено"
+        FINISHED = "finished", "Завершено"
         FAILED = "failed", "Ошибка"
         EXPIRED = "expired", "Окно отправки истекло"
 

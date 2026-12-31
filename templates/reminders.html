@@ -183,9 +183,9 @@
       {% if pets %}
         <section class="panel stack">
           <h2>Семейные уведомления</h2>
+          {% if not configured %}<p>Бот не настроен. Отправка недоступна.</p>{% endif %}
           <p>Если никто не отметил приём, бот может предупредить другого участника семьи. Роли назначает владелец питомца.</p>
           {% for pet in pets %}
-          {% if not configured %}<p>Бот не настроен. Отправка недоступна.</p>{% endif %}
             <div class="line flex-wrap">
               <div class="text-break">
                 <strong>{{ pet }}</strong>
