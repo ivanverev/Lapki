@@ -1,24 +1,38 @@
-"""Database-backed delivery. Only the short claim step holds a database lock."""
+"""Database-backed delivery. Never hold a database lock while contacting Telegram."""
 
 import logging
 from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, Exists, F, OuterRef, Q, When
+from django.db.models import (
+    Case,
+    DurationField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    IntegerField,
+    OuterRef,
+    Q,
+    When,
+)
+from django.db.models.functions import Cast, Least
 from django.utils import timezone
 
 from treatment.models import Intake
 
 from . import digests, messages, telegram
 from .accounts import set_enabled
-from .models import BotUpdate, DispatchStatus, Pairing, Reminder
+from .models import BotUpdate, DispatchStatus, EnabledPeriod, Pairing, Reminder
 from .timing import BUTTON_TTL, GRACE, LEASE, MAX_ATTEMPTS
 
 logger = logging.getLogger(__name__)
 
+BATCH_SIZE = 200
+RECOVERY_SPAN = timedelta(days=1)
 
-def enqueue(now):
+
+def unqueued():
     # Join through the pet once, so each row is one (intake, recipient) pair.
     path = "prescription__course__pet__subscriptions"
     rule = "prescription__course__pet__family_rule"
@@ -28,7 +42,6 @@ def enqueue(now):
             # A planned intake with history was explicitly unmarked, even if
             # no worker had seen it before. Never start a new delivery cycle.
             revision=0,
-            planned_at__range=(now - BUTTON_TTL, now),
             prescription__published_at__lte=F("planned_at"),
             prescription__closed_at=None,
             prescription__course__deleted_at=None,
@@ -42,43 +55,117 @@ def enqueue(now):
             subscribed=F(path + "__started_at"),
             skip_through=F(path + "__skip_through"),
             enabled=F(path + "__account__enabled_since"),
+            account_id=F(path + "__account_id"),
+            blocked=F(path + "__account__blocked"),
             active=F(path + "__account__user__is_active"),
+            user_id=F(path + "__account__user_id"),
+            access_user=F(path + "__access__user_id"),
+            access_pet=F(path + "__access__pet_id"),
+            access_start=F(path + "__access__created_at"),
         )
-        .filter(active=True, subscribed__lte=F("planned_at"), enabled__lte=F("planned_at"))
-        .filter(Q(skip_through=None) | Q(planned_at__gt=F("skip_through")))
+        .filter(active=True, subscribed__lte=F("planned_at"))
         .filter(
-            Q(planned_at__gte=now - GRACE)
-            | Q(backup_id=F("recipient"), rule_start__lte=F("planned_at"))
+            Q(user_id=F("prescription__course__pet__owner_id"))
+            | Q(
+                access_user=F("user_id"),
+                access_pet=F("prescription__course__pet_id"),
+                access_start__lte=F("planned_at"),
+            )
+        )
+        .filter(Q(skip_through=None) | Q(planned_at__gt=F("skip_through")))
+        .annotate(
+            alert_rule=Case(
+                When(backup_id=F("recipient"), rule_start__lte=F("planned_at"), then=F("rule_id"))
+            ),
+            offset=ExpressionWrapper(
+                Cast("delay", IntegerField()) * timedelta(minutes=1), output_field=DurationField()
+            ),
+        )
+        .annotate(
+            due=Case(
+                When(alert_rule__isnull=False, then=F("planned_at") + F("offset")),
+                default=F("planned_at"),
+            )
         )
     )
     known = Reminder.objects.filter(
         subscription_id=OuterRef("recipient"), intake_id=OuterRef("pk"), repeat=False
     )
-    candidates = scheduled.filter(~Exists(known)).values(
-        "pk", "recipient", "planned_at", "backup_id", "rule_id", "rule_start", "delay"
+    return scheduled.filter(~Exists(known)).values(
+        "pk", "recipient", "planned_at", "alert_rule", "due"
+    )
+
+
+def create_jobs(rows, state):
+    Reminder.objects.bulk_create(
+        [
+            Reminder(
+                intake_id=row["pk"],
+                subscription_id=row["recipient"],
+                family_rule_id=row["alert_rule"],
+                due_at=row["due"],
+                next_try=row["due"],
+                state=state,
+            )
+            for row in rows
+        ],
+        ignore_conflicts=True,
+    )
+
+
+def enqueue(now):
+    candidates = (
+        unqueued()
+        .filter(
+            planned_at__gt=now - BUTTON_TTL,
+            planned_at__lte=now,
+            enabled__lte=F("planned_at"),
+            blocked=False,
+            due__gte=now - GRACE,
+        )
+        .order_by("due", "pk", "recipient")
     )
     # SQLite starts write transactions with BEGIN IMMEDIATE. Stay read-only when idle,
     # then recheck inside the transaction in case a subscription has been removed.
     if not candidates.exists():
         return
     with transaction.atomic():
-        jobs = []
-        for candidate in candidates[:200]:
-            at = candidate["planned_at"]
-            rule_id = None
-            if candidate["backup_id"] == candidate["recipient"] and candidate["rule_start"] <= at:
-                rule_id = candidate["rule_id"]
-                at += timedelta(minutes=candidate["delay"])
-            jobs.append(
-                Reminder(
-                    intake_id=candidate["pk"],
-                    subscription_id=candidate["recipient"],
-                    family_rule_id=rule_id,
-                    due_at=at,
-                    next_try=at,
-                )
-            )
-        Reminder.objects.bulk_create(jobs, ignore_conflicts=True)
+        create_jobs(candidates[:BATCH_SIZE], Reminder.State.PENDING)
+
+
+@transaction.atomic
+def recover(now):
+    status, created = DispatchStatus.objects.select_for_update().get_or_create(
+        bot=settings.TELEGRAM_BOT_USERNAME,
+        defaults={"checked_at": now, "history_start": now - GRACE, "recovery_from": now},
+    )
+    if created:
+        return
+    # A previous pass may have hit its enqueue limit while the window was open.
+    start = status.recovery_from or status.checked_at
+    stop = min(start + RECOVERY_SPAN, now)
+    if start < stop:
+        previous = EnabledPeriod.objects.filter(
+            account_id=OuterRef("account_id"),
+            started_at__lte=OuterRef("planned_at"),
+            ended_at__gt=OuterRef("deadline"),
+        )
+        candidates = (
+            unqueued()
+            .filter(planned_at__gte=start - BUTTON_TTL, planned_at__lt=stop - GRACE)
+            .annotate(deadline=Least(F("due") + GRACE, F("planned_at") + BUTTON_TTL))
+            .filter(deadline__gte=start)
+            .filter(Q(due__lt=stop - GRACE) | Q(planned_at__lte=stop - BUTTON_TTL))
+            .filter(Q(enabled__lte=F("planned_at"), blocked=False) | Exists(previous))
+            .values("pk", "recipient", "planned_at", "alert_rule", "due", "deadline")
+            .order_by("deadline", "pk", "recipient")
+        )
+        rows = list(candidates[: BATCH_SIZE + 1])
+        create_jobs(rows[:BATCH_SIZE], Reminder.State.EXPIRED)
+        # Resume inclusively. The unique key excludes processed peers at the same instant.
+        status.recovery_from = rows[-1]["deadline"] if len(rows) > BATCH_SIZE else stop
+    status.checked_at = max(status.checked_at, now)
+    status.save(update_fields=["checked_at", "recovery_from"])
 
 
 def detailed():
@@ -146,6 +233,7 @@ def ready(now):
     timely = Q(
         state=Reminder.State.PENDING,
         due_at__gte=now - GRACE,
+        intake__planned_at__gt=now - BUTTON_TTL,
         intake__status="planned",
         intake__prescription__closed_at=None,
     )
@@ -154,31 +242,65 @@ def ready(now):
     )
 
 
+def expired_state(item, now):
+    """Classify an unsent job even when its buttons have also timed out."""
+    row = item.intake
+    buttons_end = row.planned_at + BUTTON_TTL
+    if now <= item.due_at + GRACE and now < buttons_end:
+        return None
+    sub = item.subscription
+    account = sub.account
+    if (
+        not actionable(row, row.planned_at)
+        or row.prescription.published_at > row.planned_at
+        or sub.started_at > row.planned_at
+        or (sub.skip_through and row.planned_at <= sub.skip_through)
+        or (item.automatic and not account.auto_repeat)
+        or not row.planned_at <= item.due_at < buttons_end
+    ):
+        return Reminder.State.FINISHED
+    # A manual snooze can be requested after resuming an existing card.
+    start = item.due_at if item.repeat and not item.automatic else row.planned_at
+    active = not account.blocked and account.enabled_since and account.enabled_since <= start
+    if (
+        not active
+        and not EnabledPeriod.objects.filter(
+            account=account,
+            started_at__lte=start,
+            ended_at__gt=min(item.due_at + GRACE, buttons_end),
+        ).exists()
+    ):
+        return Reminder.State.FINISHED
+    return Reminder.State.FAILED if item.attempts else Reminder.State.EXPIRED
+
+
 @transaction.atomic
 def claim_delivery(pk, now):
     item = detailed().select_for_update().filter(due_filter(now), pk=pk).first()
     if not item:
         return None
     account = item.subscription.account
-    if not has_access(item) or account.blocked:
+    if not has_access(item):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
         return None
-    if item.state == Reminder.State.PENDING and (
-        not account.enabled_since
-        or account.enabled_since > item.due_at
-        or (item.family_rule_id and account.enabled_since > item.intake.planned_at)
-        or (
-            item.automatic
-            and (not account.auto_repeat or account.enabled_since > item.intake.planned_at)
+    state = expired_state(item, now) if item.state == Reminder.State.PENDING else None
+    if state:
+        Reminder.objects.filter(pk=pk).update(state=state)
+        return None
+    if account.blocked or (
+        item.state == Reminder.State.PENDING
+        and (
+            not account.enabled_since
+            or account.enabled_since > item.due_at
+            or (item.family_rule_id and account.enabled_since > item.intake.planned_at)
+            or (
+                item.automatic
+                and (not account.auto_repeat or account.enabled_since > item.intake.planned_at)
+            )
+            or not actionable(item.intake, now)
         )
-        or not actionable(item.intake, now)
     ):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
-        return None
-    if item.state == Reminder.State.PENDING and item.due_at < now - GRACE:
-        # A failed send followed by an outage must still appear in the site's warning.
-        state = Reminder.State.FAILED if item.attempts else Reminder.State.FINISHED
-        Reminder.objects.filter(pk=pk).update(state=state)
         return None
     item.next_try = now + LEASE
     item.attempts += 1
@@ -266,6 +388,4 @@ def dispatch(limit=50, *, maintenance=True):
         with transaction.atomic():
             Pairing.objects.filter(expires_at__lte=now).delete()
             BotUpdate.objects.filter(received_at__lt=now - timedelta(days=2)).delete()
-            DispatchStatus.objects.update_or_create(
-                bot=settings.TELEGRAM_BOT_USERNAME, defaults={"checked_at": timezone.now()}
-            )
+            recover(now)

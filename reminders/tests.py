@@ -87,7 +87,8 @@ class ReminderTestCase(TestCase):
             get_user_model().objects.create_user(name) for name in ("owner", "family", "other")
         ]
         cls.pet = Pet.objects.create(owner=cls.owner, name="Луна & Марс", species="cat")
-        cls.access = PetAccess.objects.create(user=cls.family, pet=cls.pet)
+        with patch("django.utils.timezone.now", return_value=AT - timedelta(hours=2)):
+            cls.access = PetAccess.objects.create(user=cls.family, pet=cls.pet)
         cls.other_pet = Pet.objects.create(owner=cls.other, name="Друг", species="dog")
         cls.course = Course.objects.create(
             pet=cls.pet, title="Проверка", start_date=DAY, end_date=DAY
@@ -701,7 +702,7 @@ class DeliveryTests(ReminderTestCase):
         self.assertEqual(len(self.received()), 1)
         self.assertIn("08:05", self.received()[0]["text"])
         delivery.dispatch(limit=1)
-        self.assertEqual(Reminder.objects.get(intake=self.row).state, Reminder.State.FINISHED)
+        self.assertEqual(Reminder.objects.get(intake=self.row).state, Reminder.State.EXPIRED)
         self.assertEqual(len(self.received()), 1)
 
     def test_schedule_local_midnight_two_recipients_single_delivery(self):
