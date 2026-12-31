@@ -59,7 +59,7 @@
             {% include "pets/avatar.html" %}
             <div>
               <h3>{{ pet }}</h3>
-              <small>{{ pet.breed|default:pet.get_species_display }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %}</small>
+              <small>{{ pet.breed_summary }}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %}</small>
             </div>
           {% icon 'chevron-right' %}</a>
         {% endfor %}

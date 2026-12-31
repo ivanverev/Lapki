@@ -15,7 +15,7 @@ class RevisionAdmin(admin.ModelAdmin):
 class PetAdmin(RevisionAdmin):
     form = PetAdminForm
     list_display = ("name", "species", "breed", "owner")
-    search_fields = ("name", "breed", "owner__username")
+    search_fields = ("name", "custom_species", "breed", "owner__username")
     exclude = ("photo",)
 
 

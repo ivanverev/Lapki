@@ -82,14 +82,15 @@ class PetQuerySet(RevisionQuerySet):
 
 
 class Pet(RevisionedModel):
+    SPECIES = {"cat": "Кошка", "dog": "Собака", "other": "Другое"}
+
     submission_id = models.UUIDField(null=True, editable=False)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pets"
     )
     name = models.CharField("Кличка", max_length=80)
-    species = models.CharField(
-        "Вид", max_length=8, choices=[("cat", "Кошка"), ("dog", "Собака"), ("other", "Другое")]
-    )
+    species = models.CharField("Вид", max_length=8, choices=SPECIES)
+    custom_species = models.CharField("Уточните вид животного", max_length=80, blank=True)
     breed = models.CharField("Порода", max_length=100, blank=True)
     birth_date = models.DateField(
         "Дата рождения",
@@ -123,6 +124,17 @@ class Pet(RevisionedModel):
 
     def __str__(self):
         return self.name
+
+    def get_species_display(self):
+        if self.species == "other" and self.custom_species:
+            return self.custom_species
+        return self.SPECIES.get(self.species, self.species)
+
+    @property
+    def breed_summary(self):
+        if self.species == "other" and self.custom_species and self.breed:
+            return f"{self.custom_species} · {self.breed}"
+        return self.breed or self.get_species_display()
 
     def validate_birth_date_change(self, value):
         value = self._meta.get_field("birth_date").to_python(value)

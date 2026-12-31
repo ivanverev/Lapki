@@ -83,6 +83,23 @@ class PetRevisionTests(TestCase):
         self.pet.refresh_from_db()
         self.assertEqual((self.pet.revision, self.pet.allergies), (3, "Курица"))
 
+    def test_species_and_custom_name_are_reviewed_together(self):
+        data = edit_data(self.client, self.url)
+        data.update(species="other", custom_species="Хомяк")
+        self.pet.species = "other"
+        self.pet.custom_species = "Кролик"
+        self.pet.save()
+        conflict = self.client.post(self.url, data)
+        self.assertEqual(
+            conflict.context["differences"],
+            [{"key": "species", "label": "Вид", "current": "Кролик", "entered": "Хомяк"}],
+        )
+        draft = self.client.post(
+            self.url, {**data, "review": conflict.context["review"], "transfer": "species"}
+        ).context["form"]
+        self.assertEqual(draft["custom_species"].value(), "Хомяк")
+        self.assertEqual(draft["species"].value(), "other")
+
     def test_noop_does_not_invalidate_another_tab(self):
         data = edit_data(self.client, self.url)
         self.assertEqual(self.client.post(self.url, data).status_code, 302)

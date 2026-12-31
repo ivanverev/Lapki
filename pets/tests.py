@@ -222,6 +222,37 @@ class PetPhotoTests(TestCase):
 
 
 class PetEditingTests(TestCase):
+    def test_custom_species_is_required_displayed_and_cleared_on_switch(self):
+        owner = get_user_model().objects.create_user("owner")
+        self.client.force_login(owner)
+        url = reverse("new_pet")
+        data = {"submission_id": uuid4(), "name": "Пушок", "species": "other", "breed": "Рекс"}
+        for value in ("", "  "):
+            response = self.client.post(url, {**data, "custom_species": value})
+            self.assertIn("custom_species", response.context["form"].errors)
+        self.assertFalse(owner.pets.exists())
+        self.client.post(url, {**data, "custom_species": "  Кролик  "})
+        pet = owner.pets.get()
+        self.assertEqual(pet.custom_species, "Кролик")
+        self.assertContains(self.client.get(reverse("pets")), "Кролик · Рекс")
+        for page in ("pet", "print_report"):
+            self.assertContains(self.client.get(reverse(page, args=[pet.pk])), "Кролик")
+        url = reverse("edit_pet", args=[pet.pk])
+        form = self.client.get(url).context["form"]
+        self.assertEqual(form["custom_species"].value(), "Кролик")
+        response = self.client.post(
+            url,
+            {
+                "name": pet.name,
+                "species": "dog",
+                "custom_species": "Кролик",
+                "revision": form["revision"].value(),
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        pet.refresh_from_db()
+        self.assertEqual((pet.custom_species, pet.get_species_display()), ("", "Собака"))
+
     def test_profile_age_and_validation(self):
         owner = get_user_model().objects.create_user("owner")
         self.client.force_login(owner)

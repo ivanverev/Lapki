@@ -13,7 +13,7 @@
         {% include "pets/avatar.html" %}
         <div>
           <h2>{{ pet }}</h2>
-          <small>{{ pet.breed|default:pet.get_species_display }}{% if pet.birth_date %} · {{ pet.age }}{% endif %}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · {% if pet.owner_id == user.id %}Мой питомец{% else %}Семейный доступ{% endif %}</small>
+          <small>{{ pet.breed_summary }}{% if pet.birth_date %} · {{ pet.age }}{% endif %}{% if pet.weight %} · {{ pet.weight|weight }} кг{% endif %} · {% if pet.owner_id == user.id %}Мой питомец{% else %}Семейный доступ{% endif %}</small>
         </div>
       {% icon 'chevron-right' %}</a>
     {% empty %}

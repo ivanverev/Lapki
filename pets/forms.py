@@ -75,20 +75,30 @@ class RevisionAdminForm(forms.ModelForm):
         return data
 
 
-class BirthDateMixin:
+class PetValidationMixin:
+    def clean_custom_species(self):
+        if self.cleaned_data.get("species") != "other":
+            return ""
+        value = self.cleaned_data["custom_species"]
+        if not value:
+            raise forms.ValidationError("Укажите вид животного, например «Кролик».")
+        return value
+
     def clean_birth_date(self):
         value = self.cleaned_data["birth_date"]
         self.instance.validate_birth_date_change(value)
         return value
 
 
-class PetAdminForm(BirthDateMixin, RevisionAdminForm):
+class PetAdminForm(PetValidationMixin, RevisionAdminForm):
     version_error = (
         "Карточка изменилась или версия не указана. Откройте её заново и проверьте правки."
     )
 
 
 class RevisionForm(SaveOnceForm):
+    # Transfer dependent fields as a single choice when resolving a conflict.
+    linked_fields = {}
     revision = forms.CharField(
         widget=forms.HiddenInput,
         strip=False,
@@ -121,7 +131,7 @@ class RevisionForm(SaveOnceForm):
             initial = {
                 key: self.cleaned_data[key]
                 for key in self.Meta.fields
-                if key != "photo" and key in selected
+                if key != "photo" and self.linked_fields.get(key, key) in selected
             }
             return {"form": type(self)(instance=current, initial=initial), "reviewed": True}
 
@@ -136,14 +146,20 @@ class RevisionForm(SaveOnceForm):
         }
 
     def differences(self, current):
+        changed = {
+            self.linked_fields.get(key, key)
+            for key in self.Meta.fields
+            if key != "photo" and getattr(current, key) != self.cleaned_data[key]
+        }
         for key in self.Meta.fields:
-            if key == "photo":
+            if key not in changed:
                 continue
             before, after = getattr(current, key), self.cleaned_data[key]
-            if before == after:
-                continue
             field = self.fields[key]
-            if isinstance(field, forms.ChoiceField):
+            if key in self.linked_fields.values():
+                display = f"get_{key}_display"
+                before, after = getattr(current, display)(), getattr(self.instance, display)()
+            elif isinstance(field, forms.ChoiceField):
                 choices = dict(field.choices)
                 before, after = choices.get(before), choices.get(after)
             elif isinstance(field, forms.DateTimeField):
@@ -157,12 +173,15 @@ class RevisionForm(SaveOnceForm):
             yield {"key": key, "label": field.label, "current": before, "entered": after}
 
 
-class PetForm(BirthDateMixin, RevisionForm):
+class PetForm(PetValidationMixin, RevisionForm):
+    linked_fields = {"custom_species": "species"}
+
     class Meta:
         model = Pet
         fields = [
             "name",
             "species",
+            "custom_species",
             "breed",
             "photo",
             "birth_date",
@@ -172,6 +191,7 @@ class PetForm(BirthDateMixin, RevisionForm):
             "allergies",
         ]
         widgets = {
+            "custom_species": forms.TextInput(attrs={"placeholder": "Например, кролик"}),
             "photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
             "birth_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
             "chronic_conditions": forms.Textarea(attrs={"rows": 2}),

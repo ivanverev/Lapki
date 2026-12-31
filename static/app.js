@@ -75,6 +75,19 @@ function setupForms(root) {
 document.addEventListener("intake:updated", event => setupForms(event.target));
 document.addEventListener("DOMContentLoaded", () => {
   setupForms(document);
+  const customSpecies = document.querySelector("#id_custom_species");
+  if (customSpecies) {
+    const species = customSpecies.form.elements.species;
+    const updateSpecies = () => {
+      const other = species.value === "other";
+      customSpecies.parentElement.hidden = !other;
+      customSpecies.disabled = !other;
+      customSpecies.required = other;
+    };
+    species.addEventListener("change", updateSpecies);
+    window.addEventListener("pageshow", updateSpecies);
+    updateSpecies();
+  }
   const submissionId = document.querySelector('input[name="submission_id"]');
   if (submissionId) restoreFormToken(submissionId, "submissionId");
   const petRevision = document.querySelector('[data-view="edit_pet"] input[name="revision"]');
