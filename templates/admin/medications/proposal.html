@@ -1,0 +1,11 @@
+{% extends "admin/change_form.html" %}
+{% block after_field_sets %}
+  {{ block.super }}
+  {% if decision_form %}
+    <fieldset class="module aligned">
+      <h2>Рассмотрение предложения</h2>
+      {{ decision_form.as_p }}
+      <button type="submit" class="button">Сохранить решение</button>
+    </fieldset>
+  {% endif %}
+{% endblock %}
