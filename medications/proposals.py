@@ -5,7 +5,7 @@ from uuid import uuid4
 from django.db import transaction
 
 from .models import CatalogProposal, Medication, folded
-from .photos import directory, save_thumbnail, signature
+from .photos import directory, photo_for, photo_index, save_thumbnail, signature
 
 
 def proposal_key(*parts):
@@ -34,8 +34,27 @@ def submit(form, user):
     return CatalogProposal.objects.get_or_create(key=key, defaults={**fields, "author": user})
 
 
+def check_link(entry, item, verified, replace):
+    incomplete = False
+    for field in ("name", "producer", "form", "strength", "package"):
+        proposed, current = (folded(" ".join(getattr(obj, field).split())) for obj in (entry, item))
+        if not proposed or not current:
+            incomplete = True
+        elif proposed != current:
+            label = item._meta.get_field(field).verbose_name
+            raise ValueError(f"Не совпадает поле «{label}». Выберите другую карточку.")
+        elif any(separator in proposed for separator in (";", "#####", " | ")):
+            incomplete = True
+    if entry.digest:
+        if incomplete and not verified:
+            raise ValueError("Данные неполные или неоднозначные. Проверьте вариант на фото.")
+        existing = photo_for(item, photo_index())
+        if existing and existing["digest"] != entry.digest and not replace:
+            raise ValueError("Подтвердите замену существующего изображения.")
+
+
 @transaction.atomic
-def decide(pk, action, medication_id=None):
+def decide(pk, action, medication_id=None, *, verified=False, replace=False):
     entry = CatalogProposal.objects.select_for_update().get(pk=pk)
     if entry.state != CatalogProposal.State.PENDING:
         raise ValueError("Предложение уже рассмотрено.")
@@ -46,6 +65,7 @@ def decide(pk, action, medication_id=None):
 
     if action == "link":
         item = Medication.objects.select_for_update().get(pk=medication_id)
+        check_link(entry, item, verified, replace)
     elif action == "publish":
         fields = {
             name: getattr(entry, name)

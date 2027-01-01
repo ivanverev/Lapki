@@ -12,6 +12,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--source", choices=["user", *SOURCES])
         parser.add_argument("--show", type=int, metavar="ID")
+        parser.add_argument("--verified", action="store_true", help="Вариант на фото проверен")
+        parser.add_argument("--replace", action="store_true", help="Заменить изображение")
         actions = parser.add_mutually_exclusive_group()
         actions.add_argument("--publish", type=int, metavar="ID")
         actions.add_argument("--link", type=int, nargs=2, metavar=("ID", "MEDICATION_ID"))
@@ -26,7 +28,9 @@ class Command(BaseCommand):
                 raise CommandError("Фильтры доступны только при просмотре.")
             pk, target = value if action == "link" else (value, None)
             try:
-                item = decide(pk, action, target)
+                item = decide(
+                    pk, action, target, verified=options["verified"], replace=options["replace"]
+                )
             except (Medication.DoesNotExist, CatalogProposal.DoesNotExist) as exc:
                 raise CommandError("Проверьте номера заявки и препарата.") from exc
             except (ValueError, OSError) as exc:
@@ -50,5 +54,5 @@ class Command(BaseCommand):
                     self.stdout.write(str(directory() / f"{entry.digest}.webp"))
                 for item in Medication.objects.search(entry.name.split()[0].strip("®,"))[:10]:
                     self.stdout.write(
-                        f"№{item.pk} · {item.name!r} · {item.form!r} · {item.strength!r} · {item.producer!r}"
+                        f"№{item.pk} · {item.name!r} · {item.form!r} · {item.strength!r} · {item.package!r} · {item.producer!r}"
                     )

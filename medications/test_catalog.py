@@ -97,7 +97,7 @@ class CatalogImportTests(TestCase):
         self.assertIsNone(photo_for(item, {}))
 
     def test_foreign_catalog_is_pending_until_linked(self):
-        row = record(name="Пример")
+        row = record(name="Пример", producerList=[{"name": SOURCES["avz"].producer}])
         item = normalize(row)
         item.save()
         url = "https://avzvet.ru/product/test/"
@@ -111,7 +111,7 @@ class CatalogImportTests(TestCase):
         entry = CatalogProposal.objects.get()
         self.assertEqual(entry.name, "Пример")
         self.assertIsNone(photo_for(item, {}))
-        command("review_catalog", "--link", str(entry.pk), str(item.pk))
+        command("review_catalog", "--link", str(entry.pk), str(item.pk), "--verified")
         synchronize(fetch=lambda n: page([row]))
         item.refresh_from_db()
         self.assertEqual(photo_for(item, {})["source"], url)

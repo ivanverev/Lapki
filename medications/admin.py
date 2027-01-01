@@ -81,6 +81,11 @@ class ProposalDecision(forms.Form):
     )
     target = forms.IntegerField(label="ID существующего препарата", min_value=1, required=False)
 
+    verified = forms.BooleanField(
+        label="Я сверил вариант на фото с препаратом, включая дозировку и фасовку", required=False
+    )
+    replace = forms.BooleanField(label="Заменить существующее изображение", required=False)
+
     def clean(self):
         data = super().clean()
         if (data.get("decision") == "link") != bool(data.get("target")):
@@ -114,7 +119,13 @@ class ProposalAdmin(HistoryAdmin):
                 if action == "link" and not request.user.has_perm("medications.change_medication"):
                     raise PermissionDenied
                 try:
-                    decide(entry.pk, action, form.cleaned_data["target"])
+                    decide(
+                        entry.pk,
+                        action,
+                        form.cleaned_data["target"],
+                        verified=form.cleaned_data["verified"],
+                        replace=form.cleaned_data["replace"],
+                    )
                 except Medication.DoesNotExist:
                     form.add_error("target", "Препарат не найден.")
                 except ValueError as exc:

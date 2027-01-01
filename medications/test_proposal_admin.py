@@ -12,6 +12,7 @@ from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
 from .models import CatalogProposal, Medication
+from .photos import photo_for, save_thumbnail, signature
 from .proposals import decide
 
 
@@ -61,6 +62,48 @@ class DecisionTests(TestCase):
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.medication, item)
         self.assertEqual(self.entry.state, "accepted")
+
+    def test_variant_and_photo_must_be_checked_before_replacement(self):
+        self.enterContext(self.settings(MEDIA_ROOT=self.enterContext(TemporaryDirectory())))
+        self.allow("change_catalogproposal", "change_medication")
+        fields = dict(name="Пример", producer="Завод", form="гель", strength="10%", package="100 г")
+        item = Medication.objects.create(external_uuid=uuid4(), **fields)
+        item.illustration = dict(
+            record=signature(item), digest=save_thumbnail(b"old"), kind="pack", contributed=True
+        )
+        item.save()
+        old_url = photo_for(item, {})["url"]
+        data = dict(decision="link", target=item.pk, verified=True, replace=True)
+        self.entry.digest = save_thumbnail(b"new")
+        for field, value in dict(
+            name="Иной", producer="Другой", form="мазь", strength="5%", package="20 г"
+        ).items():
+            for key, text in fields.items():
+                setattr(self.entry, key, text)
+            setattr(self.entry, field, value)
+            self.entry.save()
+            with self.assertRaisesRegex(ValueError, "Не совпадает"):
+                decide(self.entry.pk, "link", item.pk, verified=True, replace=True)
+            self.assertContains(self.client.post(self.url, data), "Не совпадает")
+            self.entry.refresh_from_db()
+            self.assertEqual(self.entry.state, "pending")
+            self.assertIsNone(self.entry.medication_id)
+            self.assertEqual(self.client.get(old_url).content, b"old")
+        self.entry.package = ""
+        self.entry.save()
+        self.assertContains(
+            self.client.post(self.url, dict(data, verified="")), "Проверьте вариант"
+        )
+        self.assertContains(
+            self.client.post(self.url, dict(data, replace="")), "Подтвердите замену"
+        )
+        self.entry.package = "100 г"
+        self.entry.save()
+        self.assertEqual(self.client.post(self.url, dict(data, verified="")).status_code, 302)
+        item.refresh_from_db()
+        self.assertEqual(self.client.get(old_url).status_code, 404)
+        self.assertEqual(self.client.get(photo_for(item, {})["url"]).content, b"new")
+        self.assertContains(self.client.post(self.url, data), "уже рассмотрено")
 
 
 class ConcurrentDecisionTests(TransactionTestCase):
