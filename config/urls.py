@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import include, path
 
+from pets.identity import LoginForm
 from pets.views import register, time_settings
 from treatment.demo import demo_login
 
@@ -15,7 +16,11 @@ urlpatterns = [
         "login/",
         demo_login
         if local_demo
-        else auth.LoginView.as_view(template_name="auth.html", redirect_authenticated_user=True),
+        else auth.LoginView.as_view(
+            authentication_form=LoginForm,
+            template_name="auth.html",
+            redirect_authenticated_user=True,
+        ),
         name="login",
     ),
     path("logout/", auth.LogoutView.as_view(), name="logout"),

@@ -2,13 +2,14 @@ from io import BytesIO
 from uuid import uuid4
 
 from django import forms
-from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import UsernameField
 from django.core import signing
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import formats, timezone
 from PIL import Image, ImageOps
 
+from .identity import resolve
 from .models import Observation, Pet
 from .zones import LEGACY_ZONE, birthday_today, zone_name
 
@@ -251,19 +252,15 @@ class PetForm(PetValidationMixin, RevisionForm):
 
 
 class ShareForm(forms.Form):
-    username = forms.CharField(label="Логин участника", max_length=150)
+    username = UsernameField(label="Логин участника", max_length=150)
 
     def __init__(self, *args, pet, **kwargs):
         super().__init__(*args, **kwargs)
         self.pet = pet
 
     def clean_username(self):
-        user = (
-            get_user_model()
-            .objects.filter(username=self.cleaned_data["username"], is_active=True)
-            .first()
-        )
-        if not user:
+        user = resolve(self.cleaned_data["username"])
+        if not user or not user.is_active:
             raise forms.ValidationError(
                 "Нет такого пользователя. Проверьте логин или попросите участника зарегистрироваться."
             )

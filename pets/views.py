@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from time import sleep
 
 from django.contrib import messages
-from django.contrib.auth import get_user_model, login
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
@@ -21,6 +21,7 @@ from treatment.models import Intake, Prescription
 
 from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
+from .identity import accounts
 from .models import Observation, Pet, TimePreference
 from .queries import visible_pets
 from .zones import BIRTH_ZONE, ZoneForm, midnight, zone_name
@@ -37,7 +38,7 @@ def register(request):
         # Hash first, then recheck the username under SQLite's IMMEDIATE write lock.
         user = form.save(commit=False)
         with transaction.atomic():
-            if get_user_model().objects.filter(username__iexact=user.username).exists():
+            if accounts(user.username).exists():
                 form.add_error("username", user.unique_error_message(type(user), ["username"]))
             else:
                 user.save()
@@ -75,6 +76,13 @@ def pets(request, section="pets"):
 
 
 def pet(request, pk):
+    if request.method == "POST":
+        with transaction.atomic():
+            return pet_detail(request, pk)
+    return pet_detail(request, pk)
+
+
+def pet_detail(request, pk):
     animal = get_object_or_404(visible_pets(request.user).select_related("owner"), pk=pk)
     owner = animal.owner == request.user
     form = None

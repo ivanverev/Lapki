@@ -375,6 +375,44 @@ class PetEditingTests(TestCase):
 
 
 class RegistrationTests(TestCase):
+    def test_unicode_identity(self):
+        import unicodedata
+
+        from django.db import IntegrityError, transaction
+
+        from .forms import ShareForm
+
+        password = "Test-" + uuid4().hex
+        name = unicodedata.normalize("NFD", "Семейный")
+        user = get_user_model().objects.create_user(name, password=password)
+        owner = get_user_model().objects.create_user("Boss")
+        pet = owner.pets.create(name="Кот", species="cat")
+        for variant in (name, "семейный", "СЕМЕЙНЫЙ"):
+            form = ShareForm({"username": variant}, pet=pet)
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(form.cleaned_data["username"], user)
+            self.assertEqual(
+                self.client.post(
+                    reverse("login"), {"username": variant, "password": password}
+                ).status_code,
+                302,
+            )
+            self.client.logout()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            get_user_model().objects.create_user("семейный")
+        self.assertContains(
+            self.client.post(
+                reverse("register"),
+                {"username": "семейный", "password1": password, "password2": password},
+            ),
+            "уже",
+        )
+        self.client.force_login(get_user_model().objects.create_superuser("admin"))
+        pet.observations.create(author=owner, note="Ёжик")
+        for model, q in [("pet", "КОТ"), ("observation", "ёж"), ("observation", "bOSS")]:
+            page = self.client.get(reverse(f"admin:pets_{model}_changelist"), {"q": q})
+            self.assertEqual(page.context["cl"].result_count, 1)
+
     def test_concurrent_signup_keeps_the_first_account_and_shows_a_form_error(self):
         save = UserCreationForm.save
 

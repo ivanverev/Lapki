@@ -1,11 +1,23 @@
 from django.contrib import admin
 
 from .forms import ObservationAdminForm, PetAdminForm
+from .identity import Fold, login_key
 from .models import Observation, Pet, PetAccess, TimePreference
 from .zones import zone_name
 
 
-class RevisionAdmin(admin.ModelAdmin):
+class UnicodeSearchAdmin(admin.ModelAdmin):
+    def get_search_fields(self, request):
+        return [f"folded{i}" for i in range(len(self.search_fields))]
+
+    def get_search_results(self, request, queryset, search_term):
+        if not search_term:
+            return queryset, False
+        fields = {f"folded{i}": Fold(name) for i, name in enumerate(self.search_fields)}
+        return super().get_search_results(request, queryset.alias(**fields), login_key(search_term))
+
+
+class RevisionAdmin(UnicodeSearchAdmin):
     def get_queryset(self, request):
         queryset = super().get_queryset(request)
         # Django wraps the change form POST in a transaction.
@@ -21,7 +33,7 @@ class PetAdmin(RevisionAdmin):
 
 
 @admin.register(PetAccess)
-class AccessAdmin(admin.ModelAdmin):
+class AccessAdmin(UnicodeSearchAdmin):
     list_display = ("pet", "user", "created_at")
     search_fields = ("pet__name", "user__username")
 
