@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from threading import Barrier
 from unittest.mock import patch
@@ -11,7 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .forms import ObservationForm
-from .views import save_observation
+from .models import Pet, TimePreference
+from .views import save_observation, save_pet
+from .zones import BIRTH_ZONE
 
 
 def form_data(form):
@@ -34,6 +36,96 @@ class ObservationRevisionTests(TestCase):
             author=self.author, observed_at=self.at, weight_kg=Decimal("4.1"), note="После еды"
         )
         self.url = reverse("edit_observation", args=[self.pet.pk, self.entry.pk])
+
+    def test_birth_boundary_is_independent_of_viewer_and_author(self):
+        self.pet.birth_date = date(2020, 12, 15)
+        self.pet.save()
+        url = reverse("observe", args=[self.pet.pk])
+        for user, zone, before, allowed in (
+            (self.author, "Europe/Moscow", "2020-12-14T21:59", "2020-12-14T22:00"),
+            (self.owner, "Asia/Tokyo", "2020-12-15T03:59", "2020-12-15T04:00"),
+        ):
+            self.client.force_login(user)
+            TimePreference.objects.create(user=user, zone=zone)
+            data = edit_data(self.client, url)
+            data.update(observed_at=before, note="Первый день", weight_kg="4,2")
+            response = self.client.post(url, data)
+            self.assertContains(response, "раньше даты рождения")
+            self.assertEqual(response.context["form"]["note"].value(), data["note"])
+            self.assertFalse(self.pet.observations.filter(author=user, note=data["note"]).exists())
+            data["observed_at"] = allowed
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+            entry = self.pet.observations.get(author=user, note=data["note"])
+            self.assertEqual(timezone.localdate(entry.observed_at, BIRTH_ZONE), self.pet.birth_date)
+            edit = reverse("edit_observation", args=[self.pet.pk, entry.pk])
+            changed = edit_data(self.client, edit)
+            changed.update(observed_at=before, weight_kg="7")
+            self.assertContains(self.client.post(edit, changed), "раньше даты рождения")
+            entry.refresh_from_db()
+            self.assertEqual((entry.weight_kg, entry.revision), (Decimal("4.2"), 1))
+        for view in ("diary", "report", "print_report"):
+            response = self.client.get(
+                reverse(view, args=[self.pet.pk]),
+                {"start_date": "2020-12-14", "end_date": "2020-12-16"},
+            )
+            self.assertEqual(response.context["charts"]["weight"][0]["y"].count(4.2), 2)
+            self.assertNotContains(response, "раньше даты рождения")
+
+    def test_new_birth_date_after_form_validation_preserves_draft(self):
+        url = reverse("observe", args=[self.pet.pk])
+        data = edit_data(self.client, url)
+        data.update(observed_at="2020-12-10T12:00", note="Черновик", weight_kg="4,2")
+
+        def changed(form, user):
+            self.pet.birth_date = date(2020, 12, 15)
+            self.pet.save()
+            return save_observation(form, user)
+
+        with patch("pets.views.save_observation", changed):
+            response = self.client.post(url, data)
+        self.assertContains(response, "раньше даты рождения")
+        self.assertEqual(response.context["form"]["weight_kg"].value(), "4,2")
+        self.assertContains(response, "Черновик")
+        self.assertEqual(self.pet.observations.count(), 1)
+
+    def test_legacy_warning_and_manual_correction(self):
+        Pet.objects.filter(pk=self.pet.pk).update(birth_date=timezone.localdate())
+        for view in ("diary", "report", "print_report"):
+            response = self.client.get(reverse(view, args=[self.pet.pk]))
+            self.assertContains(response, "раньше даты рождения")
+            self.assertContains(response, "После еды")
+            self.assertEqual(response.context["charts"]["weight"][0]["y"], [4.1])
+        data = edit_data(self.client, self.url)
+        data["observed_at"] = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        self.assertNotContains(
+            self.client.get(reverse("diary", args=[self.pet.pk])), "раньше даты рождения"
+        )
+        self.entry.refresh_from_db()
+        self.assertEqual((self.entry.note, self.entry.revision), ("После еды", 2))
+
+    def test_admin_checks_selected_pet_on_add_and_edit(self):
+        self.client.force_login(get_user_model().objects.create_superuser("admin"))
+        other = self.owner.pets.create(name="Друг", species="cat", birth_date=date(2020, 12, 15))
+        post = {
+            "pet": other.pk,
+            "author": self.author.pk,
+            "observed_at_0": "2020-12-14",
+            "observed_at_1": "23:59",
+            "note": "Ошибка",
+            "_save": "Save",
+        }
+        self.assertContains(
+            self.client.post(reverse("admin:pets_observation_add"), post), "раньше даты рождения"
+        )
+        url = reverse("admin:pets_observation_change", args=[self.entry.pk])
+        post["edit_version"] = (
+            self.client.get(url).context["adminform"].form["edit_version"].value()
+        )
+        self.assertContains(self.client.post(url, post), "раньше даты рождения")
+        self.assertFalse(other.observations.exists())
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.revision, 1)
 
     def test_stale_comment_does_not_restore_old_weight(self):
         first = edit_data(self.client, self.url)
@@ -199,6 +291,52 @@ class ObservationRevisionTests(TestCase):
 
 
 class ConcurrentObservationTests(TransactionTestCase):
+    def test_concurrent_birth_date_and_observation_cannot_both_win(self):
+        from .test_revision import edit_data as pet_data
+
+        owner = get_user_model().objects.create_user("owner")
+        pet = owner.pets.create(name="Луна", species="cat")
+        clients = [Client(), Client()]
+        for client in clients:
+            client.force_login(owner)
+        edit = reverse("edit_pet", args=[pet.pk])
+        create = reverse("observe", args=[pet.pk])
+        first = pet_data(clients[0], edit)
+        first.update(birth_date="2020-12-15")
+        second = edit_data(clients[1], create)
+        second.update(observed_at="2020-12-10T12:00", note="До рождения")
+        barrier = Barrier(2, timeout=10)
+
+        connections = set()
+
+        def synchronized(save):
+            def write(form, user):
+                connections.add(id(connection.connection))
+                barrier.wait()
+                return save(form, user)
+
+            return write
+
+        def submit(client, url, data):
+            try:
+                response = client.post(url, data)
+                if response.status_code == 200:
+                    self.assertContains(response, "рождения")
+                return response.status_code
+            finally:
+                connection.close()
+
+        with (
+            patch("pets.views.save_pet", synchronized(save_pet)),
+            patch("pets.views.save_observation", synchronized(save_observation)),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            results = list(pool.map(submit, clients, [edit, create], [first, second]))
+        self.assertEqual(len(connections), 2)
+        self.assertCountEqual(results, [302, 200])
+        pet.refresh_from_db()
+        self.assertEqual(pet.observations.count(), int(pet.birth_date is None))
+
     def test_concurrent_edits_to_the_same_field(self):
         entry = self.submit_together([{"weight_kg": "3"}, {"weight_kg": "5"}])
         self.assertIn(entry.weight_kg, [Decimal(3), Decimal(5)])

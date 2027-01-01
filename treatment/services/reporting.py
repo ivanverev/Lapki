@@ -259,6 +259,17 @@ def summarize(data):
 def _summarize(data):
     elapsed = [row for row in data.rows if row.counts_at(data.as_of)]
     problems = time_problems(data.rows, data.as_of)
+    warnings = []
+    if problems:
+        warnings.append(
+            f"Проверьте фактическое время. Противоречивых отметок — {len(problems)}. "
+            "Они не засчитаны как выполненные и не участвуют в расчёте задержек. "
+            "Наступившие приёмы остаются в общем числе."
+        )
+    if any(data.pet.before_birth(note.observed_at) for note in data.notes):
+        warnings.append(
+            "В дневнике есть наблюдения раньше даты рождения питомца. Проверьте даты записей и дату рождения по времени Екатеринбурга."
+        )
     daily = count_by_day(elapsed, problems)
     missed = {row.prescription.course_id for row in elapsed if row.status == Intake.Status.SKIPPED}
     deviations = (
@@ -275,13 +286,7 @@ def _summarize(data):
         "end": data.end,
         "course": data.course,
         **calculate_adherence(daily),
-        "time_warning": (
-            f"Проверьте фактическое время. Противоречивых отметок — {len(problems)}. "
-            "Они не засчитаны как выполненные и не участвуют в расчёте задержек. "
-            "Наступившие приёмы остаются в общем числе."
-        )
-        if problems
-        else "",
+        "time_warning": " ".join(warnings),
         "by_medicine": medicine_progress(data.rows, as_of=data.as_of, problems=problems),
         "delay": calculate_delays(deviations),
         "delta": calculate_weight_change(data.notes),

@@ -33,6 +33,12 @@
         <header>
           <strong>{{ n.observed_at|date:"d E Y, H:i" }}{{ n.observed_at|offset_hint }} · {{ n.author }}</strong>{% if n.author_id == user.id %}<a href="{% url 'edit_observation' pet.pk n.pk %}">{% icon 'pencil' %} Изменить</a>{% endif %}
         </header>
+        {% if n.before_birth %}
+          <p class="notice" role="alert">Наблюдение раньше даты рождения питомца ({{ pet.birth_date|date:"d.m.Y" }} по Екатеринбургу).
+            {% if n.author_id == user.id %}<a href="{% url 'edit_observation' pet.pk n.pk %}">Исправить время записи</a>.{% else %}Время записи может исправить её автор.{% endif %}
+            {% if pet.owner_id == user.id %}<a href="{% url 'edit_pet' pet.pk %}">Проверить дату рождения</a>.{% endif %}
+          </p>
+        {% endif %}
         {% include "pets/note.html" %}
       </article>
     {% empty %}

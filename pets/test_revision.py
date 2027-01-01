@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -194,6 +195,36 @@ class PetRevisionTests(TestCase):
         save.assert_not_called()
         self.pet.refresh_from_db()
         self.assertEqual((self.pet.name, self.pet.owner), ("Луна", member))
+
+    def test_earliest_observation_limits_owner_and_admin_birth_date(self):
+        draft = edit_data(self.client, self.url)
+        for day in (14, 17):
+            self.pet.observations.create(
+                author=self.owner,
+                observed_at=datetime(2026, 12, day, 19, tzinfo=UTC),
+                note="Наблюдение",
+            )
+        draft["birth_date"] = "2026-12-16"
+        self.assertContains(self.client.post(self.url, draft), "позже первого наблюдения")
+        self.other.force_login(get_user_model().objects.create_superuser("admin"))
+        url = reverse("admin:pets_pet_change", args=[self.pet.pk])
+        form = self.other.get(url).context["adminform"].form
+        admin_data = {
+            "owner": self.owner.pk,
+            "name": self.pet.name,
+            "species": "cat",
+            "birth_date": "2026-12-16",
+            "edit_version": form["edit_version"].value(),
+            "_save": "Save",
+        }
+        self.assertContains(self.other.post(url, admin_data), "позже первого наблюдения")
+        self.pet.refresh_from_db()
+        self.assertEqual((self.pet.birth_date, self.pet.revision), (None, 1))
+        draft["birth_date"] = "2026-12-15"
+        self.assertEqual(self.client.post(self.url, draft).status_code, 302)
+        self.pet.refresh_from_db()
+        self.assertEqual(self.pet.birth_date, date(2026, 12, 15))
+        self.assertEqual(self.pet.observations.count(), 2)
 
     def test_admin_invalidates_owner_form_and_rejects_stale_admin_post(self):
         data = edit_data(self.client, self.url)

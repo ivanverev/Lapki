@@ -299,6 +299,8 @@ def delete_pet(request, pk):
 def diary(request, pk):
     animal = get_object_or_404(visible_pets(request.user), pk=pk)
     notes = list(animal.observations.select_related("author"))
+    for note in notes:
+        note.before_birth = animal.before_birth(note.observed_at)
     return render(
         request,
         "pets/diary.html",
@@ -327,6 +329,7 @@ def save_observation(form, user):
             )
             if "review" in form.data or current.revision != form.cleaned_data["revision"]:
                 return current, False
+        animal.validate_observation_time(note.observed_at)
         return form.save_once(pet=animal, author=user)
 
 
@@ -343,14 +346,18 @@ def observation(request, pk, entry=None):
     form = ObservationForm(request.POST if submitted else None, instance=note)
     context = {"form": form}
     if submitted and form.is_valid():
-        current, saved = save_observation(form, request.user)
-        if saved or not editing:
-            if saved:
-                messages.success(request, "Наблюдение сохранено.")
-            else:
-                messages.info(request, "Это наблюдение уже сохранено в дневнике.")
-            return redirect("diary", pk)
-        context = form.review_changes(current)
+        try:
+            current, saved = save_observation(form, request.user)
+        except ValidationError as error:
+            form.add_error("observed_at", error)
+        else:
+            if saved or not editing:
+                if saved:
+                    messages.success(request, "Наблюдение сохранено.")
+                else:
+                    messages.info(request, "Это наблюдение уже сохранено в дневнике.")
+                return redirect("diary", pk)
+            context = form.review_changes(current)
     return render(
         request,
         "form.html",

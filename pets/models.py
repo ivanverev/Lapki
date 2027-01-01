@@ -143,6 +143,16 @@ class Pet(RevisionedModel):
             return f"{self.custom_species} · {self.breed}"
         return self.breed or self.get_species_display()
 
+    def before_birth(self, at):
+        return bool(self.birth_date and timezone.localdate(at, BIRTH_ZONE) < self.birth_date)
+
+    def validate_observation_time(self, at):
+        if self.before_birth(at):
+            raise ValidationError(
+                f"Наблюдение раньше даты рождения питомца ({self.birth_date:%d.%m.%Y}). "
+                "Проверьте время записи. Дату рождения учитываем по Екатеринбургу."
+            )
+
     def validate_birth_date_change(self, value):
         value = self._meta.get_field("birth_date").to_python(value)
         if not self.pk or not value or value == self.birth_date:
@@ -156,6 +166,13 @@ class Pet(RevisionedModel):
                     f"Дата рождения позже первого приёма ({day:%d.%m.%Y}). "
                     "Проверьте дату рождения и историю приёмов."
                 )
+
+        earliest = self.observations.aggregate(at=models.Min("observed_at"))["at"]
+        if earliest and value > (day := timezone.localdate(earliest, BIRTH_ZONE)):
+            raise ValidationError(
+                f"Дата рождения позже первого наблюдения ({day:%d.%m.%Y} по Екатеринбургу). "
+                "Проверьте дату рождения и записи в дневнике."
+            )
 
     def validate_update(self, current, update_fields):
         if "birth_date" in self.__dict__ and (

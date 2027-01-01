@@ -222,7 +222,7 @@ class PetForm(PetValidationMixin, RevisionForm):
         )
         self.fields[
             "birth_date"
-        ].help_text = "Дату рождения сверяем с датами приёмов по времени Екатеринбурга."
+        ].help_text = "Дату рождения сверяем с приёмами и наблюдениями по времени Екатеринбурга."
         self.fields["species"].choices = Pet.SPECIES
         for key in ("sex", "neuter_status"):
             field = self.fields[key]
@@ -282,6 +282,12 @@ class ObservationValidationMixin:
 
     def clean(self):
         data = super().clean()
+        pet = data.get("pet") if "pet" in self.fields else getattr(self.instance, "pet", None)
+        if pet and data.get("observed_at"):
+            try:
+                pet.validate_observation_time(data["observed_at"])
+            except forms.ValidationError as error:
+                self.add_error("observed_at", error)
         if (
             not self.errors
             and data.get("weight_kg") is None
@@ -321,6 +327,10 @@ class ObservationForm(ObservationValidationMixin, RevisionForm):
 
 
 class ObservationAdminForm(ObservationValidationMixin, RevisionAdminForm):
+    def clean_pet(self):
+        # The admin POST transaction must also lock a newly selected pet.
+        return Pet.objects.select_for_update().get(pk=self.cleaned_data["pet"].pk)
+
     version_error = (
         "Наблюдение изменилось или версия не указана. Откройте его заново и проверьте правки."
     )
