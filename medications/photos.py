@@ -79,7 +79,7 @@ def photo_info(item, entry):
     try:
         if entry.get("source") or not entry.get("contributed"):
             validate_source(entry.get("source"))
-        caption = "Макет упаковки" if "layout" in entry else KINDS[entry.get("kind")]
+        caption = "Макет упаковки" if attachment else KINDS[entry.get("kind")]
     except (ValidationError, KeyError, TypeError):
         return None
     return _preview(item, entry.get("digest"), caption, entry.get("source", ""))

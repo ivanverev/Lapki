@@ -175,30 +175,32 @@ html:has(#med-drawer[open]) { overflow: hidden }
   box-shadow: 0 4px 14px #153d3010;
   text-decoration: none;
 }
+.med-visual {
+  order: -1;
+  overflow: hidden;
+  border-radius: 11px;
+  background: linear-gradient(140deg, var(--hover), var(--photo-tint));
+}
 .med-photo {
   position: relative;
-  overflow: hidden;
   display: grid;
   place-items: center;
   aspect-ratio: 6 / 5;
-  border-radius: 11px;
-  background: linear-gradient(140deg, var(--hover), var(--photo-tint));
   color: var(--photo-icon);
 }
 .med-photo .icon { width: 36px; height: 36px; stroke-width: 1.35; opacity: .55 }
-.med-doc-tag {
-  position: absolute;
-  bottom: 6px;
-  max-width: calc(100% - 8px);
-  padding: 3px 8px;
-  border-radius: 8px;
+.med-caption {
+  display: block;
+  padding: 4px;
+  text-align: center;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
-  color: var(--selected);
-  background: var(--primary-soft);
-  border: 1px solid var(--control-line);
+  color: var(--muted);
+  background: var(--hover);
 }
+.med-caption:empty { background: transparent; min-height: 2em }
+.med-doc-tag { background: var(--primary-soft); color: var(--selected); font-weight: 750 }
 .med-preview {
   display: flex;
   align-items: center;
@@ -247,6 +249,11 @@ html:has(#med-drawer[open]) { overflow: hidden }
 }
 .med-card strong, .med-card small { margin-inline: 3px }
 .med-card strong { hyphens: auto; letter-spacing: -.015em }
+.med-card .med-attribute {
+  margin-top: -6px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .med-pages { margin-top: 20px; justify-content: center; font-size: 14px }
 .med-sync { display: block; margin-top: 22px }
 @media (max-width: 1280px) {

@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import DatabaseError
+from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -23,7 +24,7 @@ from .models import SPECIES, CatalogProposal, Medication, SyncRun
 from .normalize import RegistryError
 from .on_demand import can_lookup
 from .photos import IDENTITY, directory, leaflet_for, photo_for, photo_index
-from .presentation import summary
+from .presentation import card_details, summary
 from .proposals import submit
 from .sync import extend_catalog, registry_progress
 from .variants import other_releases, strength_options
@@ -44,6 +45,7 @@ SUMMARY = (
     "name",
     "form",
     "strength",
+    "package",
     "producer",
     "number",
     "is_current",
@@ -76,13 +78,22 @@ def load_registry_page(request, number):
     return catalog_results(request, partial=True, extending=True)
 
 
+def with_release_matches(items):
+    # Look across the entire catalog, even when a filter or page hides the other release.
+    others = Medication.objects.filter(name=OuterRef("name")).exclude(pk=OuterRef("pk"))
+    return items.annotate(
+        has_namesake=Exists(others),
+        shared_number=Exists(others.filter(number=OuterRef("number"))),
+    )
+
+
 def catalog_results(request, *, partial, extending=False):
     registry = registry_progress() if settings.MEDICATION_AUTO_CATALOG else {}
     streaming = (
         extending or bool(registry.get("next")) or request.headers.get("X-Catalog-Stream") == "1"
     )
     filters = Filters(request.GET)
-    items = filters.results().only(*PREVIEW_FIELDS, "is_current", "expires")
+    items = with_release_matches(filters.results()).only(*PREVIEW_FIELDS, "is_current", "expires")
     # Imported names can sort before cards already rendered. Keep the current
     # stream in insertion order, including the final batch and any local pages.
     if streaming:
@@ -90,6 +101,8 @@ def catalog_results(request, *, partial, extending=False):
     page = Paginator(items, PAGE_SIZE if streaming else 16).get_page(request.GET.get("page"))
     index = photo_index()
     for item in page:
+        # A later registry batch can introduce a namesake of a card already on screen.
+        item.details = card_details(item) if item.has_namesake or streaming else []
         photo = photo_for(item, index)
         item.lookup = not photo and can_lookup(item)
         item.photo_priority = item.lookup and has_photo_source(item)
@@ -218,4 +231,7 @@ def suggest(request):
     items = Medication.objects.search(query)
     if species in SPECIES and request.GET.get("all") != "1":
         items = items.for_species(species)
-    return JsonResponse({"results": [summary(item, species) for item in items.only(*SUMMARY)[:8]]})
+    matches = with_release_matches(items).only(*SUMMARY)[:8]
+    return JsonResponse(
+        {"results": [summary(item, species, shared_number=item.shared_number) for item in matches]}
+    )

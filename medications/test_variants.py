@@ -1,9 +1,12 @@
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.template.loader import render_to_string
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from lxml import html
 
 from .models import Medication
 from .variants import other_releases
@@ -17,6 +20,57 @@ class ReleaseTests(TestCase):
         return Medication.objects.create(
             external_uuid=uuid4(), name=name, form=form, strength=strength, **fields
         )
+
+    @override_settings(MEDICATION_AUTO_CATALOG=False)
+    def test_tiles_keep_registration_across_pages_and_filters_without_extra_queries(self):
+        for i in range(15):
+            self.card(f"А{i}", "капли")
+        first = self.card("Пример", "гель", "5%", number="Р-101", species=["кошки"])
+        second = self.card("Пример", "гель", "5%", number="Р-102", species=["собаки"])
+        url = reverse("medications")
+        headers = {"X-Requested-With": "XMLHttpRequest"}
+        with CaptureQueriesContext(connection) as queries:
+            page = self.client.get(url, headers=headers)
+        with self.assertNumQueries(len(queries)):
+            more = self.client.get(url, {"page": 2}, headers=headers)
+        filtered = self.client.get(url, {"species": "cat"})
+        for response, item, other in (
+            (page, first, second),
+            (more, second, first),
+            (filtered, first, second),
+        ):
+            doc = html.fromstring(response.content.decode())
+            (tile,) = doc.xpath(f'//a[@data-id="{item.pk}"]')
+            self.assertTrue(tile.get("href").startswith(reverse("medication", args=[item.pk])))
+            self.assertEqual(
+                tile.xpath('.//small[@class="med-attribute"]/text()'),
+                ["гель", "Дозировка выпуска — 5%", f"Рег. номер {item.number}"],
+            )
+            self.assertNotContains(response, other.number)
+
+    def test_tiles_omit_missing_fields_and_use_packaging_for_shared_numbers(self):
+        self.card("Пример", "  ", " ##### ", package="5 мл", producer="Фабрика")
+        self.card("Пример", "", package="10 мл")
+        self.card("Второй", "мазь", number="Р-5", package="20 г")
+        self.card("Второй", "мазь", number="Р-5", package="40 г")
+        self.card("Без сведений", "")
+        response = self.client.get(reverse("medications"))
+        tiles = html.fromstring(response.content.decode()).xpath('//a[@class="med-card"]')
+        self.assertEqual(
+            [tile.xpath('.//small[@class="med-attribute"]/text()') for tile in tiles],
+            [
+                [],
+                ["мазь", "Рег. номер Р-5", "20 г"],
+                ["мазь", "Рег. номер Р-5", "40 г"],
+                ["5 мл", "Фабрика"],
+                ["10 мл"],
+            ],
+        )
+        results = self.client.get(reverse("medication_search"), {"q": "Пример"}).json()["results"]
+        self.assertEqual(results[0]["info"], "5 мл · Фабрика · Отпуск не указан")
+        results = self.client.get(reverse("medication_search"), {"q": "Второй"}).json()["results"]
+        self.assertIn("20 г", results[0]["info"])
+        self.assertIn("40 г", results[1]["info"])
 
     def test_detail_accepts_label_value_pairs_without_variant_metadata(self):
         item = self.card("Пример", "гель", "5%")

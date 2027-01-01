@@ -10,17 +10,13 @@
     img.decoding = "async";
     if (frame.classList.contains("med-photo")) {
       img.alt = "";
-      img.className = "med-loading";
-      img.dataset.photoSrc = photo.url;
       // Keep the document visible until its replacement has actually loaded.
-      const current = frame.querySelector("img");
-      const tag = frame.querySelector(".med-doc-tag");
-      frame.append(img);
-      img.addEventListener("load", () => {
-        current?.remove();
-        tag?.remove();
-      }, { once: true });
-      showPhoto(frame, img);
+      img.onload = () => {
+        frame.querySelector("img")?.remove();
+        frame.prepend(img);
+        setCaption(frame, photo.caption);
+      };
+      img.src = photo.url;
       return;
     }
     const figure = document.createElement("figure");
@@ -42,10 +38,13 @@
     figure.append(img, caption);
     const leaflet = frame.parentElement.querySelector("[data-leaflet]");
     if (leaflet) {
-      img.onload = () => leaflet.replaceWith(figure);
-    } else {
-      frame.replaceWith(figure);
+      figure.hidden = true;
+      img.onload = () => {
+        leaflet.remove();
+        figure.hidden = false;
+      };
     }
+    frame.replaceWith(figure);
     img.src = photo.url;
   }
 
@@ -250,12 +249,20 @@
       })
     : null;
 
-  function showPhoto(frame, img = frame.querySelector("img[data-photo-src]")) {
+  function setCaption(frame, text) {
+    const caption = frame.parentElement.querySelector(".med-caption");
+    caption.textContent = text;
+    caption.classList.remove("med-doc-tag");
+  }
+
+  function showPhoto(frame) {
+    const img = frame.querySelector("img[data-photo-src]");
     if (!img) return;
     img.onload = () => img.classList.remove("med-loading");
     img.onerror = () => {
+      if (!frame.contains(img)) return;
       img.remove();
-      if (!frame.querySelector("img")) frame.querySelector(".med-doc-tag")?.remove();
+      setCaption(frame, "");
     };
     img.src = img.dataset.photoSrc;
     delete img.dataset.photoSrc;

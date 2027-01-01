@@ -11,17 +11,20 @@
     <div class="med-grid">
       {% for m in page %}
         <a class="med-card" data-id="{{ m.pk }}" href="{% url 'medication' m.pk %}{% querystring page=None %}">
-          <span class="med-photo" aria-hidden="true"
-                {% if m.photo_priority %}data-photo-priority{% endif %}
-                {% if m.lookup %}data-lookup="{% url 'medication_lookup' m.pk %}"{% endif %}>
-            {% icon 'pill' %}
-            {% if m.photo %}
-              <img class="med-loading" data-photo-src="{{ m.photo.url }}" loading="lazy" decoding="async" alt="">
-              {% if m.is_leaflet %}<span class="med-doc-tag">Инструкция</span>{% endif %}
-              {% if not partial %}<noscript><img src="{{ m.photo.url }}" alt=""></noscript>{% endif %}
-            {% endif %}
-          </span>
           <strong>{{ m.name }}</strong>
+          {% for value in m.details %}<small class="med-attribute">{{ value }}</small>{% endfor %}
+          <span class="med-visual">
+            <span class="med-photo" aria-hidden="true"
+                  {% if m.photo_priority %}data-photo-priority{% endif %}
+                  {% if m.lookup %}data-lookup="{% url 'medication_lookup' m.pk %}"{% endif %}>
+              {% icon 'pill' %}
+              {% if m.photo %}
+                <img class="med-loading" data-photo-src="{{ m.photo.url }}" loading="lazy" decoding="async" alt="">
+                {% if not partial %}<noscript><img src="{{ m.photo.url }}" alt=""></noscript>{% endif %}
+              {% endif %}
+            </span>
+            <span class="med-caption{% if m.is_leaflet %} med-doc-tag{% endif %}">{% if m.is_leaflet %}Инструкция{% else %}{{ m.photo.caption }}{% endif %}</span>
+          </span>
           {% if m.warning %}<small class="med-warning">{{ m.warning }}</small>{% endif %}
         </a>
       {% endfor %}

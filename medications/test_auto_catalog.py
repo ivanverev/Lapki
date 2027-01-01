@@ -78,6 +78,18 @@ class AutomaticCatalogTests(TestCase):
         self.assertNotContains(filtered, 'value="unknown"')
         self.assertEqual(Medication.objects.count(), 30)
 
+    def test_release_is_visible_before_a_namesake_arrives_in_a_later_batch(self):
+        for i, number in ((0, "Р-101"), (15, "Р-102")):
+            self.records[i] = record(name="Пример", form="гель", dosage="5%")
+            self.records[i]["seriesAndRegNumber"] = number
+        first = self.client.post(self.endpoint(1))
+        self.assertContains(first, "Дозировка выпуска — 5%")
+        self.assertContains(first, "Рег. номер Р-101")
+        self.assertNotContains(first, "Р-102")
+        second = self.client.post(self.endpoint(2), query_params={"page": 2})
+        self.assertContains(second, "Рег. номер Р-102")
+        self.assertNotContains(second, "Р-101")
+
     def test_failed_or_repeated_page_preserves_previous_progress(self):
         self.client.post(self.endpoint(1))
         repeated = page([*self.records[:15], *self.records[:15], *self.records[30:]], 2)

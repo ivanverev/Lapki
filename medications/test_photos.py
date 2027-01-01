@@ -13,7 +13,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .normalize import normalize
-from .photos import directory, photo_for, photo_index, signature, thumbnail
+from .photos import KINDS, directory, photo_for, photo_index, save_thumbnail, signature, thumbnail
 from .tests import record
 
 
@@ -82,7 +82,30 @@ class MedicationPhotoTests(TestCase):
         self.assertContains(next_page, 'class="med-card"', count=2)
         self.assertContains(next_page, "data-photo-src=", count=1)
         self.assertNotContains(next_page, "<noscript><img")
+        self.assertContains(next_page, '<span class="med-caption">Этикетка</span>', html=True)
         self.assertContains(self.client.get(self.detail), "Этикетка")
+
+    def test_tile_and_detail_use_the_same_caption_for_each_source(self):
+        attachment = "registry-layout"
+        self.item.layouts = [attachment]
+        entry = {
+            "record": signature(self.item),
+            "source": self.source,
+            "digest": save_thumbnail(thumbnail(self.photo)),
+        }
+        cases = [({"kind": kind}, label) for kind, label in KINDS.items()]
+        for key in ("layout", "file_id"):
+            cases.append(({"kind": "label", key: attachment}, "Макет упаковки"))
+        for fields, caption in cases:
+            with self.subTest(fields=fields):
+                self.item.illustration = {**entry, **fields}
+                self.item.save()
+                self.assertContains(
+                    self.client.get(self.catalog),
+                    f'<span class="med-caption">{caption}</span>',
+                    html=True,
+                )
+                self.assertContains(self.client.get(self.detail), caption)
 
     def test_registry_changes_and_missing_files(self):
         self.prepare()
