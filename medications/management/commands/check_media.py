@@ -10,6 +10,17 @@ from pets.models import Pet
 
 
 def decode(stream, formats, limit):
+    try:
+        verify_pixels(stream, formats, limit)
+    except (Image.DecompressionBombError, OSError, ValueError, SyntaxError) as exc:
+        from pathlib import Path
+
+        raise CommandError(
+            f"Не удалось декодировать изображение {Path(stream.name).name}."
+        ) from exc
+
+
+def verify_pixels(stream, formats, limit):
     with Image.open(stream, formats=formats) as image:
         if (
             max(image.size) > limit
