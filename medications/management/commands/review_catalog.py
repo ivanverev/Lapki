@@ -12,7 +12,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--source", choices=["user", *SOURCES])
         parser.add_argument("--show", type=int, metavar="ID")
-        parser.add_argument("--verified", action="store_true", help="Вариант на фото проверен")
+        parser.add_argument(
+            "--verified",
+            action="store_true",
+            help="Фото проверено. При публикации подтверждается отдельный вариант препарата",
+        )
         parser.add_argument("--replace", action="store_true", help="Заменить изображение")
         actions = parser.add_mutually_exclusive_group()
         actions.add_argument("--publish", type=int, metavar="ID")

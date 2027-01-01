@@ -91,7 +91,9 @@ def decide(pk, action, medication_id=None, *, verified=False, replace=False):
         }
         identity = {k: folded(" ".join(v.split())).strip("# ") for k, v in fields.items()}
         for candidate in (
-            Medication.objects.search(identity["name"]).values(*fields, "number", "pk").iterator()
+            Medication.objects.search(identity["name"].split(" ")[0])
+            .values(*fields, "number", "pk")
+            .iterator()
         ):
             values = {k: folded(" ".join(candidate[k].split())).strip("# ") for k in fields}
             if values["name"] != identity["name"] or any(
