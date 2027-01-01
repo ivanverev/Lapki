@@ -33,17 +33,18 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
 
     @contextmanager
     def browser_page(self):
+        key = settings.SESSION_COOKIE_NAME
+        cookie = self.client.cookies[key].value
         with (
             sync_playwright() as playwright,
             playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHROMIUM_CHANNEL")) as browser,
         ):
             context = browser.new_context(viewport={"width": 390, "height": 844})
-            key = settings.SESSION_COOKIE_NAME
             context.add_cookies(
                 [
                     {
                         "name": key,
-                        "value": self.client.cookies[key].value,
+                        "value": cookie,
                         "url": self.live_server_url,
                     }
                 ]
@@ -125,7 +126,10 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
     @override_settings(MEDICATION_AUTO_PHOTOS=True)
     def test_accessible_caption_changes_only_when_the_new_image_loads(self):
         item = self.release("Р-101")
-        page = self.enterContext(self.browser_page())
+        with self.browser_page() as page:
+            self.check_caption(page, item)
+
+    def check_caption(self, page, item):
         photo = {"url": "/package.png", "caption": "Другая фасовка"}
         page.route("**/lookup/", lambda route: route.fulfill(json={"photo": photo}))
         page.route("**/*.png", lambda r: r.fulfill(body=image(), content_type="image/png"))
