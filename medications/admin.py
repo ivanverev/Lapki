@@ -6,7 +6,7 @@ from django.utils.html import format_html
 
 from treatment.admin import HistoryAdmin
 
-from .models import CatalogProposal, Medication, SyncRun, species_choices
+from .models import CatalogProposal, Medication, RegistryCheckpoint, SyncRun, species_choices
 from .proposals import decide
 
 
@@ -37,6 +37,18 @@ class MedicationAdmin(HistoryAdmin):
     def get_search_results(self, request, queryset, search_term):
         matches, duplicates = super().get_search_results(request, queryset, search_term)
         return matches | queryset.search(search_term), duplicates
+
+
+@admin.register(RegistryCheckpoint)
+class CheckpointAdmin(HistoryAdmin):
+    list_display = ("id", "verified", "total")
+    search_fields = ("=total", "ids")
+    fields = ("verified", "total")
+    readonly_fields = ("verified",)
+
+    @admin.display(description="Проверено записей")
+    def verified(self, obj):
+        return len(obj.ids)
 
 
 @admin.register(SyncRun)

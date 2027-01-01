@@ -305,9 +305,6 @@ class ReminderAdminTests(ReminderTestCase):
         for app in ("pets", "treatment", "medications", "reminders"):
             for model in apps.get_app_config(app).get_models():
                 with self.subTest(model=model):
-                    if model._meta.label == "medications.CatalogProposal":
-                        self.assertFalse(admin.site.is_registered(model))
-                        continue
                     model_admin = admin.site.get_model_admin(model)
                     self.assertTrue(model_admin.list_display)
                     self.assertTrue(model_admin.search_fields)
