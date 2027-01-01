@@ -115,6 +115,8 @@
         intake.dataset.version = data.version;
       } else if (!retry.hidden) {
         announce("Статус проверен. " + data.label);
+      } else if (message.querySelector("a")) {
+        announce("");
       }
       lastCheck = new Date();
       retry.hidden = true;

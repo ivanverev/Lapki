@@ -5,9 +5,12 @@
            data-state-url="{% url 'intake_state' row.pk %}?back={{ back|urlencode:'' }}"
            data-version="{{ snapshot.version }}">
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
-    <div role="status" aria-atomic="true" id="intake-message" tabindex="-1"></div>
+    <div role="status" aria-atomic="true" id="intake-message" tabindex="-1" class="notice">Проверяем текущую отметку. Для сохранения дождитесь загрузки интерфейса.
+      <noscript>Включите JavaScript в браузере.</noscript>
+      <a href="{{ request.get_full_path }}">Перезагрузить страницу</a>
+    </div>
     <button type="button" class="mb-3" id="intake-retry" hidden>Проверить ещё раз</button>
     <div id="intake-card">{% include "intake_card.html" %}</div>
   </section>
-  <script defer src="{% static 'intake.js' %}?v=5"></script>
+  <script defer src="{% static 'intake.js' %}?v=6"></script>
 {% endblock %}

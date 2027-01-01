@@ -40,6 +40,15 @@ class IntakeBrowserTests(StaticLiveServerTestCase):
             sync_playwright() as pw,
             pw.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHROMIUM_CHANNEL")) as browser,
         ):
+            for enabled in (False, True):
+                blocked = browser.new_context(java_script_enabled=enabled)
+                blocked.add_cookies([cookie])
+                tab = blocked.new_page()
+                tab.route("**/intake.js*", lambda route: route.fulfill(status=404))
+                tab.goto(url)
+                expect(tab.locator("#intake-message a")).to_be_visible()
+                expect(tab.locator("[data-save]").first).to_be_disabled()
+                blocked.close()
             context = browser.new_context()
             context.add_cookies([cookie])
             page = context.new_page()
