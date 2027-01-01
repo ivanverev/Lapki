@@ -166,6 +166,44 @@ class LinkTests(ReminderTestCase):
         self.assertIn("no-store", page.headers["Cache-Control"])
         return re.search(r"https://t.me/LapkiTestBot\?start=([\w-]+)", page.content.decode())[1]
 
+    def test_retry_pairing_from_same_chat_after_failure(self):
+        token = self.begin()
+        update = incoming(f"/start {token}")
+        self.api.side_effect = telegram.TelegramError(503)
+        with self.assertLogs("reminders.bot", level="WARNING"):
+            bot.handle_update(update)
+        pair = Pairing.objects.get()
+        code = re.search(r"<code>([0-9]{6})</code>", self.received()[0]["text"])[1]
+        bot.handle_update(update)
+        self.assertEqual(len(self.received()), 1)
+        self.assertIsNone(accounts.claim(token, 2002, ""))
+        self.api.side_effect = None
+        bot.handle_update(incoming(f"/start {token}", number=2))
+        new = re.search(r"<code>([0-9]{6})</code>", self.received()[-1]["text"])[1]
+        self.assertNotEqual(new, code)
+        self.assertTrue(accounts.confirm(self.owner, token, code, []))
+        self.assertEqual(pair.expires_at, Pairing.objects.get().expires_at)
+        self.assertIsNone(accounts.confirm(self.owner, token, new, [self.pet.pk]))
+
+    def test_rebind_subscriptions_after_ownership_changes(self):
+        account = self.connect()
+        delivery.enqueue(AT)
+        original = account.subscriptions.get()
+        self.pet.owner = self.other
+        self.pet.save()
+        self.assertFalse(accounts.set_subscriptions(account, [self.pet.pk]))
+        grant = self.pet.access.create(user=self.owner)
+        self.assertTrue(accounts.set_subscriptions(account, [self.pet.pk]))
+        sub = account.subscriptions.get()
+        self.assertNotEqual(sub.pk, original.pk)
+        self.assertEqual(sub.access_id, grant.pk)
+        self.assertFalse(Reminder.objects.exists())
+        self.pet.owner = self.owner
+        self.pet.save()
+        self.assertTrue(accounts.set_subscriptions(account, [self.pet.pk]))
+        grant.delete()
+        self.assertIsNone(account.subscriptions.get().access_id)
+
     def test_pairing_requires_private_start_and_code_in_same_site_account(self):
         token = self.begin()
         self.assertNotEqual(token, Pairing.objects.get().token_hash)

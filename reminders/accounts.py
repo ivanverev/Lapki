@@ -46,14 +46,19 @@ def claim(token, chat_id, username):
         .filter(
             token_hash=digest(token),
             expires_at__gt=timezone.now(),
-            chat_id=None,
             user__is_active=True,
         )
         .first()
     )
-    if not pair or TelegramAccount.objects.filter(chat_id=chat_id).exists():
+    if (
+        not pair
+        or pair.chat_id not in (None, chat_id)
+        or TelegramAccount.objects.filter(chat_id=chat_id).exists()
+    ):
         return None
     code = f"{secrets.randbelow(1_000_000):06}"
+    if constant_time_compare(pair.code_hash, digest(pair.token_hash + code)):
+        code = f"{(int(code) + 1) % 1000000:06}"
     pair.chat_id = chat_id
     pair.username = username[:64]
     pair.code_hash = digest(pair.token_hash + code)
@@ -117,8 +122,17 @@ def set_subscriptions(account, pet_ids):
         return False
     existing = account.subscriptions
     existing.exclude(pet_id__in=selected).delete()
-    for pk in selected.difference(existing.values_list("pet_id", flat=True)):
-        existing.create(pet_id=pk, access=access.get(pk))
+    by_pet = {s.pet_id: s for s in existing.select_for_update()}
+    for pk in selected:
+        grant = access.get(pk)
+        sub = by_pet.get(pk)
+        if sub:
+            if sub.access_id == (grant.pk if grant else None):
+                continue
+            # A change in entitlement starts a new delivery period. Old jobs
+            # and roles must not follow the user into the new subscription.
+            sub.delete()
+        existing.create(pet_id=pk, access=grant)
     return True
 
 
