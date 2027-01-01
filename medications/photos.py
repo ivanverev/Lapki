@@ -105,11 +105,21 @@ def leaflet_for(item):
     return _preview(item, entry.get("digest"), "Инструкция из реестра", source)
 
 
+@lru_cache(maxsize=4096)
+def verified_digest(path, inode, modified, changed, size):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _preview(item, digest, caption, source):
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         return None
     try:
-        if not (directory() / f"{digest}.webp").is_file():
+        path = directory() / f"{digest}.webp"
+        stat = path.stat()
+        if (
+            verified_digest(path, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+            != digest
+        ):
             return None
     except OSError:
         return None

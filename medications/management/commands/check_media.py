@@ -9,6 +9,20 @@ from medications.photos import directory, read_index
 from pets.models import Pet
 
 
+def decode(stream, formats, limit):
+    with Image.open(stream, formats=formats) as image:
+        if (
+            max(image.size) > limit
+            or image.width * image.height > 40_000_000
+            or getattr(image, "is_animated", False)
+        ):
+            raise ValueError(f"Недопустимый размер или анимация: {stream.name}")
+        image.verify()
+    stream.seek(0)
+    with Image.open(stream, formats=formats) as image:
+        image.load()
+
+
 class Command(BaseCommand):
     help = (
         "Проверить фотографии питомцев, индексы и файлы локального каталога без обращения к сети."
@@ -33,14 +47,21 @@ class Command(BaseCommand):
                 path = directory() / f"{digest}.webp"
                 if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                     raise CommandError(f"Контрольная сумма не совпадает для {path.name}")
-                with Image.open(path) as image:
-                    image.verify()
+                with path.open("rb") as stream:
+                    decode(stream, ("WEBP",), 500)
             photos = 0
             for pet in Pet.objects.exclude(photo="").only("photo").iterator():
-                with pet.photo.open("rb") as stream, Image.open(stream) as image:
-                    image.verify()
+                with pet.photo.open("rb") as stream:
+                    decode(stream, ("WEBP", "PNG", "JPEG"), 10000)
                 photos += 1
-        except (OSError, ValueError, TypeError, KeyError, SyntaxError) as exc:
+        except (
+            Image.DecompressionBombError,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            SyntaxError,
+        ) as exc:
             raise CommandError(f"Ошибка проверки медиа. {exc}") from exc
         self.stdout.write(
             f"Проверено изображений каталога — {len(hashes)}, фотографий питомцев — {photos}."

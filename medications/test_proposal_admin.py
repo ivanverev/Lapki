@@ -160,3 +160,47 @@ class ConcurrentDecisionTests(TransactionTestCase):
             state = cursor.fetchone()[0]
             cursor.execute("SELECT COUNT(*) FROM medications_medication")
             self.assertEqual(cursor.fetchone()[0], int(state == "accepted"))
+
+
+class MediaTests(TestCase):
+    def test_digest_cache_and_pixel_validation(self):
+        from io import BytesIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from PIL import Image
+
+        from .photos import directory
+
+        self.enterContext(self.settings(MEDIA_ROOT=self.enterContext(TemporaryDirectory())))
+        buf = BytesIO()
+        Image.effect_noise((90, 90), 80).save(buf, "WEBP")
+        data = buf.getvalue()
+        item = Medication.objects.create(external_uuid=uuid4(), name="Гель")
+        picture = dict(
+            record=signature(item), kind="pack", contributed=True, digest=save_thumbnail(data)
+        )
+        item.illustration = picture
+        item.save()
+        url = photo_for(item, {})["url"]
+        self.client.force_login(get_user_model().objects.create_user("test"))
+        self.assertEqual(self.client.get(url).content, data)
+        call_command("check_media")
+        path = directory() / f"{picture['digest']}.webp"
+        path.write_bytes(b"x" * len(data))
+        self.assertIsNone(photo_for(item, {}))
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with self.assertRaises(CommandError):
+            call_command("check_media")
+        path.unlink()
+        with self.assertRaises(CommandError):
+            call_command("check_media")
+        save_thumbnail(data)
+        self.assertEqual(photo_for(item, {})["url"], url)
+        broken = data[:28] + b"\xff" * (len(data) - 28)
+        with Image.open(BytesIO(broken)) as img:
+            img.verify()
+        picture["digest"] = save_thumbnail(broken)
+        item.save()
+        with self.assertRaises(CommandError):
+            call_command("check_media")
