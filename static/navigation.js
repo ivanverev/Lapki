@@ -3,6 +3,18 @@
 // Keep navigation local to this tab and account. Never persist form contents.
 (() => {
   const { user, view } = document.body.dataset;
+  if (user) {
+    // Hide the frozen document before the browser takes a history snapshot.
+    window.addEventListener("pagehide", () => {
+      document.documentElement.style.visibility = "hidden";
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && document.documentElement.style.visibility === "hidden") {
+        // Fresh GET also checks object permissions after revocation or account change.
+        location.replace(location.pathname + location.search);
+      }
+    });
+  }
   const key = "lapki.navigation";
   let state;
   try {

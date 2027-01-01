@@ -17,7 +17,7 @@ from .services.schedule import midnight
 from .test_report_snapshot import document_text, read_sheet
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 except ImportError:
     sync_playwright = None
 
@@ -68,6 +68,73 @@ class ReportBrowserTests(StaticLiveServerTestCase):
         page.set_default_timeout(10000)
         page.goto(self.url)
         return page
+
+    def test_weight_links_use_report_dates(self):
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo
+
+        self.pet.observations.all().delete()
+        at = datetime(2024, 10, 26, 23, 30, tzinfo=UTC)
+        instants = [at + timedelta(hours=h) for h in (0, 1, 2)]
+        for i, t in enumerate(instants):
+            self.pet.observations.create(author=self.pet.owner, observed_at=t, weight_kg=4 + i)
+        page = self.open_report()
+        for zone in ("Europe/Berlin", "America/New_York"):
+            page.goto(self.url + "?start_date=2024-10-25&end_date=2024-10-28&report_zone=" + zone)
+            page.wait_for_selector("#weight .point")
+            for i, t in enumerate(instants):
+                page.locator("#weight .point").nth(i).click(force=True)
+                page.wait_for_url(
+                    "**#day-" + str(t.astimezone(ZoneInfo(zone)).date()), timeout=2500
+                )
+
+    def test_private_back_and_failed_replacement(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        buf = BytesIO()
+        Image.new("RGB", (20, 20), "red").save(buf, "PNG")
+        from django.test import Client
+
+        key = settings.SESSION_COOKIE_NAME
+        cookies = []
+        for _ in range(2):
+            client = Client()
+            client.force_login(self.pet.owner)
+            cookies.append(client.cookies[key].value)
+        pw = self.enterContext(sync_playwright())
+        browser = pw.chromium.launch(
+            channel=os.getenv("PLAYWRIGHT_CHROMIUM_CHANNEL"),
+            ignore_default_args=["--disable-back-forward-cache"],
+        )
+        self.addCleanup(browser.close)
+        for width in (390, 1280):
+            context = browser.new_context(viewport={"width": width, "height": 850})
+            context.add_cookies(
+                [{"name": key, "value": cookies.pop(), "url": self.live_server_url}]
+            )
+            page = context.new_page()
+            page.goto(self.live_server_url + reverse("edit_pet", args=[self.pet.pk]))
+            file = page.locator('input[name="photo"]')
+            for data in (buf.getvalue(), b"bad", buf.getvalue()):
+                file.set_input_files({"name": "test.jpg", "mimeType": "image/jpeg", "buffer": data})
+                if data == b"bad":
+                    expect(page.locator("#crop [role=alert]")).to_be_visible()
+                    expect(page.locator("#apply-photo")).to_be_disabled()
+                else:
+                    expect(page.locator("#apply-photo")).to_be_enabled()
+            page.locator("#apply-photo").click()
+            expect(page.locator("#crop")).not_to_be_visible()
+            url = self.live_server_url + reverse("pet", args=[self.pet.pk])
+            response = page.goto(url)
+            self.assertIn("no-store", response.headers["cache-control"])
+            page.locator('form[action$="/logout/"]').evaluate("f=>f.submit()")
+            page.wait_for_url("**/login/**")
+            page.go_back()
+            page.wait_for_url("**/login/**")
+            expect(page.locator("body")).not_to_contain_text("Луна")
+            context.close()
 
     def select_day(self, page, *, javascript=True):
         suffix = "_display" if javascript else ""
@@ -263,6 +330,7 @@ class ReportBrowserTests(StaticLiveServerTestCase):
         links = header.locator(".seg a")
         for theme in ("light", "dark"):
             page.emulate_media(color_scheme=theme)
+            page.wait_for_selector(f"html[data-bs-theme={theme}]")
             for width in (1920, 1366, 960, 800, 680, 390):
                 page.set_viewport_size({"width": width, "height": 820})
                 reference = None

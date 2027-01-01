@@ -9,6 +9,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.cache import add_never_cache_headers
 
 LEGACY_ZONE = "Asia/Yekaterinburg"
 BIRTH_ZONE = ZoneInfo(LEGACY_ZONE)
@@ -109,8 +110,12 @@ def personal_time(get_response):
             return HttpResponse(
                 "Часовой пояс изменился. Откройте форму заново и проверьте время.", status=409
             )
+        private = request.user.is_authenticated
         with timezone.override(request.view_zone):
-            return get_response(request)
+            response = get_response(request)
+        if private and response.get("Content-Type", "").startswith("text/html"):
+            add_never_cache_headers(response)
+        return response
 
     return middleware
 
