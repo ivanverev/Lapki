@@ -21,6 +21,25 @@ pdfmetrics.registerFont(TTFont("Lapki", str(REGULAR)))
 pdfmetrics.registerFont(TTFont("LapkiBold", str(BOLD)))
 
 
+pdfmetrics.registerFont(TTFont("Symbols", str(REGULAR.with_name("DejaVuSans.ttf"))))
+
+
+def pdf_text(value, font):
+    main = pdfmetrics.getFont(font).face.charToGlyph
+    extra = pdfmetrics.getFont("Symbols").face.charToGlyph
+    parts = []
+    for char in display(value):
+        if char == "\n":
+            parts.append("<br/>")
+        elif main.get(ord(char)):
+            parts.append(escape(char))
+        elif ord(char) <= 65535 and extra.get(ord(char)):
+            parts.append(f'<font name="Symbols">{escape(char)}</font>')
+        else:
+            parts.append(f"[U+{ord(char):04X}]")
+    return "".join(parts)
+
+
 def intro(data):
     pet, r = data.pet, data.report
     yield f"{pet.name} · {pet.get_species_display()} · Порода — {pet.breed or 'не указана'}"
@@ -160,7 +179,7 @@ def pdf_file(data, stream):
         )
 
     def para(text, fmt):
-        return Paragraph(escape(display(text)).replace("\n", "<br/>"), fmt)
+        return Paragraph(pdf_text(text, fmt.fontName), fmt)
 
     heading = style(13, True, GREEN, keepWithNext=True, spaceBefore=11, spaceAfter=6)
     body = style(10, spaceAfter=5)

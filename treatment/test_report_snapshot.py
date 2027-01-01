@@ -262,6 +262,12 @@ class ReportSnapshotTests(TransactionTestCase):
             ),
         )
 
+    def test_medical_symbols_survive_pdf(self):
+        self.pet.observations.update(note="≥ ≤ ± °C →\nЁж café 🐾")
+        text = document_text("pdf", b"".join(self.request_report("pdf").streaming_content))
+        for sign in ("≥", "≤", "±", "°C", "→", "Ёж", "café", "[U+1F43E]"):
+            self.assertIn(sign, text)
+
     def test_pdf_diary_fits_short_report_and_can_span_multiple_pages(self):
         def pages():
             with PdfDocument(b"".join(self.request_report("pdf").streaming_content)) as pdf:
