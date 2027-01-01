@@ -30,10 +30,9 @@ def card_details(item):
     return fields
 
 
-def summary(item, species, *, shared_number=False):
+def summary(item, species):
     fields = release_fields(item)
-    if not item.number.strip() or shared_number:
-        fields.append(item.package.strip())
+    fields.append(item.package.strip())
     fields.extend([item.producer.strip(), item.number.strip(), item.dispensing])
     return {
         "id": item.pk,

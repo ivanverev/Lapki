@@ -12,7 +12,47 @@ def folded(value):
     return value.casefold().replace("ё", "е")
 
 
+def release_key(text):
+    import unicodedata
+
+    value = folded(unicodedata.normalize("NFKC", text)).replace(",", ".")
+    return re.sub(r"\s+", "", value)
+
+
 class MedicationQuerySet(models.QuerySet):
+    def suggestions(self, query):
+        key = release_key(query)
+        fields = ("number", "strength", "package")
+        aliases = {
+            f"normalized_{field}": models.Func(
+                field, function="lapki_release", output_field=models.TextField()
+            )
+            for field in fields
+        }
+        match = models.Q(search_text__contains=folded(query.strip()))
+        if not key:
+            return self.none()
+        split = re.search(r"\s+(?=\d)", query)
+        if split:
+            name = folded(query[: split.start()])
+            release = release_key(query[split.end() :])
+            if release:
+                match |= models.Q(search_text__contains=name) & (
+                    models.Q(normalized_strength=release) | models.Q(normalized_package=release)
+                )
+        for field in aliases:
+            if key[0].isdigit():
+                match |= models.Q(
+                    **{
+                        field + "__regex": r"(?<![\d.])"
+                        + re.escape(key)
+                        + (r"(?![\d.])" if key[-1].isdigit() else "")
+                    }
+                )
+            else:
+                match |= models.Q(**{field + "__contains": key})
+        return self.alias(**aliases).filter(match)
+
     def search(self, query):
         return self.filter(search_text__contains=folded(query.strip())) if query.strip() else self
 

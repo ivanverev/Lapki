@@ -234,12 +234,17 @@ def medication_photo(request, pk, digest):
 def suggest(request):
     query = request.GET.get("q", "").strip()
     if not 2 <= len(query) <= 160:
-        return JsonResponse({"results": []})
+        return JsonResponse({"results": [], "count": 0, "next": None})
     species = request.GET.get("species")
-    items = Medication.objects.search(query)
+    items = Medication.objects.suggestions(query)
     if species in SPECIES and request.GET.get("all") != "1":
         items = items.for_species(species)
-    matches = with_release_matches(items).only(*SUMMARY)[:8]
+    pages = Paginator(items.only(*SUMMARY), 8)
+    page = pages.get_page(request.GET.get("page", 1))
     return JsonResponse(
-        {"results": [summary(item, species, shared_number=item.shared_number) for item in matches]}
+        {
+            "results": [summary(item, species) for item in page],
+            "count": pages.count,
+            "next": page.next_page_number() if page.has_next() else None,
+        }
     )

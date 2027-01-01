@@ -183,6 +183,22 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
                 expect(page.locator("#id_group")).to_have_value("")
                 expect(page.locator(".med-card")).to_have_count(16)
 
+    def test_next_page_preserves_the_selected_id(self):
+        for i in range(9):
+            chosen = self.release(f"Р-{i}", package=f"{i} мл")
+        pet = Pet.objects.create(owner=self.owner, name="Луна", species="cat")
+        day = timezone.localdate()
+        course = pet.courses.create(title="Курс", start_date=day, end_date=day)
+        with self.browser_page() as page:
+            page.goto(self.live_server_url + reverse("new_rx", args=[course.pk]))
+            page.locator("#id_medicine_name").fill("Пример")
+            expect(page.locator("#med-status")).to_contain_text("9")
+            page.locator("#med-next").click()
+            expect(page.locator("#med-results button")).to_have_count(9)
+            page.locator("#med-results button").last.click()
+            expect(page.locator("#id_medication")).to_have_value(str(chosen.pk))
+            expect(page.locator("#med-choice")).to_contain_text("8 мл")
+
     def test_scrolling_filters_and_draft_keep_the_selected_release(self):
         for i in range(15):
             Medication.objects.create(

@@ -72,6 +72,24 @@ class ReleaseTests(TestCase):
         self.assertIn("20 г", results[0]["info"])
         self.assertIn("40 г", results[1]["info"])
 
+    def test_all_release_pages_and_exact_dose(self):
+        cards = [
+            self.card("Пример", "гель", f"{i} мг", number=f"Р-{i}", package=f"{i} мл")
+            for i in range(5, 16)
+        ]
+        url = reverse("medication_search")
+        first = self.client.get(url, {"q": "пример"}).json()
+        self.assertEqual((first["count"], first["next"]), (11, 2))
+        last = self.client.get(url, {"q": "пример", "page": 2}).json()
+        self.assertIsNone(last["next"])
+        self.assertEqual(
+            [x["id"] for x in first["results"] + last["results"]], [c.pk for c in cards]
+        )
+        for q in ("5мг", "5  МЛ", "р-5", "Пример 5 мг"):
+            rows = self.client.get(url, {"q": q}).json()["results"]
+            self.assertEqual([r["id"] for r in rows], [cards[0].pk])
+            self.assertIn("5 мл", rows[0]["info"])
+
     def test_detail_accepts_label_value_pairs_without_variant_metadata(self):
         item = self.card("Пример", "гель", "5%")
         response = self.client.get(reverse("medication", args=[item.pk]))

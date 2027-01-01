@@ -9,6 +9,7 @@
   const propose = document.getElementById("med-propose");
   const results = document.getElementById("med-results");
   const choice = document.getElementById("med-choice");
+  const more = document.getElementById("med-next");
   let timer, controller;
 
   function resetResults() {
@@ -16,6 +17,7 @@
     controller?.abort();
     status.textContent = "";
     propose.hidden = true;
+    more.hidden = true;
     results.replaceChildren();
   }
 
@@ -40,8 +42,9 @@
     choice.querySelector("a").focus();
   }
 
-  async function search(q) {
-    const params = new URLSearchParams({ q, species: picker.dataset.species, all: all?.checked ? "1" : "0" });
+  async function search(q, page = 1) {
+    more.disabled = true;
+    const params = new URLSearchParams({ q, page, species: picker.dataset.species, all: all?.checked ? "1" : "0" });
     controller = new AbortController();
     const { signal } = controller;
     status.textContent = "Поиск в каталоге…";
@@ -55,8 +58,11 @@
         propose.hidden = false;
       }
       status.textContent = data.results.length
-        ? "Найдено вариантов · " + data.results.length
+        ? "Найдено вариантов · " + data.count
         : "Нет совпадений. " + (all && !all.checked ? "Попробуйте поиск по всем видам." : "Можно оставить своё название.");
+      more.hidden = !data.next;
+      more.onclick = () => search(q, data.next);
+      const before = results.childElementCount;
       for (const item of data.results) {
         const button = document.createElement("button");
         button.type = "button";
@@ -74,8 +80,11 @@
         button.addEventListener("click", () => select(item));
         results.append(button);
       }
+      if (before) results.children[before]?.focus();
     } catch {
       if (!signal.aborted) status.textContent = "Поиск недоступен. Название можно ввести вручную.";
+    } finally {
+      if (!signal.aborted) more.disabled = false;
     }
   }
 
