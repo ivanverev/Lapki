@@ -9,6 +9,15 @@
        href="{{ observation_url }}">{% icon 'plus' %} {% if animals %}Наблюдение{% else %}Добавить питомца{% endif %}</a>
   </header>
   {% if animals %}
+    {% if first_due %}
+      <section class="panel flush mb-3">
+        <header>
+          <h2>Без отметки · {{ due }}</h2>
+          <a href="{% url 'intake' first_due.pk %}">Отметить {% icon 'chevron-right' %}</a>
+        </header>
+        {% include "event.html" with row=first_due %}
+      </section>
+    {% endif %}
     <div class="overview align-items-stretch">
       <div class="metric accent">
         <div class="ring" style="--value:{{ progress }}%">

@@ -52,6 +52,7 @@ def daily_summary(user, as_of):
         "rows": rows,
         "animals": animals,
         "pet_count": len(animals),
+        "first_due": due[0] if due else None,
         "due": len(due),
         "due_count": sum(r.open_due_at(as_of) for r in due),
         "elapsed": len(elapsed),
