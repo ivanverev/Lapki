@@ -1,6 +1,6 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from statistics import median
 from zoneinfo import ZoneInfo
 
@@ -9,11 +9,12 @@ from django.db.models import Q
 from django.utils import timezone
 
 from pets.charts import weight_chart
+from pets.civil import civil_dates, civil_intervals
 from pets.models import Observation, Pet
 from pets.zones import BIRTH_ZONE
 
 from ..models import STATUS_LABELS, Course, Intake, Prescription
-from .schedule import midnight, recorded_time_error
+from .schedule import recorded_time_error
 
 INVALID_LABEL = "Проверить время"
 
@@ -71,8 +72,8 @@ def get_report_data(
 ):
     """SQLite BEGIN IMMEDIATE protects these reads. Release it before any calculations."""
     zone = ZoneInfo(report_zone) if report_zone else timezone.get_current_timezone()
-    start = midnight(start_date, zone).astimezone(UTC)
-    stop = midnight(end_date + timedelta(days=1), zone).astimezone(UTC)
+    stop = end_date + timedelta(days=1)
+    intervals = civil_intervals(start_date, stop, zone)
     with transaction.atomic():
         as_of = timezone.now()
         pets = (
@@ -95,9 +96,8 @@ def get_report_data(
         rows = list(
             Intake.objects.calendar()
             .filter(
+                civil_dates(start_date, stop, zone),
                 prescription__course__in=selected,
-                planned_at__gte=start,
-                planned_at__lt=stop,
             )
             .select_related("marked_by")
         )
@@ -108,13 +108,17 @@ def get_report_data(
             rx.course = by_course[rx.course_id]
             source = rx.course.zone
             if rx.pk in event_ids or (
-                start < stop
-                and midnight(rx.start_date, source) < stop
-                and midnight(rx.end_date + timedelta(days=1), source) > start
+                any(
+                    a < end and b > begin
+                    for a, b in intervals
+                    for begin, end in civil_intervals(
+                        rx.start_date, rx.end_date + timedelta(days=1), source
+                    )
+                )
             ):
                 by_rx[rx.pk] = rx
         notes = list(
-            pet.observations.filter(observed_at__gte=start, observed_at__lt=stop)
+            pet.observations.filter(civil_dates(start_date, stop, zone, "observed_at"))
             .select_related("author")
             .order_by("observed_at", "pk")
         )

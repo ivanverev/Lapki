@@ -88,6 +88,30 @@ class OverlapTests(TestCase):
             list(self.old.intakes.values_list("planned_at", flat=True)),
         )
 
+    def test_previous_day_repeats_after_midnight(self):
+        from pets.civil import civil_dates
+
+        from .services.reporting import build_report
+
+        day = date(2009, 10, 31)
+        tomorrow = day + timedelta(days=1)
+        parent = self.pet.courses.create(
+            title="Осень", start_date=day, end_date=tomorrow, schedule_zone="America/St_Johns"
+        )
+        rx = draft(parent, start_date=day, end_date=day, schedule="hours", interval=1)
+        rx.slots.update(local_time=time(22, 30))
+        self.assertEqual(schedule.summary(rx)["count"], 3)
+        rx.end_date = tomorrow
+        rx.save()
+        schedule.publish(rx.pk, user=self.pet.owner, expected_version=schedule.preview_version(rx))
+        with timezone.override(parent.zone):
+            for start, end, count in [(day, day, 3), (tomorrow, tomorrow, 24), (day, tomorrow, 27)]:
+                self.assertEqual(
+                    rx.intakes.filter(civil_dates(start, end + timedelta(days=1))).count(), count
+                )
+                report = build_report(self.pet, start, end, report_zone=parent.schedule_zone)
+                self.assertEqual(report["total"], count)
+
     def test_partial_hourly_overlap_across_courses_matches_actual_instants_and_id(self):
         rx = draft(
             course(self.pet, "Второй курс"),

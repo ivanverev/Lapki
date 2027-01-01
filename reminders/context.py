@@ -1,8 +1,10 @@
+from datetime import timedelta
+
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
+from pets.civil import civil_dates
 from treatment.services.calendar import accessible, request_time
-from treatment.services.schedule import midnight
 
 
 def reminder_badge(request):
@@ -13,6 +15,6 @@ def reminder_badge(request):
     rows = (
         accessible(request.user)
         .open_due(now)
-        .filter(planned_at__gte=midnight(timezone.localdate(now)))
+        .filter(civil_dates(timezone.localdate(now), timezone.localdate(now) + timedelta(days=1)))
     )
     return {"due_today": rows, "due_count": SimpleLazyObject(rows.count)}

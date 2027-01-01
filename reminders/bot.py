@@ -35,14 +35,15 @@ def today(account):
 
 
 def _today(account):
+    from pets.civil import civil_dates
+
     now = timezone.now()
     day = timezone.localdate(now)
     rows = (
         Intake.objects.plan()
         .filter(
+            civil_dates(day, day + timedelta(days=1)),
             prescription__course__pet__in=accounts.active_pets(account),
-            planned_at__gte=schedule.midnight(day),
-            planned_at__lt=schedule.midnight(day + timedelta(days=1)),
         )
         .select_related("prescription__course__pet")
         .only(

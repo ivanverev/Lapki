@@ -4,12 +4,13 @@ from urllib.parse import urlencode
 
 from django.utils import timezone
 
+from pets.civil import civil_dates
 from pets.models import Pet
 from pets.queries import visible_pets
 
 from ..models import Intake
 from .reporting import medicine_progress, time_problems
-from .schedule import midnight, recorded_time_error
+from .schedule import recorded_time_error
 
 MIN_DATE = date(2, 1, 1)
 MAX_DATE = date(9998, 12, 31)
@@ -32,11 +33,7 @@ def accessible(user):
 
 def daily_summary(user, as_of):
     day = timezone.localdate(as_of)
-    rows = list(
-        accessible(user).filter(
-            planned_at__gte=midnight(day), planned_at__lt=midnight(day + timedelta(days=1))
-        )
-    )
+    rows = list(accessible(user).filter(civil_dates(day, day + timedelta(days=1))))
     plan = [r for r in rows if r.in_plan]
     elapsed = [r for r in plan if r.counts_at(as_of)]
     due = [r for r in elapsed if r.can_mark_at(as_of)]
@@ -76,7 +73,7 @@ def calendar_data(user, filters, params, as_of):
     stop = start + span
     if month:
         stop += timedelta(days=(-stop.weekday()) % 7)
-    rows = accessible(user).filter(planned_at__gte=midnight(first), planned_at__lt=midnight(stop))
+    rows = accessible(user).filter(civil_dates(first, stop))
     if filters["pet"]:
         rows = rows.filter(prescription__course__pet=filters["pet"])
     if filters["course"]:

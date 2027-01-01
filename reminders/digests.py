@@ -8,10 +8,10 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.utils import timezone
 
+from pets.civil import civil_dates
 from pets.zones import zone_name
 from treatment.models import Course, Intake
 from treatment.services.reporting import calculate_adherence, medicine_progress
-from treatment.services.schedule import midnight
 
 from . import accounts, messages, telegram
 from .models import Digest, DigestSchedule, DispatchStatus, Reminder, TelegramAccount
@@ -221,9 +221,8 @@ def _content(job, now, *, historical=False):
         rows = (
             Intake.objects.plan()
             .filter(
+                civil_dates(start, stop),
                 prescription__course__pet__in=pets,
-                planned_at__gte=midnight(start),
-                planned_at__lt=midnight(stop),
             )
             .select_related("prescription__course__pet")
         )

@@ -17,8 +17,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from medications.models import folded
+from pets.civil import civil_intervals
 from pets.models import Pet
-from pets.zones import BIRTH_ZONE, midnight, wall_time, zone_name
+from pets.zones import BIRTH_ZONE, wall_time, zone_name
+from pets.zones import midnight as midnight
 
 from ..models import Intake, IntakeCorrection, Prescription
 
@@ -42,10 +44,14 @@ def events(start, end, slots, zone=None):
 def hourly_range(rx, hour):
     # Keep elapsed hours constant across midnight and historical offset changes.
     first = wall_time(rx.start_date, hour, source_zone(rx)).astimezone(UTC)
-    stop = midnight(rx.end_date + timedelta(days=1), source_zone(rx)).astimezone(UTC)
     step = timedelta(hours=rx.interval)
-    count = (stop - first - timedelta(microseconds=1)) // step + 1
-    return first, step, count
+    for begin, stop in civil_intervals(
+        rx.start_date, rx.end_date + timedelta(days=1), source_zone(rx)
+    ):
+        start = max(0, -((first - begin) // step))
+        end = -((first - stop) // step)
+        if end > start:
+            yield first + start * step, step, end - start
 
 
 def cycle_lengths(rx):
@@ -70,9 +76,9 @@ def planned_events(rx, pairs):
     if not hours:
         return
     if rx.schedule == Prescription.Schedule.HOURS:
-        first, step, count = hourly_range(rx, hours[0])
-        for i in range(count):
-            yield timezone.localtime(first + step * i, source_zone(rx))
+        for first, step, count in hourly_range(rx, hours[0]):
+            for i in range(count):
+                yield timezone.localtime(first + step * i, source_zone(rx))
         return
     active, cycle = cycle_lengths(rx)
     length = (rx.end_date - rx.start_date).days + 1
@@ -137,10 +143,11 @@ def summary(rx, pairs=None):
         if not hours:
             return {"count": 0, "first": None, "last": None}
         if rx.schedule == Prescription.Schedule.HOURS:
-            first, step, count = hourly_range(rx, hours[0])
+            ranges = list(hourly_range(rx, hours[0]))
+            first, step, count = ranges[-1]
             return {
-                "count": count,
-                "first": timezone.localtime(first, source_zone(rx)),
+                "count": sum(part[2] for part in ranges),
+                "first": timezone.localtime(ranges[0][0], source_zone(rx)),
                 "last": timezone.localtime(first + (count - 1) * step, source_zone(rx)),
             }
         active, cycle = cycle_lengths(rx)
