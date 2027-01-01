@@ -52,10 +52,39 @@ class RecoveryTests(ReminderTestCase):
             with self.subTest(seconds=seconds):
                 self.clock.return_value = AT + timedelta(seconds=seconds)
                 delivery.dispatch()
-                self.assertEqual(Reminder.objects.get().state, state)
+                job = Reminder.objects.get()
+                self.assertEqual(job.state, state)
+                self.assertEqual(job.sent_at, self.clock.return_value if state == "sent" else None)
+                self.assertEqual(job.message_id, 88 if state == "sent" else None)
+                delivery.dispatch()
                 self.assertEqual(len(self.received()), int(state == "sent"))
                 Reminder.objects.all().delete()
                 self.api.reset_mock()
+
+    def test_confirmation_correction_and_undo_do_not_resend(self):
+        from . import bot
+        from .tests import callback
+
+        job = self.send()
+        bot.handle_update(callback(job, "taken", 10))
+        bot.handle_update(callback(job, "confirm_taken", 11))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.status, "taken")
+        self.assertTrue(
+            schedule.correct_mark(
+                self.row.pk, self.owner, revision=0, status="skipped", reason="Уточнение"
+            )
+        )
+        self.assertTrue(
+            schedule.undo_mark(self.row.pk, self.owner, revision=1, reason="Перепроверка")
+        )
+        delivery.dispatch()
+        bot.handle_update(callback(job, "confirm_taken", 11))
+        delivery.dispatch()
+        self.row.refresh_from_db()
+        self.assertEqual((self.row.status, self.row.revision), ("planned", 2))
+        self.assertEqual(len(self.received()), 1)
+        self.assertEqual(Reminder.objects.count(), 1)
 
     def test_window_closes_while_rendering_before_the_api_call(self):
         self.before_outage()
