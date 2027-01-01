@@ -1586,7 +1586,25 @@ input[type=radio] {
 }
 
 
-main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
+main:has(.calendar-header){max-width:none;padding:22px clamp(10px,2vw,32px)}
+.calendar-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.calendar-header h1 { align-self: center; }
+.calendar-header .seg { justify-self: end; }
+.calendar-header .actions { grid-column: 1 / -1; }
+@media (min-width: 1151px) {
+  .calendar-header.month-tools { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .calendar-header .seg { grid-column: -2; grid-row: 1; }
+  .calendar-header .actions { grid-column: 2; grid-row: 1; align-self: center; }
+}
+@media (max-width: 600px) {
+  .calendar-header { grid-template-columns: minmax(0, 1fr); }
+  .calendar-header h1 { line-height: 36px; }
+  .calendar-header .seg { justify-self: start; }
+}
 .month-tools{margin-bottom:10px}
 .month-tools h1{font-size:clamp(19px,2vw,27px);font-weight:650}
 .month-tools .step{padding:7px;border-radius:50%;color:var(--ink)}
@@ -1619,7 +1637,7 @@ main:has(.month-grid){max-width:none;padding:22px clamp(10px,2vw,32px)}
 #day-list::backdrop{background:var(--backdrop)}
 .day-links a{display:block;padding:12px 0;border-top:1px solid var(--line)}
 @media(max-width:700px){
-.month-tools .seg a{padding:6px 10px}
+.calendar-header .seg a{padding:6px 10px}
 .month-day{padding-inline:1px}
 .month-grid .appointment{background:var(--calendar-entry);padding:1px;gap:2px;height:32px;flex-wrap:wrap;align-content:center;line-height:13px}
 .month-grid .appointment:before{width:5px;height:5px}

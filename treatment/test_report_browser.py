@@ -2,6 +2,7 @@ import csv
 import os
 from datetime import timedelta
 from unittest import skipUnless
+from urllib.parse import parse_qs, urlencode, urlsplit
 from zipfile import ZipFile
 
 from django.conf import settings
@@ -246,6 +247,75 @@ class ReportBrowserTests(StaticLiveServerTestCase):
                         self.assertIn(word, text)
                     for word in ("Бета", "Вчера", "Завтра", "Чужая запись"):
                         self.assertNotIn(word, text)
+
+    def test_calendar_mode_links_keep_position_date_and_filters(self):
+        page = self.open_report()
+        params = {
+            "date": self.day.isoformat(),
+            "pet": str(self.pet.pk),
+            "course": str(self.course.pk),
+            "status": "due",
+        }
+        page.goto(
+            self.live_server_url + reverse("calendar") + "?" + urlencode(dict(params, mode="month"))
+        )
+        header = page.locator(".calendar-header")
+        links = header.locator(".seg a")
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            for width in (1920, 1366, 960, 800, 680, 390):
+                page.set_viewport_size({"width": width, "height": 820})
+                reference = None
+                for mode, next_index in [("month", 1), ("week", 2), ("day", 0), ("month", None)]:
+                    with self.subTest(theme=theme, width=width, mode=mode):
+                        page.evaluate("document.fonts.ready")
+                        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), theme)
+                        self.assertEqual(links.count(), 3)
+                        self.assertEqual(
+                            parse_qs(urlsplit(page.url).query),
+                            {k: [v] for k, v in dict(params, mode=mode).items()},
+                        )
+                        self.assertEqual(
+                            links.nth(("month", "week", "day").index(mode)).get_attribute(
+                                "aria-current"
+                            ),
+                            "page",
+                        )
+                        box = header.locator(".seg").bounding_box()
+                        bounds = header.bounding_box()
+                        position = (box["x"] - bounds["x"], box["y"] - bounds["y"])
+                        if reference is None:
+                            reference = position
+                        for value, expected in zip(position, reference):
+                            self.assertAlmostEqual(value, expected, delta=1)
+                        if width > 600:
+                            self.assertAlmostEqual(
+                                box["x"] + box["width"], bounds["x"] + bounds["width"], delta=1
+                            )
+                            self.assertLess(position[1], 2)
+                        else:
+                            self.assertGreater(position[1], 35)
+                        self.assertTrue(
+                            page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                        )
+                        self.assertTrue(
+                            header.evaluate("""el => {
+                            const boxes = Array.from(el.querySelectorAll("h1,a"), a=>a.getBoundingClientRect());
+                            return boxes.every((a,i)=>a.width && a.height && boxes.slice(i+1).every(b=>
+                              a.bottom<=b.top || b.bottom<=a.top || a.right<=b.left || b.right<=a.left));
+                        }""")
+                        )
+                        if mode == "month":
+                            self.assertTrue(header.get_by_text("Текущая неделя").is_visible())
+                            self.assertTrue(header.get_by_text("Сегодня").is_visible())
+                    if next_index is not None:
+                        target = links.nth(next_index)
+                        if width == 680:
+                            target.focus()
+                            target.press("Enter")
+                        else:
+                            target.click()
+                        page.wait_for_url("**mode=" + ("month", "week", "day")[next_index] + "**")
 
     def test_calendar_revert_print_back_and_pet_switch(self):
         page = self.open_report()

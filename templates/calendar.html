@@ -2,17 +2,25 @@
 {% block content %}
   <a class="eyebrow" href="{% url 'time_settings' %}">{{ request.view_zone|zone_name }}</a>
   {{ form.course_options|json_script:"calendar-courses" }}
-  {% if month %}{% include 'month.html' %}{% else %}
-  <header>
-    <h1>Календарь</h1>
-    {% if days %}
-      <div class="seg">
+  <header class="calendar-header{% if month %} month-tools{% endif %}">
+    <h1>{% if month %}{{ start|date:"F Y"|capfirst }}{% else %}Календарь{% endif %}</h1>
+    {% if month or days %}
+      <div class="seg" role="group" aria-label="Вид календаря">
         <a href="{{ month_url }}" {% if month %}aria-current="page"{% endif %}>Месяц</a>
         <a href="{{ week_url }}" {% if week %}aria-current="page"{% endif %}>Неделя</a>
         <a href="{{ day_url }}" {% if not week and not month %}aria-current="page"{% endif %}>День</a>
       </div>
     {% endif %}
+    {% if month %}
+      <div class="actions">
+        <a class="btn" href="{{ current }}">Сегодня</a>
+        {% if prev %}<a class="step" href="{{ prev }}" aria-label="Предыдущий месяц">{% icon 'chevron-left' %}</a>{% endif %}
+        {% if following %}<a class="step" href="{{ following }}" aria-label="Следующий месяц">{% icon 'chevron-right' %}</a>{% endif %}
+        <a href="{{ this_week }}">Текущая неделя</a>
+      </div>
+    {% endif %}
   </header>
+  {% if month %}{% include 'month.html' %}{% else %}
   <form class="panel filters space" method="get">
     {{ form.as_div }}
     <button class="primary">Показать</button>
