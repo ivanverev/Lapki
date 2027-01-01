@@ -59,6 +59,9 @@
   async function select(file) {
     if (!file) return;
     const current = ++revision;
+    image = null;
+    drag = null;
+    context.clearRect(0, 0, canvas.width, canvas.height);
     if (!dialog.open) dialog.showModal();
     apply.disabled = true;
     error.textContent = "";
@@ -140,6 +143,7 @@
     context.clearRect(0, 0, canvas.width, canvas.height);
   };
   apply.onclick = () => {
+    if (!image || apply.disabled) return;
     const current = ++revision;
     apply.disabled = true;
     // Export directly from the source so the overlay stays in the editor.

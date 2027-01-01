@@ -9,7 +9,7 @@
   {% if slots %}<script defer src="{% static 'schedule.js' %}?v=2"></script>{% endif %}
   {% if form.photo and not review %}
     {% include "pets/crop.html" %}
-    <script defer src="{% static 'crop.js' %}?v=avatar3"></script>
+    <script defer src="{% static 'crop.js' %}?v=avatar4"></script>
   {% endif %}
   <section{% if not schedule_conflict %} class="narrow"{% endif %}>
     <a class="back" href="{{ back }}">{% icon 'arrow-left' %} Назад</a>
