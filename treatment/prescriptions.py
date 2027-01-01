@@ -237,9 +237,23 @@ def delete_course(request, pk):
 
     rows = Intake.objects.filter(prescription__course=item)
     has_history = rows.with_history().exists()
-    if has_history and request.POST.get("history") != "yes":
-        # A family member may have marked an intake after the page was opened.
-        return JsonResponse({"history": True}, status=409)
+    prescriptions = list(schedule.deletion_prescriptions().filter(course=item))
+    version = schedule.deletion_version(item, prescriptions)
+    if request.POST.getlist("version") != [version] or (
+        has_history and request.POST.get("history") != "yes"
+    ):
+        return JsonResponse(
+            {
+                "version": version,
+                "title": item.title,
+                "history": has_history,
+                "prescriptions": [
+                    f"№{rx.pk} {rx.medicine_name} · {rx.dose_text} · {rx.state} · отметок с историей {rx.history_count}"
+                    for rx in prescriptions
+                ],
+            },
+            status=409,
+        )
 
     item.deleted_at = timezone.now()
     item.save(update_fields=["deleted_at"])

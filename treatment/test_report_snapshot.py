@@ -151,7 +151,14 @@ class ReportSnapshotTests(TransactionTestCase):
         self.assertEqual(schedule.mark(self.pending.pk, self.owner, "taken", actual), 1)
 
     def delete(self):
-        request = RequestFactory().post("/", {"confirm": "delete", "history": "yes"})
+        request = RequestFactory().post(
+            "/",
+            {
+                "confirm": "delete",
+                "history": "yes",
+                "version": schedule.deletion_version(self.course),
+            },
+        )
         request.user = self.owner
         self.assertEqual(prescriptions.delete_course(request, self.course.pk).status_code, 200)
 

@@ -8,12 +8,13 @@
   const warning = document.getElementById("delete-history");
   const error = form.querySelector("[role=alert]");
   const result = document.getElementById("course-result");
-  let card;
+  let card, version;
 
   for (const button of document.querySelectorAll("[data-delete-course]")) {
     button.hidden = false;
     button.addEventListener("click", () => {
       card = button.closest("article");
+      version = button.dataset.version;
       form.action = button.dataset.deleteCourse;
       dialog.querySelector("h2 span").textContent = card.querySelector("h3").textContent;
       warning.hidden = button.dataset.history !== "yes";
@@ -55,12 +56,17 @@
     confirm.disabled = cancel.disabled = true;
     const data = new FormData(form);
     data.set("confirm", "delete");
+    data.set("version", version);
     if (!warning.hidden) data.set("history", "yes");
     try {
       const response = await fetch(form.action, { method: "POST", body: data });
       if (response.status === 409) {
-        warning.hidden = false;
-        error.textContent = "Появились новые отметки. Подтвердите удаление ещё раз.";
+        const current = await response.json();
+        version = current.version;
+        warning.hidden = !current.history;
+        dialog.querySelector("h2 span").textContent = current.title;
+        error.textContent = "Курс изменился. Проверьте состав и подтвердите удаление ещё раз. " +
+          (current.prescriptions.join(" / ") || "Назначений нет.");
         error.hidden = false;
         return;
       }

@@ -240,7 +240,12 @@ class IntakeRulesTests(ReminderTestCase):
         self.assertTrue(schedule.undo_mark(self.row.pk, self.owner, revision=0, reason="Ошибка"))
         future = self.rx.intakes.last()
         response = self.client.post(
-            reverse("delete_course", args=[self.course.pk]), {"confirm": "delete", "history": "yes"}
+            reverse("delete_course", args=[self.course.pk]),
+            {
+                "confirm": "delete",
+                "history": "yes",
+                "version": schedule.deletion_version(self.course),
+            },
         )
         self.assertEqual(response.json(), {"due": 0})
         self.client.force_login(self.family)

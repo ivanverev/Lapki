@@ -17,7 +17,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from treatment.models import Intake, Prescription
+from treatment.models import Intake
+from treatment.services.schedule import deletion_prescriptions, deletion_version
 
 from .charts import weight_chart
 from .forms import ObservationForm, PetForm, ShareForm
@@ -98,14 +99,14 @@ def pet_detail(request, pk):
     taken &= Q(intakes__marked_at=None) | Q(intakes__actual_at__lte=F("intakes__marked_at"))
     if animal.birth_date and animal.birth_date.year >= 2:
         taken &= Q(intakes__actual_at__gte=midnight(animal.birth_date, BIRTH_ZONE))
-    prescriptions = Prescription.objects.annotate(
-        history_count=Count(
-            "intakes",
-            filter=Q(intakes__status__in=["taken", "skipped"]) | Q(intakes__revision__gt=0),
-        ),
-        taken=Count("intakes", filter=taken),
-        scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
-    ).order_by("start_date", "pk")
+    prescriptions = (
+        deletion_prescriptions()
+        .annotate(
+            taken=Count("intakes", filter=taken),
+            scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
+        )
+        .order_by("start_date", "pk")
+    )
     if not owner:
         prescriptions = prescriptions.filter(published_at__isnull=False)
     courses = animal.courses.filter(deleted_at=None).prefetch_related(
@@ -114,6 +115,8 @@ def pet_detail(request, pk):
     groups = {"Действующие": [], "Предстоящие": [], "Завершённые": []}
     for course in courses:
         today = timezone.localdate(timezone=course.zone)
+        if owner:
+            course.deletion_version = deletion_version(course, course.prescriptions.all())
         course.has_history = any(rx.history_count for rx in course.prescriptions.all())
         for rx in course.prescriptions.all():
             if not rx.published_at:

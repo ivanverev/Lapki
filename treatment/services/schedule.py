@@ -115,6 +115,45 @@ def course_version(course, limits):
     )
 
 
+def deletion_prescriptions():
+    from django.db.models import Count, Max, Sum
+
+    return (
+        Prescription.objects.annotate(
+            history_count=Count(
+                "intakes",
+                filter=Q(intakes__status__in=["taken", "skipped"]) | Q(intakes__revision__gt=0),
+            ),
+            event_count=Count("intakes"),
+            last_event=Max("intakes__pk"),
+            revisions=Sum("intakes__revision"),
+            last_mark=Max("intakes__marked_at"),
+        )
+        .prefetch_related("slots")
+        .order_by("start_date", "pk")
+    )
+
+
+def deletion_version(course, prescriptions=None):
+    if prescriptions is None:
+        prescriptions = deletion_prescriptions().filter(course=course)
+    state = []
+    for rx in prescriptions:
+        rx.course = course
+        state.append(
+            (
+                preview_version(rx),
+                rx.closed_at,
+                rx.history_count,
+                rx.event_count,
+                rx.last_event,
+                rx.revisions,
+                rx.last_mark,
+            )
+        )
+    return course_version(course, ["delete", state])
+
+
 def preview_version(rx):
     """Identify the exact prescription and times shown to the owner."""
     data = (

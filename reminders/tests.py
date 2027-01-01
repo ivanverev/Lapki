@@ -1176,7 +1176,12 @@ class DeliveryTests(ReminderTestCase):
             intake=self.row, subscription=first.subscription, repeat=True, due_at=AT, next_try=AT
         )
         url = reverse("delete_course", args=[self.course.pk])
-        self.assertEqual(self.client.post(url, {"confirm": "delete"}).json()["due"], 0)
+        self.assertEqual(
+            self.client.post(
+                url, {"confirm": "delete", "version": schedule.deletion_version(self.course)}
+            ).json()["due"],
+            0,
+        )
         delivery.dispatch()
         self.assertEqual(Reminder.objects.filter(state=Reminder.State.FINISHED).count(), 2)
         self.assertFalse(self.received())

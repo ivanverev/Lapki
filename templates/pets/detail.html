@@ -2,7 +2,7 @@
 {% load static %}
 {% block styles %}
   {% if owner %}
-    <script defer src="{% static 'courses.js' %}?v=2"></script>
+    <script defer src="{% static 'courses.js' %}?v=3"></script>
     <link rel="stylesheet" href="{% static 'courses.css' %}">
   {% endif %}
 {% endblock %}
@@ -77,6 +77,7 @@
               <a class="btn" href="{% url 'new_rx' c.pk %}">{% icon 'plus' %} Добавить назначение</a>
               <button type="button" class="plain danger" aria-haspopup="dialog" hidden
                       data-delete-course="{% url 'delete_course' c.pk %}"
+                      data-version="{{ c.deletion_version }}"
                       data-history="{{ c.has_history|yesno:'yes,no' }}">
                 {% icon 'trash-2' %} Удалить курс
               </button>

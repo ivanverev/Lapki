@@ -940,7 +940,8 @@ class FamilyTests(TestCase):
         other = self.rx.intakes.create(planned_at=NOW)
         schedule.mark(other.pk, self.owner, "skipped")
         self.client.post(
-            reverse("delete_course", args=[self.c.pk]), {"confirm": "delete", "history": "yes"}
+            reverse("delete_course", args=[self.c.pk]),
+            {"confirm": "delete", "history": "yes", "version": schedule.deletion_version(self.c)},
         )
         archive = self.client.get(reverse("archived_history", args=[self.pet.pk]))
         for event in (row, other):
@@ -1015,7 +1016,7 @@ class FamilyTests(TestCase):
         other = Course.objects.create(pet=self.pet, title="Другой", start_date=DAY, end_date=DAY)
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertEqual(self.client.post(url).status_code, 400)
-        data = {"confirm": "delete"}
+        data = {"confirm": "delete", "version": schedule.deletion_version(self.c)}
         self.client.force_login(self.family)
         self.assertEqual(self.client.post(url, data).status_code, 404)
         schedule.mark(row.pk, self.family, "skipped")
@@ -1024,7 +1025,15 @@ class FamilyTests(TestCase):
         )
         self.client.force_login(self.owner)
         self.assertEqual(self.client.post(url, data).status_code, 409)
-        self.assertEqual(self.client.post(url, {**data, "history": "yes"}).status_code, 200)
+        conflict = self.client.post(url, {**data, "history": "yes"})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertIsNone(Course.objects.get(pk=self.c.pk).deleted_at)
+        self.assertEqual(
+            self.client.post(
+                url, {**data, "history": "yes", "version": conflict.json()["version"]}
+            ).status_code,
+            200,
+        )
         row.refresh_from_db()
         self.assertEqual(row.status, "taken")
         self.assertFalse(row.can_correct(self.owner))
@@ -1042,6 +1051,20 @@ class FamilyTests(TestCase):
             self.assertEqual(self.client.get(reverse(view, args=[pk])).status_code, 404)
         self.assertEqual(self.client.post(url, data).status_code, 404)
 
+    def test_delete_version_changes_with_publication_and_title(self):
+        url = reverse("delete_course", args=[self.c.pk])
+        page = self.client.get(reverse("pet", args=[self.pet.pk]))
+        data = {"confirm": "delete", "version": page.context["courses"][0].deletion_version}
+        self.publish()
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 409)
+        data["version"] = response.json()["version"]
+        Course.objects.filter(pk=self.c.pk).update(title="Другой")
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["title"], "Другой")
+        self.assertFalse(self.rx.intakes.filter(status="cancelled").exists())
+
     def test_delete_completed_course_keeps_catalog_entry(self):
         item = Medication.objects.create(external_uuid=uuid4(), name="Каталог")
         self.rx.medication = item
@@ -1050,7 +1073,12 @@ class FamilyTests(TestCase):
         schedule.close(self.rx.pk)
         with patch("django.utils.timezone.now", return_value=NOW + timedelta(days=10)):
             url = reverse("delete_course", args=[self.c.pk])
-            self.assertEqual(self.client.post(url, {"confirm": "delete"}).status_code, 200)
+            self.assertEqual(
+                self.client.post(
+                    url, {"confirm": "delete", "version": schedule.deletion_version(self.c)}
+                ).status_code,
+                200,
+            )
         self.assertTrue(Medication.objects.filter(pk=item.pk).exists())
         self.assertTrue(self.pet.courses.filter(deleted_at__isnull=False).exists())
 
@@ -1137,6 +1165,7 @@ class FamilyTests(TestCase):
             reverse("delete_course", args=[deleted.pk]),
             {
                 "confirm": "delete",
+                "version": schedule.deletion_version(deleted),
                 "history": "yes",
             },
         )
