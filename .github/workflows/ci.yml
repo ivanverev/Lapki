@@ -40,3 +40,8 @@ jobs:
         env:
           PLAYWRIGHT_CHROMIUM_CHANNEL: chrome
         run: python manage.py test --noinput
+
+      - name: Run Django tests with independent file-backed SQLite connections
+        env:
+          PLAYWRIGHT_CHROMIUM_CHANNEL: chrome
+        run: python manage.py test --settings=config.file_tests --noinput
