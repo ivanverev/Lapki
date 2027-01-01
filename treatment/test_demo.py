@@ -1,3 +1,6 @@
+import socket
+import subprocess
+import sys
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,7 +11,7 @@ from django.core.management import call_command
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import include, path
 
-from start import has_personal_database
+from start import has_personal_database, main
 
 from .demo import NAMES, demo_login
 from .models import Intake
@@ -17,6 +20,39 @@ urlpatterns = [path("local/", demo_login), path("", include("config.urls"))]
 
 
 class LauncherTests(SimpleTestCase):
+    def test_dependency_error_explains_how_to_retry(self):
+        with (
+            patch("start.ENV", Path(sys.prefix)),
+            patch("start.dependencies_ready", return_value=False),
+            patch("start.subprocess.run", side_effect=subprocess.CalledProcessError(1, "pip")),
+            patch("sys.argv", ["start.py"]),
+            patch("sys.stderr", new_callable=StringIO) as errors,
+            self.assertRaises(SystemExit),
+        ):
+            main()
+        self.assertIn("установить зависимости", errors.getvalue())
+
+    @override_settings(DEBUG=True)
+    def test_other_server_does_not_trigger_migrations(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            with (
+                patch.dict("os.environ"),
+                patch("start.ENV", Path(sys.prefix)),
+                patch("start.dependencies_ready", return_value=True),
+                patch("start.running_here", return_value=False),
+                patch("start.subprocess.run"),
+                patch("django.setup"),
+                patch("django.core.management.call_command") as command,
+                patch("sys.argv", ["start.py", "--demo", "--port", str(server.getsockname()[1])]),
+                patch("sys.stderr", new_callable=StringIO) as errors,
+                self.assertRaises(SystemExit),
+            ):
+                main()
+            command.assert_not_called()
+            self.assertIn("--port", errors.getvalue())
+
     def test_only_a_nonempty_personal_database_changes_the_default_mode(self):
         with TemporaryDirectory() as tmp, patch("start.ROOT", Path(tmp)):
             database = Path(tmp) / "db.sqlite3"

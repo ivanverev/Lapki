@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -74,9 +75,15 @@ def main():
         return subprocess.call([str(PYTHON), __file__, *sys.argv[1:]])
 
     if not dependencies_ready():
-        subprocess.run(
-            [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], check=True
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], check=True
+            )
+        except subprocess.CalledProcessError:
+            parser.error(
+                "Не удалось установить зависимости. Проверьте доступ к пакетам pip "
+                "и версию Python, затем повторите запуск."
+            )
     if not Path(".env").exists():
         subprocess.run([sys.executable, "init_local.py"], check=True)
 
@@ -97,6 +104,11 @@ def main():
         if not args.no_browser:
             webbrowser.open(f"http://127.0.0.1:{port}/")
         return 0
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+    except OSError:
+        parser.error(f"Порт {port} занят или недоступен. Укажите другой порт через --port.")
     call_command("migrate", interactive=False, verbosity=0)
     if demo:
         call_command("seed_demo", verbosity=0)
