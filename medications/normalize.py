@@ -69,18 +69,21 @@ def package_layouts(product):
     # A registry entry may contain several sizes, and also PDF documents.
     ids, documents = [], []
     for field in ("secondaryLayoutList", "layoutList"):
-        for layout in product.get(field) or []:
-            file = layout.get("file") if isinstance(layout, dict) else None
-            if not isinstance(file, dict):
-                continue
-            name = str(file.get("name")).lower()
+        entries = product.get(field, [] if field == "layoutList" else None)
+        if not isinstance(entries, list):
+            raise RegistryError(f"Отсутствует или повреждён список макетов {field}.")
+        for layout in rows(entries):
+            file = obj(layout.get("file"))
+            name = string(file.get("name")).lower()
+            if not name or not file.get("id"):
+                raise RegistryError("Повреждён файл макета.")
             if not name.endswith((".jpg", ".jpeg", ".png", ".webp", ".pdf")):
                 continue
             try:
                 target = documents if name.endswith(".pdf") else ids
                 target.append(str(UUID(str(file.get("id")))))
-            except ValueError:
-                continue
+            except ValueError as exc:
+                raise RegistryError("Неверный ID макета.") from exc
     return list(dict.fromkeys(ids + documents))
 
 

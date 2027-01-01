@@ -10,6 +10,7 @@
     <header>
       <h1>{{ item.name }}</h1><span class="med-tag">{{ item.dispensing }}</span>
     </header>
+    {% if sync_error %}<p class="notice skipped">Сверка не завершена. Статус регистрации и сведения карточки могут быть устаревшими.</p>{% endif %}
     {% if item.warning %}<p class="notice skipped">{{ item.warning }} {{ item.status }}</p>{% endif %}
     <div class="stack">
       <div class="notice">

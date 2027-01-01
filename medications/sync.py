@@ -24,6 +24,22 @@ def start_run(dry_run, registry_page=None):
         raise RegistryError("Синхронизация уже выполняется.") from exc
 
 
+REGISTRY_FIELDS = [
+    f.name
+    for f in Medication._meta.concrete_fields
+    if f.name
+    not in ("id", "external_uuid", "synced_at", "illustration", "reference", "from_registry")
+]
+
+
+def changed_record(original, current):
+    return (
+        not original
+        or not original.from_registry
+        or any(getattr(original, k) != getattr(current, k) for k in REGISTRY_FIELDS)
+    )
+
+
 def collect(run, max_pages, delay, fetch, progress):
     catalog = {}
     page = last = run.registry_page or 1
@@ -44,17 +60,19 @@ def collect(run, max_pages, delay, fetch, progress):
             progress(f"Гален · страница {page} из {last} · записей {len(catalog)}")
         page += 1
     # The source sorts by date without a snapshot token. Before reconciling
-    # absences, verify the ordered IDs in a second pass over multi-page results.
+    # absences, verify the ordered records in a second pass over multi-page results.
     if max_pages is None and run.pages > 1:
         ids = list(catalog)
         for number in range(1, last + 1):
             time.sleep(delay)
             _, _, records = client.validate_page(fetch(number), number, run.total)
             start = (number - 1) * client.PAGE_SIZE
-            if [normalize(r).external_uuid for r in records] != ids[
-                start : start + client.PAGE_SIZE
-            ]:
-                raise RegistryError("Состав страниц изменился. Повторите сверку.")
+            checked = [normalize(r) for r in records]
+            if (
+                any(changed_record(catalog.get(r.external_uuid), r) for r in checked)
+                or [r.external_uuid for r in checked] != ids[start : start + client.PAGE_SIZE]
+            ):
+                raise RegistryShift("Состав страниц изменился. Повторите сверку.")
     return catalog
 
 
@@ -89,12 +107,7 @@ def apply_catalog(run, catalog, preview, *, complete):
     if not SyncRun.objects.select_for_update().filter(pk=run.pk, finished=None).exists():
         raise RegistryError("Истекло время выполнения синхронизации.")
     existing = Medication.objects.in_bulk(catalog, field_name="external_uuid")
-    fields = [
-        f.name
-        for f in Medication._meta.concrete_fields
-        if f.name
-        not in ("id", "external_uuid", "synced_at", "illustration", "reference", "from_registry")
-    ]
+    fields = REGISTRY_FIELDS
     new, changed, unchanged = [], [], []
     now = timezone.now()
     for uid, item in catalog.items():
@@ -139,7 +152,8 @@ def verify_page(run, previous, fetch):
     number = start // client.PAGE_SIZE + 1
     run.total = previous.total
     total, _, records = client.validate_page(fetch(number), number, 0)
-    ids = [str(normalize(row).external_uuid) for row in records]
+    checked = [normalize(row) for row in records]
+    ids = [str(r.external_uuid) for r in checked]
     if total != previous.total or ids != previous.ids[start : start + client.PAGE_SIZE]:
         raise RegistryShift("Состав страниц изменился. Повторите сверку.")
     with transaction.atomic():
@@ -147,6 +161,9 @@ def verify_page(run, previous, fetch):
             pages=1, total=total, finished=timezone.now()
         ):
             raise RegistryError("Истекло время выполнения сверки.")
+        local = Medication.objects.in_bulk(ids, field_name="external_uuid")
+        if any(changed_record(local.get(item.external_uuid), item) for item in checked):
+            raise RegistryShift("Изменились сведения реестра. Повторите сверку.")
         previous.checked += len(ids)
         previous.save(update_fields=["checked"])
     run.refresh_from_db()
@@ -182,7 +199,7 @@ def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=
             active = SyncRun.objects.filter(pk=run.pk, finished=None).update(
                 pages=run.pages, total=run.total, error=error, finished=timezone.now()
             )
-            if active and isinstance(exc, RegistryShift):
+            if active and not run.dry_run and isinstance(exc, RegistryShift):
                 RegistryCheckpoint.objects.filter(pk=1).delete()
         raise
     return run

@@ -30,6 +30,7 @@ def record(**fields):
         "regCertNumberConcat": True,
         "product": {
             "name": "Учебный",
+            "secondaryLayoutList": [],
             "form": "капли",
             "dosage": "значение выпуска",
             "animalSpeciesList": [{"animalSpecies": {"name": "кошки"}}],
@@ -117,7 +118,12 @@ class ClientTests(SimpleTestCase):
         item = normalize(
             {
                 "uuid": str(uuid4()),
-                "product": {"name": "Другой", "purpose": "для кошек", "animalSpeciesList": []},
+                "product": {
+                    "name": "Другой",
+                    "secondaryLayoutList": [],
+                    "purpose": "для кошек",
+                    "animalSpeciesList": [],
+                },
             }
         )
         self.assertIn("Недостаточно", item.species_note("cat"))
@@ -133,6 +139,32 @@ class SyncTests(TestCase):
 
     def load(self, **options):
         return synchronize(fetch=lambda n: page(self.records, n), delay=0, **options)
+
+    def test_changed_status_on_second_pass(self):
+        def fetch(number):
+            if number == 2:
+                self.records[0]["registryStatus"]["name"] = "Отменена"
+            return page(self.records, number)
+
+        with self.assertRaises(RegistryError):
+            synchronize(fetch=fetch, delay=0)
+        self.assertFalse(Medication.objects.exists())
+
+    def test_invalid_layout_keeps_old_data(self):
+        product = self.records[0]["product"]
+        product["secondaryLayoutList"] = [{"file": {"id": str(uuid4()), "name": "a.png"}}]
+        self.load()
+        item = Medication.objects.get(external_uuid=self.records[0]["uuid"])
+        for bad in (None, {}, "a", [None], [{}], [{"file": {}}]):
+            product["secondaryLayoutList"] = bad
+            with self.assertRaises(RegistryError):
+                self.load()
+            item.refresh_from_db()
+            self.assertTrue(item.layouts)
+        product["secondaryLayoutList"] = []
+        self.load()
+        item.refresh_from_db()
+        self.assertFalse(item.layouts)
 
     def test_multiple_pages_preview_repeat_and_update(self):
         self.assertEqual(self.load(dry_run=True).created, 16)

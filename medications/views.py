@@ -198,6 +198,11 @@ def detail(request, pk):
             "section": "medications",
             "title": item.name,
             "item": item,
+            "sync_error": item.from_registry
+            and SyncRun.objects.filter(dry_run=False, finished__isnull=False)
+            .order_by("-pk")
+            .values_list("error", flat=True)
+            .first(),
             "photo": photo or leaflet_for(item),
             "is_leaflet": not photo,
             "lookup": not photo and can_lookup(item),
