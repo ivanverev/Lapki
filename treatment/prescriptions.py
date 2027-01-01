@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from medications.presentation import release_change, snapshot
 from medications.presentation import summary as medication_summary
 from pets.models import Pet
 from reminders.context import reminder_badge
@@ -87,7 +88,7 @@ def save_draft(form, slots, user):
             )
             if current.published_at or not form.matches(current):
                 return current, False
-        if not valid:
+        if not valid or not form.lock_release():
             return None, False
         if item.pk:
             form.save_edit()
@@ -97,7 +98,13 @@ def save_draft(form, slots, user):
             if not course.start_date <= item.start_date <= item.end_date <= course.end_date:
                 form.add_error(None, "Даты курса изменились. Проверьте период назначения.")
                 return None, False
-            item, saved = form.save_once(course=course)
+            item, saved = form.save_once(
+                course=course,
+                defaults={
+                    **{key: getattr(item, key) for key in form._meta.fields},
+                    "release_snapshot": item.release_snapshot,
+                },
+            )
             if not saved:
                 return item, False
         PrescriptionSlot.objects.bulk_create(
@@ -135,6 +142,9 @@ def draft(request, course_id=None, pk=None):
                     )
                 return redirect("rx", current.pk)
     selected = form.cleaned_data.get("medication") if form.is_bound else item.medication
+    release_notice = ""
+    if not form.is_bound and selected and snapshot(selected) != item.release_snapshot:
+        release_notice = release_change(item.release_snapshot, snapshot(selected))
     back = reverse("rx", args=[pk]) if pk else reverse("pet", args=[c.pet_id])
     return render(
         request,
@@ -147,6 +157,7 @@ def draft(request, course_id=None, pk=None):
             "input_zone": c.schedule_zone,
             "schedule_conflict": conflict,
             "animal_species": c.pet.species,
+            "release_notice": release_notice,
             "selected": medication_summary(selected, c.pet.species) if selected else None,
             "back": back,
             "subtitle": f"{c} · {c.start_date:%d.%m.%Y} – {c.end_date:%d.%m.%Y}",

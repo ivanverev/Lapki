@@ -41,6 +41,8 @@ PREVIEW_FIELDS = (
 )
 
 SUMMARY = (
+    "external_uuid",
+    "status",
     "from_registry",
     "name",
     "form",

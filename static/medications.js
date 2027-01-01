@@ -4,6 +4,7 @@
   const picker = document.getElementById("med-picker");
   const input = document.getElementById("id_medicine_name");
   const id = document.getElementById("id_medication");
+  const version = document.getElementById("id_release_version");
   const all = document.getElementById("med-all");
   const status = document.getElementById("med-status");
   const propose = document.getElementById("med-propose");
@@ -23,6 +24,7 @@
 
   function manual() {
     id.value = "";
+    version.value = "";
     input.readOnly = false;
     choice.hidden = true;
     if (all) all.disabled = false;
@@ -31,6 +33,8 @@
   function select(item) {
     resetResults();
     id.value = item.id;
+    version.value = item.version;
+    choice.querySelector("[role=alert]")?.remove();
     input.value = item.name;
     choice.querySelector("a").href = item.url;
     choice.querySelector("div").textContent = item.info;

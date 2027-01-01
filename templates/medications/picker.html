@@ -11,9 +11,10 @@
   <div id="med-choice" class="notice" {% if not selected %}hidden{% endif %}>
     <a target="_blank" rel="noopener" {% if selected %}href="{{ selected.url }}"{% endif %}>Карточка препарата ↗</a>
     <div>{{ selected.info }}</div>
+    {% if release_notice %}<p class="notice skipped" role="alert">{{ release_notice }}</p>{% endif %}
     <small>{{ selected.note }}</small>
     <div class="med-warning">{{ selected.warning }}</div>
-    <button type="button" class="mt-2">Ввести вручную</button>
+    <button type="button" class="mt-2">Изменить выбор или ввести вручную</button>
   </div>
 </div>
-<script defer src="{% static 'medications.js' %}?v=releases"></script>
+<script defer src="{% static 'medications.js' %}?v=versioned"></script>

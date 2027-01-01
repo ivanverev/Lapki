@@ -129,6 +129,7 @@
       <article class="rx-note">
         <strong>{{ r }} · {{ r.dose_text }}</strong> · {{ r.course.title }} · {{ r.start_date|date:"d.m.Y" }} – {{ r.end_date|date:"d.m.Y" }}{% if r.closed_at %} · Закрыто {{ r.closed_at|date:"d.m.Y H:i" }}{{ r.closed_at|offset_hint }}{% endif %}
         <div class="multiline">{{ r.directions }}</div>
+        {% if r.saved_release %}<small>Выбранный выпуск · {{ r.saved_release }}</small>{% endif %}
         <small>График · {{ r.course.schedule_zone|zone_name }} · {% for day,hour in r.times %}{{ day }} {{ hour|time:"H:i" }}{% if not forloop.last %}, {% endif %}{% endfor %}</small>
       </article>
     {% empty %}

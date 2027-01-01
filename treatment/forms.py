@@ -8,6 +8,7 @@ from django.db.models import Count, Max, Min
 from django.utils import timezone
 
 from medications.models import Medication
+from medications.presentation import RELEASE_SIGNER, release_change, snapshot
 from pets.forms import LocalDateTimeField, SaveOnceForm, datetime_input, validate_recorded_time
 from pets.models import Pet
 from pets.zones import ZoneField
@@ -132,6 +133,7 @@ class PrescriptionForm(ScheduleEditForm):
     def version(rx):
         return signing.Signer(salt="treatment.draft.edit").signature(preview_version(rx))
 
+    release_version = forms.CharField(required=False, widget=forms.HiddenInput)
     medication = forms.ModelChoiceField(
         queryset=Medication.objects.all(),
         required=False,
@@ -160,6 +162,10 @@ class PrescriptionForm(ScheduleEditForm):
             self.data["schedule"] = Prescription.Schedule.WEEKLY
         if self.instance.pk:
             self.initial["edit_version"] = self.version(self.instance)
+            if self.instance.release_snapshot:
+                self.initial["release_version"] = RELEASE_SIGNER.sign_object(
+                    self.instance.release_snapshot
+                )
         else:
             self.initial["schedule"] = Prescription.Schedule.DAILY
         self.fields[
@@ -176,12 +182,34 @@ class PrescriptionForm(ScheduleEditForm):
                     min=course.start_date.isoformat(), max=course.end_date.isoformat()
                 )
 
+    def lock_release(self):
+        item = self.cleaned_data.get("medication")
+        token = self.cleaned_data.get("release_version")
+        if not item and not token:
+            self.instance.release_snapshot = {}
+            return True
+        live = Medication.objects.select_for_update().filter(pk=item.pk).first() if item else None
+        current = snapshot(live) if live else None
+        try:
+            old = RELEASE_SIGNER.unsign_object(token)
+        except signing.BadSignature:
+            self.add_error(None, "Выберите препарат заново, чтобы проверить выпуск.")
+            return False
+        if not current or old != current:
+            self.add_error(None, release_change(old, current))
+            return False
+        self.instance.release_snapshot = current
+        self.instance.medicine_name = live.name
+        return True
+
+    def save_edit(self):
+        self.instance.save(update_fields=[*self._meta.fields, "release_snapshot"])
+        return self.instance
+
     def clean_medicine_name(self):
         name = self.cleaned_data["medicine_name"]
         item = self.cleaned_data.get("medication")
         if item:
-            if self.instance.medication_id == item.pk:
-                return self.instance.medicine_name
             return item.name
         if not name:
             raise ValidationError("Выберите препарат или укажите его название.")

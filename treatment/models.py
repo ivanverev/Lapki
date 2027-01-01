@@ -88,6 +88,21 @@ class Prescription(models.Model):
         verbose_name="Препарат из каталога",
         related_name="prescriptions",
     )
+    release_snapshot = models.JSONField(default=dict, editable=False)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.medication_id and not self.release_snapshot:
+            from medications.presentation import snapshot
+
+            self.release_snapshot = snapshot(self.medication)
+        return super().save(*args, **kwargs)
+
+    @property
+    def saved_release(self):
+        from medications.presentation import snapshot_label
+
+        return snapshot_label(self.release_snapshot) if self.release_snapshot else ""
+
     medicine_name = models.CharField("Препарат", max_length=512)
     dose_text = models.CharField(
         "Доза с единицей измерения",

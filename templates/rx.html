@@ -7,6 +7,7 @@
       <span class="badge-state">{{ rx.state }}</span>
     </header>
     <div class="panel stack">
+      {% if rx.saved_release %}<p>Выбранный выпуск · {{ rx.saved_release }}</p>{% endif %}
       {% if rx.medication_id %}
         <div>
           <a href="{% url 'medication' rx.medication_id %}">{% icon 'pill' %} Карточка препарата</a>

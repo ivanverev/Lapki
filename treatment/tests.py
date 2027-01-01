@@ -169,7 +169,13 @@ class FamilyTests(TestCase):
             external_uuid=uuid4(), name="Каталог", strength="Не доза", species=["кошки"]
         )
         url = reverse("new_rx", args=[self.c.pk])
-        data = self.draft_data(medication=item.pk, medicine_name="Подмена")
+        from medications.presentation import summary
+
+        data = self.draft_data(
+            medication=item.pk,
+            release_version=summary(item, "cat")["version"],
+            medicine_name="Подмена",
+        )
         for user in (self.other, self.family):
             self.client.force_login(user)
             self.assertEqual(self.client.post(url, data).status_code, 404)
@@ -186,9 +192,11 @@ class FamilyTests(TestCase):
         data["slots-INITIAL_FORMS"] = 1
         edit = reverse("edit_rx", args=[rx.pk])
         data["edit_version"] = self.edit_version(edit)
+        self.assertContains(self.client.post(edit, data), "Карточка изменилась")
+        data["release_version"] = summary(item, "cat")["version"]
         self.assertEqual(self.client.post(edit, data).status_code, 302)
         rx.refresh_from_db()
-        self.assertEqual(rx.medicine_name, "Каталог")
+        self.assertEqual(rx.medicine_name, "Новое название")
         self.assertEqual(rx.dose_text, data["dose_text"])
         pet_url = reverse("pet", args=[self.pet.pk])
         self.client.force_login(self.family)
@@ -205,8 +213,52 @@ class FamilyTests(TestCase):
         item.delete()
         rx.refresh_from_db()
         self.assertIsNone(rx.medication_id)
-        self.assertEqual(rx.medicine_name, "Каталог")
+        self.assertEqual(rx.medicine_name, "Новое название")
         self.assertEqual(rx.intakes.count(), 8)
+
+    def test_release_changes_block_save_and_publication(self):
+        item = Medication.objects.create(
+            external_uuid=uuid4(),
+            name="Вариант",
+            strength="5 мг",
+            package="20 таблеток",
+            number="Р-5",
+        )
+        url = reverse("new_rx", args=[self.c.pk])
+
+        def choice():
+            return self.client.get(reverse("medication_search"), {"q": "Вариант"}).json()[
+                "results"
+            ][0]["version"]
+
+        data = self.draft_data(medication=item.pk, release_version=choice())
+        item.strength = "10 мг"
+        item.save()
+        response = self.client.post(url, data)
+        for label in ("5 мг", "10 мг", "20 таблеток"):
+            self.assertContains(response, label)
+        self.assertFalse(Prescription.objects.filter(medication=item).exists())
+        data["release_version"] = choice()
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        draft = Prescription.objects.get(medication=item)
+        edit = reverse("edit_rx", args=[draft.pk])
+        self.assertContains(self.client.get(edit), "20 таблеток")
+        self.assertContains(
+            self.client.post(
+                edit, {**data, "edit_version": self.edit_version(edit), "dose_text": ""}
+            ),
+            "20 таблеток",
+        )
+        version = schedule.preview_version(draft)
+        item.package = "40 таблеток"
+        item.status = "Отменена"
+        item.save()
+        self.assertContains(self.client.get(reverse("rx", args=[draft.pk])), "40 таблеток")
+        with self.assertRaisesRegex(ValidationError, "Карточка изменилась"):
+            schedule.publish(draft.pk, user=self.owner, expected_version=version)
+        self.assertFalse(draft.intakes.exists())
+        self.assertEqual(draft.release_snapshot["package"], "20 таблеток")
+        self.assertEqual(draft.dose_text, data["dose_text"])
 
     def test_pet_medication_groups_follow_dates_and_closure(self):
         self.publish()
@@ -1067,7 +1119,10 @@ class FamilyTests(TestCase):
 
     def test_delete_completed_course_keeps_catalog_entry(self):
         item = Medication.objects.create(external_uuid=uuid4(), name="Каталог")
+        from medications.presentation import snapshot
+
         self.rx.medication = item
+        self.rx.release_snapshot = snapshot(item)
         self.rx.save()
         self.publish()
         schedule.close(self.rx.pk)
@@ -1108,8 +1163,11 @@ class FamilyTests(TestCase):
 
     def test_progress_per_medicine_and_day_plan(self):
         item = Medication.objects.create(external_uuid=uuid4(), name="Пример")
+        from medications.presentation import snapshot
+
         self.rx.medication = item
-        self.rx.save(update_fields=["medication"])
+        self.rx.release_snapshot = snapshot(item)
+        self.rx.save(update_fields=["medication", "release_snapshot"])
         row = self.publish()
         schedule.mark(row.pk, self.owner, "taken", NOW)
         for name, status in [(" пример ", "skipped"), ("Другой", "planned"), ("X", "cancelled")]:

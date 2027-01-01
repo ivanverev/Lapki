@@ -33,6 +33,7 @@ def display(value):
 def schedule_text(rx):
     return (
         zone_name(rx.course.schedule_zone)
+        + ("\n" + rx.saved_release if rx.saved_release else "")
         + "\n"
         + "\n".join(f"{days} в {hour:%H:%M}" for days, hour in rx.times)
     )

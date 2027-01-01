@@ -1,3 +1,4 @@
+from django.core import signing
 from django.urls import reverse
 
 
@@ -30,12 +31,59 @@ def card_details(item):
     return fields
 
 
+RELEASE_SIGNER = signing.Signer(salt="medications.prescription")
+
+
+def snapshot(item):
+    return {
+        "id": item.pk,
+        "uuid": str(item.external_uuid),
+        "name": item.name,
+        "form": item.form,
+        "strength": item.strength,
+        "package": item.package,
+        "producer": item.producer,
+        "number": item.number,
+        "status": item.status,
+        "current": item.is_current,
+        "missing": item.missing,
+        "expires": str(item.expires or ""),
+        "prescription": item.prescription,
+        "registry": item.from_registry,
+    }
+
+
+def snapshot_label(data):
+    if not data:
+        return "Версия выпуска не сохранена"
+    values = [
+        data[k]
+        for k in ("name", "form", "strength", "package", "producer", "number", "status", "expires")
+    ]
+    values.append(
+        {
+            True: "Регистрация действует",
+            False: "Регистрация приостановлена",
+            None: "Статус не подтверждён",
+        }[data["current"]]
+    )
+    if data["missing"]:
+        values.append("Нет в реестре")
+    values.append({True: "По рецепту", False: "Без рецепта", None: ""}[data["prescription"]])
+    return " · ".join(filter(None, values))
+
+
+def release_change(old, current):
+    return f"Карточка изменилась. Выберите препарат заново. Было — {snapshot_label(old)}. Сейчас — {snapshot_label(current) if current else 'карточка удалена'}."
+
+
 def summary(item, species):
     fields = release_fields(item)
     fields.append(item.package.strip())
     fields.extend([item.producer.strip(), item.number.strip(), item.dispensing])
     return {
         "id": item.pk,
+        "version": RELEASE_SIGNER.sign_object(snapshot(item)),
         "name": item.name,
         "url": reverse("medication", args=[item.pk]),
         "info": " · ".join(filter(None, fields)),

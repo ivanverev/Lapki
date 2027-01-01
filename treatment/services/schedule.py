@@ -161,6 +161,7 @@ def preview_version(rx):
         *course_data(rx.course),
         rx.published_at.isoformat() if rx.published_at else None,
         rx.medication_id,
+        rx.release_snapshot,
         rx.medicine_name,
         rx.dose_text,
         rx.directions,
@@ -311,6 +312,12 @@ def validate_planned_time(rx, at):
 
 
 def publication_plan(rx, count):
+    from medications.presentation import release_change, snapshot
+
+    if rx.medication_id or rx.release_snapshot:
+        current = snapshot(rx.medication) if rx.medication_id else None
+        if current != rx.release_snapshot:
+            raise ValidationError(release_change(rx.release_snapshot, current))
     if error := publication_error(count):
         raise ValidationError(error)
     if not rx.course.start_date <= rx.start_date <= rx.end_date <= rx.course.end_date:
