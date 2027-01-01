@@ -136,10 +136,10 @@ def xlsx_file(data, stream):
         )
         weights = sheet(
             "Вес",
-            ["Дата и время", "Вес, кг"],
-            [24, 16],
+            ["Дата и время (UTC)", "Вес, кг", f"Местное время ({data.zone_label})"],
+            [24, 16, 38],
             (
-                (data.wall_clock(n.observed_at), n.weight_kg)
+                (data.chart_time(n.observed_at), n.weight_kg, data.local(n.observed_at))
                 for n in data.report["notes"]
                 if n.weight_kg is not None
             ),
@@ -177,7 +177,9 @@ def xlsx_file(data, stream):
                     "marker": {"type": "circle", "size": 6},
                 }
             )
-            chart.set_x_axis({"num_format": "dd.mm.yy hh:mm", "num_font": {"size": 9}})
+            chart.set_x_axis(
+                {"name": "Время (UTC)", "num_format": "dd.mm.yy hh:mm", "num_font": {"size": 9}}
+            )
             chart.set_title({"name": "Вес, кг"})
             chart.set_legend({"none": True})
             charts.insert_chart("B19", chart)

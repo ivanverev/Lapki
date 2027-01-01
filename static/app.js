@@ -187,6 +187,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const el = document.getElementById(id);
     const bars = id === "statuses";
     const palette = () => chartPalette(traces, document.documentElement.dataset.bsTheme === "dark");
+    // Plot positions use UTC. Label selected observations in the report's time zone.
+    const ticks = [];
+    if (!bars) {
+      const { x, customdata } = traces[0];
+      const first = Date.parse(x[0]);
+      const span = Date.parse(x.at(-1)) - first;
+      x.forEach((value, i) => {
+        const position = span ? (Date.parse(value) - first) / span : 0;
+        if (ticks.length && (position - ticks.at(-1).position < .14 ||
+            (i < x.length - 1 && position > .86))) return;
+        ticks.push({ position, value, label: customdata[i].replaceAll(" ", "<br>") });
+      });
+    }
     const layout = colors => ({
       paper_bgcolor: "transparent",
       plot_bgcolor: "transparent",
@@ -212,7 +225,12 @@ document.addEventListener("DOMContentLoaded", () => {
       xaxis: {
         type: "date",
         tickformat: "%d.%m",
-        ...(traces[0].x.length <= 5 ? {
+        ...(!bars ? {
+          tickmode: "array",
+          tickvals: ticks.map(t => t.value),
+          ticktext: ticks.map(t => t.label),
+          tickangle: "auto"
+        } : traces[0].x.length <= 5 ? {
           tickmode: "array",
           tickvals: traces[0].x
         } : {

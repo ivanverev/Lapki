@@ -79,12 +79,25 @@ def plot(series, bars):
         for x, pos in points:
             draw.ellipse((x - 6, pos - 6, x + 6, pos + 6), fill=COLORS[0])
 
-    fmt = "%d.%m.%y" if bars or dates[0].date() != dates[-1].date() else "%H:%M"
+    if bars:
+        labels = [at.strftime("%d.%m.%y") for at in dates]
+    else:
+        labels = series[0]["customdata"]
+        if labels[0][:10] == labels[-1][:10]:
+            labels = [label[11:] for label in labels]
+        else:
+            labels = [label[:5] + label[10:] for label in labels]
+    # Put the offset on a separate line so both occurrences of a folded hour fit.
     last = -200
-    for i, x in enumerate(xs):
-        if x - last >= 170 and (i == len(xs) - 1 or xs[-1] - x >= 170):
-            draw.text((x, 314), dates[i].strftime(fmt), anchor="mt", fill=INK, font=font)
-            last = x
+    gap = 166 if bars else 150
+    for i, (x, label) in enumerate(zip(xs, labels)):
+        if x - last < gap or (i < len(xs) - 1 and xs[-1] - x < gap):
+            continue
+        clock, _, offset = label.partition(" UTC")
+        draw.text((x, 298 if offset else 314), clock, anchor="mt", fill=INK, font=font)
+        if offset:
+            draw.text((x, 323), "UTC" + offset, anchor="mt", fill=INK, font=font)
+        last = x
     buf = BytesIO()
     image.save(buf, format="PNG")
     buf.seek(0)

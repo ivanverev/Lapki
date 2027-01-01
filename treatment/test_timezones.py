@@ -14,7 +14,9 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
+from PIL import ImageDraw
 
+from pets.charts import weight_chart
 from pets.forms import ObservationForm
 from pets.models import Pet, PetAccess, TimePreference
 from pets.zones import LEGACY_ZONE, ZONE_CHOICES, ZoneForm, zone_name
@@ -182,6 +184,60 @@ class PersonalTimeTests(TestCase):
                 self.assertIn("Москва", text)
                 self.assertIn("22:05", text)
                 self.assertIn("22:08", text)
+
+    def test_weight_fold_uses_utc_coordinates_and_local_labels(self):
+        day = date(2026, 10, 25)
+        times = [
+            datetime(2026, 10, 25, h, m, tzinfo=UTC)
+            for h, m in [(0, 10), (0, 50), (1, 10), (2, 30)]
+        ]
+        for i, at in enumerate(times):
+            self.pet.observations.create(author=self.member, observed_at=at, weight_kg=4 + i / 10)
+        query = {"start_date": day, "end_date": day, "report_zone": BERLIN}
+        labels = ["02:10 UTC+0200", "02:50 UTC+0200", "02:10 UTC+0100"]
+        for view in ("report", "print_report"):
+            page = self.client.get(reverse(view, args=[self.pet.pk]), query)
+            trace = page.context["charts"]["weight"][0]
+            self.assertEqual(list(map(datetime.fromisoformat, trace["x"])), times)
+            self.assertEqual([x[11:] for x in trace["customdata"][:3]], labels)
+            for label in labels:
+                self.assertContains(page, label)
+
+        def download(ext):
+            response = self.client.get(reverse("export_report", args=[self.pet.pk, ext]), query)
+            return BytesIO(b"".join(response.streaming_content))
+
+        with ZipFile(download("xlsx")) as book:
+            rows = list(read_sheet(book, 7))
+            xs = [float(row["A"]) for row in rows]
+            self.assertTrue(all(b > a for a, b in pairwise(xs)))
+            self.assertAlmostEqual((xs[2] - xs[1]) * 1440, 20)
+            self.assertEqual([row["C"][11:] for row in rows[:3]], labels)
+            self.assertIn(b"UTC", book.read("xl/charts/chart1.xml"))
+        for ext in ("pdf", "docx"):
+            with patch.object(
+                ImageDraw.ImageDraw, "text", autospec=True, side_effect=ImageDraw.ImageDraw.text
+            ) as draw:
+                self.assertTrue(download(ext).getvalue())
+                printed = [c.args[2] for c in draw.call_args_list]
+                self.assertEqual(printed.count("02:10"), 2)
+                self.assertIn("UTC+0200", printed)
+                self.assertIn("UTC+0100", printed)
+
+    def test_weight_elapsed_minutes_across_spring_gap_and_normal_day(self):
+        with timezone.override(BERLIN):
+            for day in (28, 29):
+                start = datetime(2026, 3, day, 0, 50, tzinfo=UTC)
+                notes = [
+                    self.pet.observations.create(
+                        author=self.member, observed_at=start + timedelta(minutes=i), weight_kg=4
+                    )
+                    for i in (0, 20)
+                ]
+                trace = weight_chart(notes)["weight"][0]
+                a, b = map(datetime.fromisoformat, trace["x"])
+                self.assertEqual(b - a, timedelta(minutes=20))
+                self.assertTrue(trace["customdata"][1].endswith("03:10" if day == 29 else "02:10"))
 
     def test_russian_labels_and_saved_alias(self):
         for key, label in ZONE_CHOICES:

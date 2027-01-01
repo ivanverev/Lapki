@@ -1,7 +1,7 @@
-"""Present the site's report as typed tables. All times are local wall times."""
+"""Present the site's report as typed tables. Observation tables use local time. Weight chart coordinates use UTC."""
 
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -57,9 +57,10 @@ class Tables:
     def local(self, value):
         return local(value, self.zone)
 
-    def wall_clock(self, value):
-        # The Excel scatter chart needs numeric dates even during the folded hour.
-        return timezone.localtime(value, self.zone).replace(tzinfo=None)
+    @staticmethod
+    def chart_time(value):
+        # Excel stores numeric dates without an offset.
+        return value.astimezone(UTC).replace(tzinfo=None)
 
     def course_state(self, course):
         return course.period_state_on(timezone.localdate(self.report["as_of"], course.zone))

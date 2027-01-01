@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from django.utils import timezone
 
 from .zones import offset_hint
@@ -6,9 +8,10 @@ from .zones import offset_hint
 def weight_chart(notes):
     points = [
         (
-            timezone.localtime(n.observed_at).strftime("%Y-%m-%dT%H:%M:%S"),
+            n.observed_at.astimezone(UTC).isoformat(),
             float(n.weight_kg),
-            offset_hint(n.observed_at),
+            timezone.localtime(n.observed_at).strftime("%d.%m.%Y %H:%M")
+            + offset_hint(n.observed_at),
         )
         for n in notes
         if n.weight_kg is not None
@@ -26,7 +29,7 @@ def weight_chart(notes):
                 "line": {"width": 3},
                 "marker": {"size": 9},
                 "customdata": [p[2] for p in points],
-                "hovertemplate": "%{x|%d.%m %H:%M}%{customdata} · %{y} кг<extra></extra>",
+                "hovertemplate": "%{customdata} · %{y} кг<extra></extra>",
             }
         ]
     }
