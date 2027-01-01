@@ -3,6 +3,7 @@ from html import escape, unescape
 from django.utils import timezone
 
 from pets.zones import offset_hint, zone_name
+from treatment.services.schedule import recorded_time_error
 
 from . import telegram
 
@@ -303,8 +304,13 @@ def mark_error(row, reason):
     return text, appointment_links(row)
 
 
+CHECK_TIME = "Проверить время · Исправьте на сайте"
+
+
 def receipt(row):
-    if row.status == "taken":
+    if recorded_time_error(row, timezone.now()):
+        result = CHECK_TIME
+    elif row.status == "taken":
         result = f"✅ Выполнен · {timezone.localtime(row.actual_at):%d.%m, %H:%M}{offset_hint(row.actual_at)}"
     elif row.status == "skipped":
         result = "Пропущен"
@@ -331,7 +337,7 @@ def today(rows, day, as_of):
     length = visible_length(lines[0])
     for row in rows:
         rx = row.prescription
-        label = row.label_at(as_of)
+        label = CHECK_TIME if recorded_time_error(row, as_of) else row.label_at(as_of)
         if rx.closed_at:
             label += " · Назначение закрыто"
         line = (

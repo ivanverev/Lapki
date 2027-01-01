@@ -14,6 +14,19 @@ from .tests import AT, DAY, SETTINGS, ReminderTestCase
 
 
 class DiagnosticsTests(ReminderTestCase):
+    def test_morning_marks_after_save_require_review(self):
+        account = self.connect()
+        self.row.status = "taken"
+        self.row.actual_at = AT
+        self.row.marked_by = self.owner
+        self.row.marked_at = AT - timedelta(seconds=1)
+        self.row.save()
+        job = Digest(account=account, day=DAY, kind="morning", due_at=AT)
+        text = digests.content(job, AT)[0]
+        self.assertIn("Проверить время", text)
+        self.assertNotIn("Выполнен", text)
+        self.api.assert_not_called()
+
     def test_first_pass_idle_and_stale_scheduler(self):
         self.connect()
         self.clock.return_value -= timedelta(minutes=10)

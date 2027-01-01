@@ -1268,6 +1268,26 @@ class BotTests(ReminderTestCase):
         self.assertIn(reverse("intake", args=[self.row.pk]), str(reply["reply_markup"]))
         self.assertNotIn("confirm_taken", str(reply["reply_markup"]))
 
+    def test_today_and_receipt_reject_impossible_mark(self):
+        account = self.connect()
+        for actual in (AT + timedelta(seconds=2), AT - timedelta(days=2)):
+            self.pet.birth_date = DAY - timedelta(days=1)
+            self.pet.save()
+            self.row.status = "taken"
+            self.row.actual_at = actual
+            self.row.marked_by = self.owner
+            self.row.marked_at = AT
+            self.row.save()
+            for text in (bot.today(account)[0], messages.receipt(self.row)[0]):
+                self.assertIn("Проверить время", text)
+                self.assertNotIn("Выполнен", text)
+        self.assertIn("owner", messages.receipt(self.row)[0])
+        schedule.correct_mark(
+            self.row.pk, self.owner, revision=0, status="taken", actual_at=AT, reason="Ошибка"
+        )
+        self.assertIn("Выполнен", bot.today(account)[0])
+        self.assertFalse(Reminder.objects.exists())
+
     def test_today_limits_long_schedule_without_per_intake_queries(self):
         self.connect(family=True)
         Intake.objects.bulk_create(
