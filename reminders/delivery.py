@@ -327,8 +327,16 @@ def record_sent(claimed, item, message_id, sent_at):
             intake__revision__gt=0,
         ).update(**receipt)
         return
+    item = detailed().select_for_update().get(pk=item.pk)
     account = item.subscription.account
-    if item.repeat or not account.auto_repeat:
+    if (
+        item.repeat
+        or not account.auto_repeat
+        or account.blocked
+        or not has_access(item)
+        or not current_recipient(item)
+        or not actionable(item.intake, sent_at)
+    ):
         return
     at = sent_at + timedelta(minutes=account.repeat_minutes)
     if at < item.intake.planned_at + BUTTON_TTL:
@@ -344,6 +352,27 @@ def record_sent(claimed, item, message_id, sent_at):
                 "next_try": at,
             },
         )
+
+
+def edit_card(pk, chat_id, message_id, content, status, revision, *, finish, lease=None):
+    """Repair late writes even when a faster worker already finished the latest edit."""
+    card = Reminder.objects.filter(
+        pk=pk, message_id=message_id, subscription__account__chat_id=chat_id
+    )
+    version = Q(intake__revision=revision, intake__status=status)
+    current = card.filter(version, state=Reminder.State.SENT)
+    if lease is not None:
+        current = current.filter(next_try=lease)
+    live = detailed().filter(pk__in=current.values("pk")).first()
+    if not live or not has_access(live) or live.subscription.account.blocked:
+        return
+    try:
+        telegram.edit(chat_id, message_id, *content)
+    finally:
+        # Even a timeout can follow a successful edit at Telegram.
+        card.exclude(version).update(state=Reminder.State.SENT, next_try=timezone.now(), attempts=0)
+    if finish:
+        current.update(state=Reminder.State.FINISHED)
 
 
 def deliver(pk):
@@ -380,10 +409,16 @@ def deliver(pk):
         else:
             with timezone.override(account.zone):
                 receipt = messages.receipt(item.intake)
-            telegram.edit(account.chat_id, item.message_id, *receipt)
-            claimed.filter(
-                intake__revision=item.intake.revision, intake__status=item.intake.status
-            ).update(state=Reminder.State.FINISHED)
+            edit_card(
+                item.pk,
+                account.chat_id,
+                item.message_id,
+                receipt,
+                item.intake.status,
+                item.intake.revision,
+                finish=True,
+                lease=item.next_try,
+            )
     except telegram.TelegramError as error:
         sending = item.state == Reminder.State.PENDING
         logger.warning("Telegram reminder %s: %s failed", pk, "send" if sending else "edit")

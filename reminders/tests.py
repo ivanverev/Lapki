@@ -697,6 +697,47 @@ class FamilyAlertTests(ReminderTestCase):
 
 
 class DeliveryTests(ReminderTestCase):
+    def test_repeat_uses_settings_at_acceptance(self):
+        account = self.connect()
+
+        def accept(*args, **kwargs):
+            accounts.set_repeat(account, 60, True)
+            return {"message_id": 88}
+
+        self.api.side_effect = accept
+        delivery.dispatch()
+        repeat = Reminder.objects.get(automatic=True)
+        self.assertEqual(repeat.due_at, AT + timedelta(minutes=60))
+        accounts.set_repeat(account, 10, True)
+        repeat.refresh_from_db()
+        self.assertEqual(repeat.due_at, AT + timedelta(minutes=60))
+
+    def test_slow_edit_requeues_latest_after_faster_worker(self):
+        item = self.send()
+        schedule.mark(self.row.pk, self.owner, "skipped")
+        texts = []
+
+        def delayed(chat, message, text, buttons):
+            if not texts:
+                texts.append("started")
+                schedule.correct_mark(
+                    self.row.pk,
+                    self.owner,
+                    revision=0,
+                    status="taken",
+                    actual_at=AT,
+                    reason="Исправление",
+                )
+                delivery.deliver(item.pk)
+            texts.append(text)
+
+        with patch.object(telegram, "edit", side_effect=delayed):
+            delivery.deliver(item.pk)
+            self.assertIn("Пропущен", texts[-1])
+            delivery.dispatch()
+            self.assertIn("Выполнен", texts[-1])
+        self.assertEqual(len(self.received()), 1)
+
     def test_idle_poll_only_reads_queue_between_maintenance_runs(self):
         self.send()
         self.clock.return_value += timedelta(seconds=10)

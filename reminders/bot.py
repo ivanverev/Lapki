@@ -340,14 +340,18 @@ def handle_update(update):
                 if reply.send:
                     telegram.send(chat_id, *reply.send)
                 if reply.edit:
-                    telegram.edit(chat_id, message_id, *reply.edit)
-                    if reply.finished_id:
-                        # A newer correction may have queued another edit during the API call.
-                        Reminder.objects.filter(
-                            pk=reply.finished_id,
-                            intake__revision=reply.revision,
-                            intake__status=reply.status,
-                        ).update(state=Reminder.State.FINISHED)
+                    if data.startswith("nav:"):
+                        telegram.edit(chat_id, message_id, *reply.edit)
+                    else:
+                        delivery.edit_card(
+                            int(data.partition(":")[0]),
+                            chat_id,
+                            message_id,
+                            reply.edit,
+                            reply.status or Intake.Status.PLANNED,
+                            reply.revision,
+                            finish=bool(reply.finished_id),
+                        )
         else:
             telegram.send(chat_id, text, buttons)
     except telegram.TelegramError as error:
