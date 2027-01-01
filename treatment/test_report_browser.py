@@ -88,6 +88,50 @@ class ReportBrowserTests(StaticLiveServerTestCase):
                     "**#day-" + str(t.astimezone(ZoneInfo(zone)).date()), timeout=2500
                 )
 
+    def test_history_after_account_switch_and_revocation(self):
+        from django.test import Client
+
+        member = get_user_model().objects.create_user("family")
+        stranger = get_user_model().objects.create_user("stranger")
+        access = self.pet.access.create(user=member)
+        key = settings.SESSION_COOKIE_NAME
+        cookies = []
+        for user in (self.pet.owner, member, stranger):
+            client = Client()
+            client.force_login(user)
+            cookies.append(
+                {"name": key, "value": client.cookies[key].value, "url": self.live_server_url}
+            )
+        url = self.live_server_url + reverse("pet", args=[self.pet.pk])
+        revoke = reverse("revoke", args=[self.pet.pk, access.pk])
+        with (
+            sync_playwright() as pw,
+            pw.chromium.launch(
+                channel=os.getenv("PLAYWRIGHT_CHROMIUM_CHANNEL"),
+                ignore_default_args=["--disable-back-forward-cache"],
+            ) as browser,
+        ):
+            owner = browser.new_context()
+            owner.add_cookies([cookies[0]])
+            admin = owner.new_page()
+            admin.goto(url)
+            for switch in (True, False):
+                context = browser.new_context(viewport={"width": 390, "height": 844})
+                context.add_cookies([cookies[1]])
+                page = context.new_page()
+                page.goto(url)
+                expect(page.locator("h1")).to_contain_text("Луна")
+                page.goto(self.live_server_url + reverse("pets"))
+                if switch:
+                    context.add_cookies([cookies[2]])
+                else:
+                    with admin.expect_navigation():
+                        admin.locator(f'form[action="{revoke}"]').evaluate("f=>f.submit()")
+                page.go_back()
+                expect(page.locator("body")).not_to_contain_text("Луна")
+                self.assertEqual(context.request.get(url).status, 404)
+                context.close()
+
     def test_private_back_and_failed_replacement(self):
         from io import BytesIO
 
