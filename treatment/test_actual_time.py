@@ -232,6 +232,26 @@ class ActualTimeTests(TestCase):
         self.row.marked_at = NOW
         self.row.save()
 
+    def test_same_minute_correction_preserves_seconds_in_history(self):
+        old = NOW + timedelta(seconds=30)
+        self.legacy_mark(old)
+        self.assertTrue(
+            schedule.correct_mark(
+                self.row.pk, self.owner, revision=0, status="taken", actual_at=NOW, reason="Секунды"
+            )
+        )
+        self.assertEqual(IntakeCorrection.objects.get().previous_actual_at, old)
+        self.assertEqual(build_report(self.pet, DAY, DAY)["percent"], 100)
+        with self.assertRaises(ValidationError):
+            schedule.correct_mark(
+                self.row.pk,
+                self.owner,
+                revision=1,
+                status="taken",
+                actual_at=NOW,
+                reason="Без изменений",
+            )
+
     def test_existing_impossible_time_stays_visible_but_never_counts(self):
         actual = schedule.midnight(date(2020, 3, 1))
         self.legacy_mark(actual)

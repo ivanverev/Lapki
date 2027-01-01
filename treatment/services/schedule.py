@@ -449,10 +449,14 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
         return False
     validate_mark(row, user, status, actual_at, now, confirmation)
     # Telegram keeps seconds, while the website displays and accepts whole minutes.
-    if row.status == status and (
-        not actual_at
-        or row.actual_at.replace(second=0, microsecond=0)
-        == actual_at.replace(second=0, microsecond=0)
+    if (
+        row.status == status
+        and not recorded_time_error(row, now)
+        and (
+            not actual_at
+            or row.actual_at.replace(second=0, microsecond=0)
+            == actual_at.replace(second=0, microsecond=0)
+        )
     ):
         raise ValidationError("Измените результат или фактическое время приёма.")
 
