@@ -297,11 +297,35 @@
     }
   }
 
+  // Only an explicit click starts the second pass. A later visit can resume
+  // without paging through all local cards first.
+  let verifying = false, verificationTimer;
+  function setVerification(active, delay = 2000) {
+    clearTimeout(verificationTimer);
+    const button = list.querySelector("[data-verify]");
+    verifying = Boolean(active && button && csrf);
+    if (!button) return;
+    button.hidden = !csrf;
+    button.textContent = verifying ? "Приостановить сверку" : "Продолжить сверку";
+    if (!list.dataset.next) more.textContent = button.textContent;
+    if (verifying && !document.hidden && !controller) {
+      verificationTimer = setTimeout(() => load(Number(list.dataset.page), true), delay);
+    }
+  }
+
+  output.addEventListener("click", event => {
+    if (event.target.closest("[data-verify]")) setVerification(!verifying, 0);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (verifying) setVerification(true);
+  });
+
   function ready(added = true) {
     const remote = !list.dataset.next && !!list.dataset.extend;
     const hasNext = !!list.dataset.next || remote;
     more.textContent = remote && list.dataset.checking ? "Продолжить сверку" : remote ? "Загрузить ещё из «Галена»" : "Загрузить ещё";
     more.hidden = !hasNext;
+    setVerification(verifying);
     status.textContent = !hasNext && seen.size ? "Все препараты загружены" : "";
     if (restore) {
       const row = list.querySelector('[data-id="' + restore.id + '"]');
@@ -326,7 +350,7 @@
     // A sparse filter must not start a scan of the entire registry.
     if (list.dataset.start && csrf) load(1, true);
     else if (list.dataset.next) observer?.observe(more);
-    else if (remote && added && seen.size && more.getBoundingClientRect().top > innerHeight) {
+    else if (remote && !list.dataset.checking && added && seen.size && more.getBoundingClientRect().top > innerHeight) {
       registryObserver?.observe(more);
     }
   }
@@ -335,9 +359,10 @@
     if (controller) return;
     observer?.disconnect();
     registryObserver?.disconnect();
+    clearTimeout(verificationTimer);
     more.hidden = error.hidden = true;
     output.setAttribute("aria-busy", "true");
-    status.textContent = remote ? "Загружаем препараты из «Галена»…"
+    status.textContent = remote && list.dataset.checking ? "Сверяем каталог с «Галеном»…" : remote ? "Загружаем препараты из «Галена»…"
       : page > 1 ? "Загружаем препараты…" : "Идёт поиск…";
     const url = query();
     if (page > 1) url.searchParams.set("page", page);
@@ -394,6 +419,7 @@
       showCount(list.dataset.count);
     } catch {
       if (signal.aborted) return;
+      setVerification(false);
       pendingOptions(false);
       status.textContent = "";
       error.hidden = false;
@@ -424,6 +450,7 @@
   }
 
   function update(delay = 0) {
+    setVerification(false);
     clearTimeout(timer);
     controller?.abort();
     observer?.disconnect();
@@ -446,7 +473,10 @@
     else load(1);
   }
 
-  more.onclick = loadMore;
+  more.onclick = () => {
+    if (list.dataset.checking && !list.dataset.next) setVerification(!verifying, 0);
+    else loadMore();
+  };
   search.addEventListener("input", () => update(search.value ? 220 : 0));
   filters.addEventListener("change", () => update());
   form.addEventListener("submit", event => {

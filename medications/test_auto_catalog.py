@@ -59,7 +59,7 @@ class AutomaticCatalogTests(TestCase):
         final = self.client.post(self.endpoint(3) + "?page=3")
         self.assertContains(final, 'class="med-card"', count=2)
         self.assertContains(final, "А16")
-        self.assertContains(final, "Продолжите сверку")
+        self.assertContains(final, "Продолжить сверку")
         for step in (4, 5, 6):
             final = self.client.post(self.endpoint(step))
         self.assertNotContains(final, "data-extend=")

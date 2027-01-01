@@ -15,7 +15,10 @@ from django.utils import timezone
 from pets.models import Pet
 
 from .models import Medication
+from .sync import registry_progress, synchronize
 from .test_catalog import image
+from .tests import page as registry_page
+from .tests import record
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -64,6 +67,34 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             is_current=True,
             **fields,
         )
+
+    @override_settings(MEDICATION_AUTO_CATALOG=True)
+    def test_explicit_verification_resumes_and_preserves_tiles(self):
+        rows = [record(name=f"Пример {n}") for n in range(31)]
+
+        def fetch(n, **kwargs):
+            return registry_page(rows, n)
+
+        synchronize(max_pages=3, delay=0, fetch=fetch)
+        with (
+            patch("medications.client.fetch", side_effect=fetch) as source,
+            self.browser_page() as page,
+        ):
+            page.goto(self.catalog)
+            button = page.locator("[data-verify]")
+            expect(button).to_be_visible()
+            source.assert_not_called()
+            button.click()
+            expect(page.locator("#med-list .med-sync")).to_contain_text("Сверено 15 из 31")
+            button.click()
+            expect(button).to_have_text("Продолжить сверку")
+            page.reload()
+            expect(page.locator("#med-list .med-sync")).to_contain_text("Сверено 15 из 31")
+            button.click()
+            expect(button).to_have_count(0, timeout=10000)
+            self.assertEqual([c.args[0] for c in source.call_args_list], [1, 2, 3])
+            self.assertEqual(page.locator(".med-card").count(), 15)
+        self.assertIsNone(registry_progress()["next"])
 
     def test_long_release_lists_keep_the_grid_compact(self):
         doses = "; ".join(f"{n},75 мг" for n in range(1, 151))

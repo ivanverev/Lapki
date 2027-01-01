@@ -5,7 +5,9 @@
          {% endif %}
          data-page="{{ page.number }}" data-next="{% if page.has_next %}{{ page.next_page_number }}{% endif %}">
   {% if registry.checking %}
-    <p class="med-sync" role="status">Полнота каталога не подтверждена. Сверено {{ registry.checked }} из {{ registry.total }} записей. Продолжите сверку.</p>
+    <p class="med-sync" role="status">Полнота каталога не подтверждена. Сверено {{ registry.checked }} из {{ registry.total }} записей.
+      <button type="button" class="plain" data-verify hidden>Продолжить сверку</button>
+    </p>
   {% elif registry.next and registry.total %}
     <p class="med-sync" role="status">В каталоге {{ registry.count }} из {{ registry.total }} записей «Галена». Поиск по загруженным препаратам.</p>
   {% endif %}
