@@ -134,6 +134,15 @@ class ReleaseTests(TestCase):
         )
         self.assertEqual(other_releases(item), [gel])
 
+    def test_same_form_and_strength_keep_distinct_registrations_and_packages(self):
+        item = self.card("Пример", "гель", "5%", number="Р-1", package="10 г")
+        second = self.card("Пример", "гель", "5%", number="Р-2", package="10 г")
+        third = self.card("Пример", "гель", "5%", number="Р-1", package="20 г")
+        response = self.client.get(reverse("medication", args=[item.pk]))
+        self.assertCountEqual(response.context["variants"], [second, third])
+        self.assertContains(response, "Рег. номер Р-2")
+        self.assertContains(response, "20 г")
+
     def test_strengths_in_titles_and_registration_warnings(self):
         item = self.card("Пример® 5% раствор для инъекций", "раствор для инъекций")
         other = self.card("Пример 10%", "раствор для инъекций", is_current=False)

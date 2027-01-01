@@ -22,7 +22,10 @@
     const figure = document.createElement("figure");
     figure.className = "med-package";
     img.alt = photo.caption + " — " + document.querySelector(".med-detail h1").textContent;
-    img.onerror = () => figure.remove();
+    figure.hidden = true;
+    img.onerror = () => {
+      figure.remove();
+    };
     const caption = document.createElement("figcaption");
     if (photo.source) {
       const link = document.createElement("a");
@@ -37,13 +40,11 @@
     caption.append(note);
     figure.append(img, caption);
     const leaflet = frame.parentElement.querySelector("[data-leaflet]");
-    if (leaflet) {
-      figure.hidden = true;
-      img.onload = () => {
-        leaflet.remove();
-        figure.hidden = false;
-      };
-    }
+    img.onload = () => {
+      if (!figure.isConnected) return;
+      leaflet?.remove();
+      figure.hidden = false;
+    };
     frame.replaceWith(figure);
     img.src = photo.url;
   }

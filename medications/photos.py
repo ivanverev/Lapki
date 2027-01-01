@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 IDENTITY = ("name", "producer", "form", "strength", "package", "number")
 KINDS = {
     "pack": "Пример упаковки",
-    "archive": "Архивная упаковка",
+    "archive": "Архивное изображение",
     "label": "Этикетка",
     "variant": "Другая фасовка",
     "foreign": "Зарубежная упаковка",

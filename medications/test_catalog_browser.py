@@ -130,7 +130,11 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             self.check_caption(page, item)
 
     def check_caption(self, page, item):
-        photo = {"url": "/package.png", "caption": "Другая фасовка"}
+        photo = {
+            "url": "/package.png",
+            "caption": "Другая фасовка",
+            "source": "https://example.org/pack",
+        }
         page.route("**/lookup/", lambda route: route.fulfill(json={"photo": photo}))
         page.route("**/*.png", lambda r: r.fulfill(body=image(), content_type="image/png"))
         page.route("**/package.png", lambda route: route.abort(), times=1)
@@ -151,6 +155,7 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             page.goto(self.live_server_url + reverse("medication", args=[item.pk]))
             expect(page.locator("[data-leaflet]")).to_have_count(0)
             expect(page.locator("figcaption")).to_contain_text(photo["caption"])
+            expect(page.locator("figcaption a")).to_have_attribute("href", photo["source"])
             expect(page.locator(".med-package img")).to_have_attribute(
                 "alt", f"{photo['caption']} — {item.name}"
             )

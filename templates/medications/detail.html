@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load static tz %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=tiles1">
-  {% if photo or lookup %}<script defer src="{% static 'catalog.js' %}?v=tiles1"></script>{% endif %}
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=sources">
+  {% if photo or lookup %}<script defer src="{% static 'catalog.js' %}?v=sources"></script>{% endif %}
 {% endblock %}
 {% block content %}
   <div class="med-detail">
@@ -80,6 +80,8 @@
                 <span>
                   <strong>{{ variant.name }}</strong>
                   {% if variant.release_label %}<small>{{ variant.release_label }}</small>{% endif %}
+                  {% if variant.number %}<small>Рег. номер {{ variant.number }}</small>{% endif %}
+                  {% if variant.package %}<small>{{ variant.package }}</small>{% endif %}
                   {% if variant.warning %}<small class="med-warning">{{ variant.warning }}</small>{% endif %}
                 </span>
                 {% icon 'chevron-right' %}

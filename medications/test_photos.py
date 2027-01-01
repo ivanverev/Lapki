@@ -198,7 +198,7 @@ class MedicationPhotoTests(TestCase):
         self.prepare("archive")
         self.run_import("--missing-only")
         detail = self.client.get(self.detail)
-        self.assertContains(detail, "Архивная упаковка")
+        self.assertContains(detail, "Архивное изображение")
         self.assertContains(detail, f'href="{self.source}"')
 
     def test_missing_only_does_not_override_concurrent_updates(self):

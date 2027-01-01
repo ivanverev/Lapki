@@ -80,7 +80,7 @@ def other_releases(item):
     if not word:
         return []
     makers, ingredients = producers(item), substances(item)
-    current = release_key(item)
+    current = (release_key(item), folded(item.number), folded(item.package))
     variants = {}
     candidates = (
         Medication.objects.search(word)
@@ -90,6 +90,8 @@ def other_releases(item):
             "form",
             "strength",
             "producer",
+            "number",
+            "package",
             "substances",
             "from_registry",
             "missing",
@@ -106,8 +108,8 @@ def other_releases(item):
         other_ingredients = substances(candidate)
         if ingredients and other_ingredients and ingredients.isdisjoint(other_ingredients):
             continue
-        key = release_key(candidate)
-        if key == current or not any(key):
+        key = (release_key(candidate), folded(candidate.number), folded(candidate.package))
+        if key == current or not (any(key[0]) or key[1] or key[2]):
             continue
         if key not in variants or (variants[key].warning and not candidate.warning):
             variants[key] = candidate
@@ -115,6 +117,6 @@ def other_releases(item):
 
 
 def release_order(key):
-    form, strength = key
+    (form, strength), number, package = key
     amount = re.match(r"\d+(?:[.,]\d+)?", strength)
-    return form, float(amount[0].replace(",", ".")) if amount else 0, strength
+    return form, float(amount[0].replace(",", ".")) if amount else 0, strength, number, package
