@@ -48,6 +48,7 @@ SUMMARY = (
     "package",
     "producer",
     "number",
+    "missing",
     "is_current",
     "expires",
     "prescription",
@@ -93,7 +94,9 @@ def catalog_results(request, *, partial, extending=False):
         extending or bool(registry.get("next")) or request.headers.get("X-Catalog-Stream") == "1"
     )
     filters = Filters(request.GET)
-    items = with_release_matches(filters.results()).only(*PREVIEW_FIELDS, "is_current", "expires")
+    items = with_release_matches(filters.results()).only(
+        *PREVIEW_FIELDS, "missing", "is_current", "expires"
+    )
     # Imported names can sort before cards already rendered. Keep the current
     # stream in insertion order, including the final batch and any local pages.
     if streaming:

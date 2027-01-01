@@ -92,6 +92,7 @@ def other_releases(item):
             "producer",
             "substances",
             "from_registry",
+            "missing",
             "is_current",
             "expires",
         )

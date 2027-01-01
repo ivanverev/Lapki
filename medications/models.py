@@ -58,6 +58,7 @@ class Medication(models.Model):
     instructions = models.JSONField("Инструкции", default=list, blank=True)
     synced_at = models.DateTimeField("Синхронизация", default=timezone.now)
     updated_at = models.DateTimeField("Изменение в реестре", null=True)
+    missing = models.BooleanField("Не найден при полной сверке", default=False)
     is_current = models.BooleanField("Актуальность подтверждена", null=True)
     search_text = models.TextField(editable=False)
     species_keys = models.TextField(editable=False)
@@ -100,6 +101,8 @@ class Medication(models.Model):
     def warning(self):
         if not self.from_registry:
             return "Добавлено вне реестра. Регистрация не подтверждена."
+        if self.missing:
+            return "Не найден при последней полной сверке. Перепроверьте запись в реестре."
         if self.is_current is False:
             return "Регистрация не действует или приостановлена. Проверьте статус в реестре."
         if self.expires and self.expires < timezone.localdate():

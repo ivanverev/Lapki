@@ -48,7 +48,7 @@ def collect(run, max_pages, delay, fetch, progress):
 
 
 @transaction.atomic
-def apply_catalog(run, catalog, preview):
+def apply_catalog(run, catalog, preview, *, complete):
     if not SyncRun.objects.select_for_update().filter(pk=run.pk, finished=None).exists():
         raise RegistryError("Истекло время выполнения синхронизации.")
     existing = Medication.objects.in_bulk(catalog, field_name="external_uuid")
@@ -88,6 +88,10 @@ def apply_catalog(run, catalog, preview):
         Medication.objects.bulk_update(changed, [*fields, "synced_at"], batch_size=12)
         for start in range(0, len(unchanged), 500):
             Medication.objects.filter(pk__in=unchanged[start : start + 500]).update(synced_at=now)
+        if complete:
+            Medication.objects.filter(from_registry=True, missing=False).exclude(
+                external_uuid__in=catalog
+            ).update(missing=True, is_current=None)
     run.created, run.updated, run.unchanged = len(new), len(changed), len(unchanged)
     run.finished = now
     run.save()
@@ -96,7 +100,13 @@ def apply_catalog(run, catalog, preview):
 def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
     try:
         catalog = collect(run, max_pages, delay, fetch or client.fetch, progress)
-        apply_catalog(run, catalog, preview)
+        complete = (
+            run.registry_page is None
+            and max_pages is None
+            and len(catalog) == run.total
+            and run.total > 0
+        )
+        apply_catalog(run, catalog, preview, complete=complete)
     except (Exception, KeyboardInterrupt) as exc:
         error = str(exc) if isinstance(exc, RegistryError) else type(exc).__name__
         SyncRun.objects.filter(pk=run.pk, finished=None).update(

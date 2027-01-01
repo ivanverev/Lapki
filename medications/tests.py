@@ -151,7 +151,48 @@ class SyncTests(TestCase):
         self.records = self.records[:1]
         self.load()
         self.assertEqual(Medication.objects.count(), 16)
-        self.assertEqual(Medication.objects.filter(is_current=True).count(), 15)
+        self.assertEqual(Medication.objects.filter(missing=True).count(), 15)
+
+    def test_only_a_complete_reconciliation_flags_missing_registry_ids(self):
+        from django.utils import timezone
+
+        from pets.models import Pet
+
+        a, b, c = record(), record(), record()
+        self.records = [a, b]
+        self.load()
+        item = Medication.objects.get(external_uuid=a["uuid"])
+        local = Medication.objects.create(
+            external_uuid=uuid4(), from_registry=False, name=item.name, is_current=True
+        )
+        pet = Pet.objects.create(
+            owner=get_user_model().objects.create_user("reader"), name="Луна", species="cat"
+        )
+        day = timezone.localdate()
+        course = pet.courses.create(title="Курс", start_date=day, end_date=day)
+        rx = course.prescriptions.create(
+            medication=item, medicine_name=item.name, dose_text="1", start_date=day, end_date=day
+        )
+        self.records = [b, c]
+        self.load(dry_run=True)
+        self.load(max_pages=1)
+        item.refresh_from_db()
+        self.assertTrue(item.is_current)
+        self.load()
+        self.load()
+        item.refresh_from_db()
+        self.assertIsNone(item.is_current)
+        self.assertIn("Перепроверьте", item.warning)
+        local.refresh_from_db()
+        self.assertTrue(local.is_current)
+        self.assertEqual(Medication.objects.filter(missing=True).count(), 1)
+        rx.refresh_from_db()
+        self.assertEqual(rx.medication_id, item.pk)
+        self.records.append(a)
+        self.load()
+        item.refresh_from_db()
+        self.assertTrue(item.is_current)
+        self.assertFalse(item.warning)
 
     def test_invalid_page_and_duplicate_abort_without_changes(self):
         self.load()
