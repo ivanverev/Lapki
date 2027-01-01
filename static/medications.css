@@ -177,6 +177,7 @@ html:has(#med-drawer[open]) { overflow: hidden }
 }
 .med-visual {
   order: -1;
+  flex: none;
   overflow: hidden;
   border-radius: 11px;
   background: linear-gradient(140deg, var(--hover), var(--photo-tint));

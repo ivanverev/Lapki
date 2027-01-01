@@ -10,13 +10,24 @@ def release_fields(item):
 
 
 def card_details(item):
-    fields = release_fields(item)
+    form, strength = release_fields(item)
     number = item.number.strip()
+    # Hide a long value as a whole. A clipped decimal or unit can change the dose.
+    fields = [value for value in (form, strength) if value and len(value) <= 58]
+    omitted = len(form) > 58
     if number:
         fields.append(f"Рег. номер {number}")
     if not number or item.shared_number:
-        fields.extend([item.package.strip(), item.producer.strip()])
-    return [value for value in fields if value]
+        for value in (item.package.strip(), item.producer.strip()):
+            if len(value) > 42:
+                omitted = True
+            elif value:
+                fields.append(value)
+    if len(strength) > 58:
+        fields.append("Все дозировки… Открыть карточку")
+    elif omitted:
+        fields.append("Подробнее… Открыть карточку")
+    return fields
 
 
 def summary(item, species, *, shared_number=False):

@@ -65,6 +65,65 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             **fields,
         )
 
+    def test_long_release_lists_keep_the_grid_compact(self):
+        doses = "; ".join(f"{n},75 мг" for n in range(1, 151))
+        short = self.release("Р-100")
+        long = self.release("Р-101")
+        long.strength = doses
+        long.package = "10 мл, " * 90 + "150 мл"
+        long.is_current = False
+        long.save()
+        for i in range(15):
+            Medication.objects.create(
+                external_uuid=uuid4(), name="Янтарь", number=f"Р-{i}", strength=doses
+            )
+        with self.browser_page() as page:
+            page.goto(self.catalog)
+            tiles = page.locator(".med-card")
+            tile = page.locator(f'.med-card[data-id="{long.pk}"]')
+            neighbor = page.locator(f'.med-card[data-id="{short.pk}"]')
+            expect(tile).to_contain_text("Рег. номер Р-101")
+            expect(tile).to_contain_text("Открыть карточку")
+            expect(tile).not_to_contain_text("1,75")
+            expect(tile.locator(".med-warning")).to_be_visible()
+            page.locator("#med-more").scroll_into_view_if_needed()
+            expect(tiles).to_have_count(17)
+            expect(tiles.last).to_contain_text("Открыть карточку")
+            for theme in ("light", "dark"):
+                page.emulate_media(color_scheme=theme)
+                expect(page.locator("html")).to_have_attribute("data-bs-theme", theme)
+                for width in (1366, 1024, 800, 390, 320):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    with self.subTest(theme=theme, width=width):
+                        columns = page.locator("#med-list .med-grid").evaluate(
+                            "e => getComputedStyle(e).gridTemplateColumns.split(' ').length"
+                        )
+                        self.assertEqual(columns, 4 if width > 700 else 2)
+                        self.assertTrue(
+                            page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                        )
+                        self.assertLess(tile.bounding_box()["height"], 580)
+                        self.assertEqual(
+                            tile.bounding_box()["height"], neighbor.bounding_box()["height"]
+                        )
+                        self.assertAlmostEqual(
+                            tile.locator(".med-photo").bounding_box()["height"],
+                            neighbor.locator(".med-photo").bounding_box()["height"],
+                            delta=1,
+                        )
+                        self.assertTrue(
+                            tiles.evaluate_all("""rows => rows.every(card => {
+                            const boxes = Array.from(card.children, c => c.getBoundingClientRect()).sort((a,b)=>a.top-b.top);
+                            return card.scrollWidth <= card.clientWidth && boxes.every((b,i) => !i || b.top >= boxes[i-1].bottom);
+                        })""")
+                        )
+            page.locator(".med-search input").first.fill("Пример")
+            expect(tiles).to_have_count(2)
+            expect(tile).to_contain_text("Открыть карточку")
+            tile.click()
+            expect(page.locator("body")).to_contain_text("150,75 мг")
+            expect(page.locator("body")).to_contain_text("150 мл")
+
     def test_scrolling_filters_and_draft_keep_the_selected_release(self):
         for i in range(15):
             Medication.objects.create(
