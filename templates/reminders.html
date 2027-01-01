@@ -169,6 +169,7 @@
           {% csrf_token %}
           <input type="hidden" name="account_id" value="{{ account.pk }}">
           <input type="hidden" name="action" value="digests">
+          <input type="hidden" name="digest_version" value="{{ digest_version }}">
           <input type="hidden" name="view_zone" value="{{ request.view_zone }}">
           <h2>План и сводки</h2>
           <a href="{% url 'time_settings' %}">Изменить часовой пояс</a>

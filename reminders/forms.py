@@ -57,7 +57,7 @@ class SettingsActionForm(forms.Form):
         "test": (),
         "disconnect": (),
         "repeat": tuple(RepeatForm.base_fields),
-        "digests": (*DigestForm.base_fields, "view_zone"),
+        "digests": (*DigestForm.base_fields, "view_zone", "digest_version"),
     }
     action = forms.ChoiceField(
         choices=[(name, name) for name in payloads],

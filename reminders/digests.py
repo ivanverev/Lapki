@@ -25,6 +25,43 @@ KINDS = {
 }
 
 
+def settings_version(account):
+    from django.core import signing
+
+    return signing.dumps(
+        [account.pk, account.zone, {kind: str(getattr(account, kind + "_time")) for kind in KINDS}],
+        salt="digest.settings",
+    )
+
+
+@transaction.atomic
+def update_times(account, user, version, values):
+    from django.core import signing
+
+    current = TelegramAccount.objects.select_for_update().filter(pk=account.pk, user=user).first()
+    if not current:
+        return False
+    try:
+        pk, zone, original = signing.loads(version, salt="digest.settings")
+    except signing.BadSignature:
+        return False
+    if pk != current.pk or zone != current.zone:
+        return False
+    changed = []
+    for kind in KINDS:
+        field = kind + "_time"
+        value = values[field]
+        if str(value) == original[kind]:
+            continue
+        if str(getattr(current, field)) != original[kind] and getattr(current, field) != value:
+            return False
+        setattr(current, field, value)
+        changed.append(field)
+    if changed:
+        current.save(update_fields=changed)
+    return True
+
+
 def due_time(day, when, zone):
     # First occurrence only. Round-trip to exclude nonexistent wall times.
     if when is None:
@@ -127,13 +164,19 @@ def enqueue(now):
             if getattr(account, k + "_time")
         }:
             record_schedule(account, now, observed=True)
+            account.active_schedules = account.digestschedule_set.filter(ended_at=None)
+        since = {row.kind: row.started_at for row in account.active_schedules}
         zone = ZoneInfo(account.zone)
         day = now.astimezone(zone).date()
         for kind in KINDS:
             if kind == "weekly" and day.weekday() != 0:
                 continue
             at = due_time(day, getattr(account, kind + "_time"), zone)
-            if at and max(now - GRACE, account.enabled_since) <= at <= now:
+            if (
+                at
+                and kind in since
+                and max(now - GRACE, account.enabled_since, since[kind]) <= at <= now
+            ):
                 jobs.append(Digest(account=account, kind=kind, day=day, due_at=at, next_try=at))
     if jobs:
         known = set(
@@ -253,12 +296,19 @@ def stopped(job, now, *, attempts):
     account = job.account
     zone = ZoneInfo(account.zone)
     due = due_time(job.day, getattr(account, job.kind + "_time"), zone)
-    if due != job.due_at and not attempts:
+    active = account.digestschedule_set.filter(
+        kind=job.kind,
+        zone=account.zone,
+        when=getattr(account, job.kind + "_time"),
+        started_at__lte=job.due_at,
+        ended_at=None,
+    ).exists()
+    if (due != job.due_at or not active) and not attempts:
         # A new zone can move this day's summary later. Release only keys for
         # which no worker could have contacted Telegram.
         job.delete()
         return True
-    if not account.user.is_active or due != job.due_at:
+    if not account.user.is_active or due != job.due_at or not active:
         result = job.cancelled()
     elif job.due_at < now - GRACE or job.day != timezone.localdate(now, zone):
         day_end = datetime.combine(job.day + timedelta(days=1), time.min, tzinfo=zone)

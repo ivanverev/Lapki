@@ -141,12 +141,18 @@ def navigate(chat_id, data):
         return Reply("Список обновлён." if account else "", account_reply(account, "menu"))
 
     action, _, account_id = data.partition(":")
+    account_id, _, token = account_id.partition(":")
     if not account or account_id != str(account.pk):
         return Reply("Подключение изменилось. Проверьте настройки.", account_reply(account, "menu"))
     if action == "digests":
         return Reply("", messages.digest_menu(account, digests.KINDS))
     toggle, _, kind = action.partition("_")
     if toggle in ("on", "off") and kind in digests.KINDS:
+        if token != messages.digest_token(account, kind):
+            return Reply(
+                "Настройки изменились. Проверьте время.",
+                messages.digest_menu(account, digests.KINDS),
+            )
         field = kind + "_time"
         when = digests.KINDS[kind][1] if toggle == "on" else None
         setattr(account, field, when)

@@ -3,7 +3,6 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db import transaction
 from django.db.models import F, Min, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -93,15 +92,14 @@ def change(request, account, token):
         form = DigestForm(request.POST, instance=account)
         if not form.is_valid():
             return form
-        current = TelegramAccount.objects.filter(pk=account.pk, user=request.user)
-        with transaction.atomic():
-            if current.update(**form.cleaned_data):
-                digests.record_schedule(
-                    current.select_related("user__time_preference").get(), timezone.now()
-                )
-                messages.success(request, "Время уведомлений сохранено.")
-            else:
-                messages.error(request, ACCOUNT_CHANGED)
+        if digests.update_times(
+            account, request.user, request.POST.get("digest_version", ""), form.cleaned_data
+        ):
+            messages.success(request, "Время уведомлений сохранено.")
+        else:
+            messages.error(
+                request, "Настройки сводок изменились. Проверьте текущее время и повторите выбор."
+            )
     elif not telegram.configured():
         messages.error(request, "Бот ещё не настроен.")
     elif action == "connect":
@@ -281,6 +279,11 @@ def reminders(request):
             "account": account,
             "repeat_form": repeat_form,
             "digest_form": digest_form,
+            "digest_version": request.POST.get("digest_version", "")
+            if isinstance(invalid, DigestForm)
+            else digests.settings_version(account)
+            if account
+            else "",
             "subscription_form": subscription_form,
             "checked": checked,
             "warning": warning,

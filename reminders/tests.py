@@ -458,12 +458,44 @@ class DigestTests(ReminderTestCase):
                 self.assertEqual("Остальные" in text, size == 40)
                 self.assertLessEqual(len(unescape(text).encode("utf-16-le")) // 2, 4096)
 
+    def test_stale_menu_and_two_tabs(self):
+        account = self.connect()
+        data = {
+            "action": "digests",
+            "account_id": account.pk,
+            "digest_version": digests.settings_version(account),
+            **{k + "_time": "" for k in digests.KINDS},
+        }
+        token = messages.digest_token(account, "morning")
+        self.client.post(self.url, {**data, "morning_time": "07:00"})
+        self.client.post(self.url, {**data, "evening_time": "21:00"})
+        self.assertContains(
+            self.client.post(self.url, {**data, "morning_time": "08:00"}, follow=True),
+            "Настройки сводок изменились",
+        )
+        bot.handle_update(press(f"nav:on_morning:{account.pk}:{token}", 1))
+        account.refresh_from_db()
+        self.assertEqual((account.morning_time, account.evening_time), (time(7), time(21)))
+
+    def test_no_digest_before_settings_start(self):
+        account = self.connect()
+        account.morning_time = time(0, 4)
+        account.save()
+        digests.enqueue(AT)
+        self.assertFalse(Digest.objects.exists())
+        account.morning_time = time(0, 6)
+        account.save()
+        for seconds in (900, 899, 901):
+            digests.enqueue(AT + timedelta(seconds=60 + seconds))
+        self.assertEqual(Digest.objects.get().due_at, AT + timedelta(minutes=1))
+
     def test_plans_summaries_and_once_per_day(self):
         account = self.connect()
         self.client.post(
             self.url,
             {
                 "action": "digests",
+                "digest_version": digests.settings_version(account),
                 "account_id": account.pk,
                 "morning_time": "00:06",
                 "evening_time": "21:00",
@@ -508,7 +540,11 @@ class DigestTests(ReminderTestCase):
     def test_menu_toggles_and_revocation_before_delivery(self):
         account = self.connect(family=True)
         for n, action in enumerate(("digests", "on_morning", "off_morning", "on_evening"), 1):
-            bot.handle_update(press(f"nav:{action}:{account.pk}", n, chat=2002))
+            account.refresh_from_db()
+            suffix = (
+                ":" + messages.digest_token(account, action.split("_")[1]) if "_" in action else ""
+            )
+            bot.handle_update(press(f"nav:{action}:{account.pk}{suffix}", n, chat=2002))
         account.refresh_from_db()
         self.assertIsNone(account.morning_time)
         self.assertEqual(account.evening_time, time(21))

@@ -139,6 +139,14 @@ def menu(account, names, *, settings=False):
     ]
 
 
+def digest_token(account, kind):
+    from django.core.signing import Signer
+
+    return Signer(salt="telegram.digest").signature(
+        f"{account.pk}:{account.zone}:{kind}:{getattr(account, kind + '_time')}"
+    )[:16]
+
+
 def digest_menu(account, kinds):
     lines = [
         f"<b>План и сводки</b> · {zone_name(account.zone)}",
@@ -154,7 +162,14 @@ def digest_menu(account, kinds):
         label = (
             f"Отключить · {title} {when:%H:%M}" if when else f"Включить · {title} {default:%H:%M}"
         )
-        buttons.append([button(label, f"nav:{'off' if when else 'on'}_{kind}:{account.pk}")])
+        buttons.append(
+            [
+                button(
+                    label,
+                    f"nav:{'off' if when else 'on'}_{kind}:{account.pk}:{digest_token(account, kind)}",
+                )
+            ]
+        )
     buttons += site_button("Настроить время ↗", "reminders")
     buttons.append([button("‹ Назад к настройкам", "nav:settings")])
     return "\n\n".join(lines), buttons
