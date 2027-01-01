@@ -5,7 +5,7 @@ from html import escape
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 
 from pets.zones import zone_name
@@ -14,7 +14,7 @@ from treatment.services.reporting import calculate_adherence, medicine_progress
 from treatment.services.schedule import midnight
 
 from . import accounts, messages, telegram
-from .models import Digest, DispatchStatus, Reminder, TelegramAccount
+from .models import Digest, DigestSchedule, DispatchStatus, Reminder, TelegramAccount
 from .timing import GRACE, LEASE, MAX_ATTEMPTS
 
 KINDS = {
@@ -34,6 +34,67 @@ def due_time(day, when, zone):
     return at if at.astimezone(zone).replace(tzinfo=None) == wall else None
 
 
+@transaction.atomic
+def record_schedule(account, now, *, observed=False):
+    current = {
+        row.kind: row
+        for row in account.digestschedule_set.select_for_update().filter(ended_at=None)
+    }
+    for kind in KINDS:
+        when = getattr(account, kind + "_time")
+        old = current.get(kind)
+        if old:
+            if old.when == when and old.zone == account.zone:
+                continue
+            # A change noticed only on a worker pass has no reliable change time.
+            old.ended_at = old.started_at if observed else now
+            old.save(update_fields=["ended_at"])
+        if when:
+            DigestSchedule.objects.create(
+                account=account, kind=kind, zone=account.zone, when=when, started_at=now
+            )
+
+
+def windows(start, stop, zone, kind, when):
+    day = start.astimezone(zone).date()
+    while day <= stop.astimezone(zone).date():
+        due = due_time(day, when, zone)
+        if due and start <= due < stop and (kind != "weekly" or day.weekday() == 0):
+            end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone).astimezone(UTC)
+            if due < stop - GRACE or end <= stop:
+                yield day, due, min(due + GRACE, end)
+        day += timedelta(days=1)
+
+
+def recover(previous, now):
+    # Follow the same retention horizon as dispatch. Never put old windows in the send queue.
+    start = max(previous, now - timedelta(days=9))
+    schedules = DigestSchedule.objects.filter(
+        Q(ended_at=None) | Q(ended_at__gt=start), started_at__lt=now, account__user__is_active=True
+    ).select_related("account__user__time_preference")
+    for row in schedules.iterator():
+        account = row.account
+        if not row.ended_at and (
+            getattr(account, row.kind + "_time") != row.when or account.zone != row.zone
+        ):
+            continue
+        zone = ZoneInfo(row.zone)
+        for day, due, deadline in windows(
+            max(start, row.started_at), now, zone, row.kind, row.when
+        ):
+            if row.ended_at and row.ended_at <= deadline:
+                continue
+            if not account.enabled_through(due, deadline):
+                continue
+            key = {"account": account, "kind": row.kind, "day": day}
+            if Digest.objects.filter(**key).exists():
+                continue
+            job = Digest(**key, due_at=due, next_try=due, state=Reminder.State.EXPIRED)
+            with timezone.override(zone):
+                if _content(job, due, historical=True):
+                    Digest.objects.bulk_create([job], ignore_conflicts=True)
+
+
 def enqueue(now):
     now = now.astimezone(UTC)
     enabled = Q()
@@ -48,10 +109,24 @@ def enqueue(now):
             subscriptions__isnull=False,
         )
         .select_related("user__time_preference")
+        .prefetch_related(
+            Prefetch(
+                "digestschedule_set",
+                queryset=DigestSchedule.objects.filter(ended_at=None),
+                to_attr="active_schedules",
+            )
+        )
         .distinct()
     )
     jobs = []
-    for account in eligible.iterator():
+    for account in eligible.iterator(chunk_size=200):
+        # Existing installations may predate the schedule history.
+        if {(row.kind, row.when, row.zone) for row in account.active_schedules} != {
+            (k, getattr(account, k + "_time"), account.zone)
+            for k in KINDS
+            if getattr(account, k + "_time")
+        }:
+            record_schedule(account, now, observed=True)
         zone = ZoneInfo(account.zone)
         day = now.astimezone(zone).date()
         for kind in KINDS:
@@ -72,14 +147,18 @@ def enqueue(now):
         )
 
 
-def ending_courses(pets, day):
+def ending_courses(pets, day, *, as_of=None):
     return (
         Course.objects.filter(
             Q(end_date=day + timedelta(days=1), start_date__lte=day)
             | Q(start_date=day, end_date=day),
             pet__in=pets,
             deleted_at=None,
-            prescriptions__published_at__isnull=False,
+            **(
+                {"prescriptions__published_at__lte": as_of}
+                if as_of
+                else {"prescriptions__published_at__isnull": False}
+            ),
             prescriptions__closed_at=None,
         )
         .select_related("pet")
@@ -126,14 +205,14 @@ def digest_pets(job):
     )
 
 
-def _content(job, now):
+def _content(job, now, *, historical=False):
     account, day, kind = job.account, job.day, job.kind
     pets = digest_pets(job)
     title = KINDS[kind][0]
     if kind == "ending":
         lines = (
             f"{escape(course.pet.name)} · {escape(course.title)} — {course.end_date:%d.%m.%Y} ({zone_name(course.schedule_zone)})"
-            for course in ending_courses(pets, day)
+            for course in ending_courses(pets, day, as_of=now if historical else None)
         )
     else:
         weekly = kind == "weekly"
@@ -148,6 +227,8 @@ def _content(job, now):
             )
             .select_related("prescription__course__pet")
         )
+        if historical:
+            rows = rows.filter(prescription__published_at__lte=now)
         if kind == "morning":
             if not rows.exists():
                 return None
@@ -183,7 +264,10 @@ def stopped(job, now, *, attempts):
     elif job.due_at < now - GRACE or job.day != timezone.localdate(now, zone):
         day_end = datetime.combine(job.day + timedelta(days=1), time.min, tzinfo=zone)
         if account.enabled_through(job.due_at, min(job.due_at + GRACE, day_end)):
-            result = {"state": Reminder.State.FAILED if attempts else Reminder.State.EXPIRED}
+            if not attempts and not content(job, job.due_at):
+                result = {"state": Reminder.State.FINISHED, "stop_reason": Digest.Stop.EMPTY}
+            else:
+                result = {"state": Reminder.State.FAILED if attempts else Reminder.State.EXPIRED}
         else:
             result = job.cancelled(account, job.due_at)
     elif account.blocked or not account.enabled_since or account.enabled_since > job.due_at:
@@ -259,4 +343,5 @@ def dispatch(now, limit):
     ready = Digest.objects.filter(state=Reminder.State.PENDING, next_try__lte=now)
     for pk in list(ready.order_by("next_try", "pk").values_list("pk", flat=True)[:limit]):
         deliver(pk)
+    DigestSchedule.objects.filter(ended_at__lt=now - timedelta(days=9)).delete()
     Digest.objects.filter(day__lt=now.astimezone(UTC).date() - timedelta(days=8)).delete()

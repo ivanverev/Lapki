@@ -146,6 +146,8 @@ def recover(now):
     status, _ = DispatchStatus.objects.select_for_update().get_or_create(
         bot=settings.TELEGRAM_BOT_USERNAME
     )
+    if status.checked_at and status.checked_at < now:
+        digests.recover(status.checked_at, now)
     if status.checked_at is None:
         status.history_start = now - GRACE
         status.checked_at = status.recovery_from = now

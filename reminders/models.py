@@ -5,7 +5,7 @@ from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from pets.models import Pet, PetAccess
+from pets.models import Pet, PetAccess, TimePreference
 from pets.zones import user_zone
 from treatment.models import Intake
 
@@ -282,6 +282,46 @@ def refresh_receipts(sender, instance, created, raw, using, update_fields, **kwa
         pending_action="",
         confirm_until=None,
     )
+
+
+class DigestSchedule(models.Model):
+    """Effective periods observed by the worker or changed via the site and bot."""
+
+    account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=12)
+    zone = models.CharField(max_length=64)
+    when = models.TimeField()
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "kind"],
+                condition=models.Q(ended_at=None),
+                name="one_current_digest_schedule",
+            )
+        ]
+
+
+@receiver(post_save, sender=TelegramAccount)
+@receiver(post_save, sender=TimePreference)
+def record_digest_change(sender, instance, raw, update_fields, **kwargs):
+    if raw or (
+        sender is TelegramAccount
+        and update_fields
+        and not any(field.endswith("_time") for field in update_fields)
+    ):
+        return
+    from .digests import record_schedule
+
+    account = (
+        TelegramAccount.objects.select_related("user__time_preference")
+        .filter(user_id=instance.user_id)
+        .first()
+    )
+    if account:
+        record_schedule(account, timezone.now())
 
 
 class Digest(DeliveryRecord):

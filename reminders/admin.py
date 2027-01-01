@@ -6,6 +6,7 @@ from . import diagnostics, telegram
 from .models import (
     BotUpdate,
     Digest,
+    DigestSchedule,
     DispatchStatus,
     EnabledPeriod,
     FamilyCancellation,
@@ -40,6 +41,13 @@ class AccountAdmin(ReadOnlyAdmin):
     list_display = ("user", "username", "enabled_since", "blocked")
     search_fields = ("user__username", "username")
     exclude = ("chat_id",)
+
+
+@admin.register(DigestSchedule)
+class DigestScheduleAdmin(ReadOnlyAdmin):
+    list_display = ("account", "kind", "zone", "when", "started_at", "ended_at")
+    list_select_related = ("account",)
+    search_fields = ("account__user__username", "kind", "zone")
 
 
 @admin.register(EnabledPeriod)

@@ -1,7 +1,9 @@
 from datetime import time, timedelta
+from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import Permission
+from django.core.management import call_command
 from django.urls import reverse
 
 from treatment.services import schedule
@@ -164,6 +166,36 @@ class DiagnosticsTests(ReminderTestCase):
         self.assertContains(page, "после повторной попытки")
         self.assertContains(page, "Отправка · 21.12.2026 00:06:00")
         self.assertIsNone(page.context["completed"])
+
+    def test_missed_unqueued_digest_appears_in_history_and_family_status(self):
+        account = self.connect()
+        self.clock.return_value = AT - timedelta(minutes=1)
+        account.morning_time = time(0, 5)
+        account.save()
+        delivery.dispatch()
+        self.clock.return_value = AT + timedelta(minutes=16)
+        delivery.dispatch()
+        delivery.dispatch()
+        self.assertEqual(Digest.objects.get().state, "expired")
+        page = self.client.get(self.url)
+        self.assertContains(page, "Сводка · Утренний план")
+        self.assertContains(page, "Окно отправки истекло")
+        output = StringIO()
+        call_command("family_status", stdout=output)
+        self.assertIn("сводка Telegram · истекло 1", output.getvalue())
+        self.api.assert_not_called()
+
+    def test_unknown_digest_before_first_pass(self):
+        account = self.connect()
+        account.morning_time = time(0, 5)
+        account.save()
+        self.clock.return_value = AT + timedelta(minutes=16)
+        delivery.dispatch()
+        self.assertFalse(Digest.objects.exists())
+        self.assertContains(self.client.get(self.url), "не хватает данных об отправке сводок")
+        output = StringIO()
+        call_command("family_status", stdout=output)
+        self.assertIn("не хватает данных", output.getvalue())
 
     def test_pause_after_digest_deadline_does_not_hide_expiry(self):
         account = self.connect()

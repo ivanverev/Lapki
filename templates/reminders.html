@@ -15,6 +15,9 @@
     Приёмы, уже наступившие к закрытию назначения, можно отметить на странице <a href="{% url 'today' %}">«Сегодня»</a> или в календаре.</p>
   <div class="reminder-layout">
     <div class="stack">
+      {% if digest_uncertain %}
+        <p class="notice">До первого прохода планировщика не хватает данных об отправке сводок. Сверьтесь с календарём.</p>
+      {% endif %}
       {% if uncertain or recovering %}
         <div class="notice due mb-0" role="status">
           {% if uncertain %}

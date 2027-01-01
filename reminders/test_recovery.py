@@ -1,13 +1,14 @@
-from datetime import timedelta
+from datetime import time, timedelta
 from unittest.mock import patch
 
 from django.urls import reverse
 
+from pets.models import TimePreference
 from treatment.models import Intake
 from treatment.services import schedule
 
 from . import accounts, delivery, telegram
-from .models import DispatchStatus, FamilyRule, Reminder
+from .models import Digest, DispatchStatus, FamilyRule, Reminder
 from .tests import AT, ReminderTestCase
 
 
@@ -60,6 +61,69 @@ class RecoveryTests(ReminderTestCase):
                 self.assertEqual(len(self.received()), int(state == "sent"))
                 Reminder.objects.all().delete()
                 self.api.reset_mock()
+
+    def digest_outage(self, when=time(0, 5)):
+        account = self.connect()
+        self.clock.return_value = AT - timedelta(minutes=1)
+        account.morning_time = when
+        account.save()
+        delivery.dispatch()
+        return account
+
+    def test_digest_deadline_and_idempotent_recovery(self):
+        self.digest_outage()
+        for seconds in (899, 900, 901):
+            with self.subTest(seconds=seconds):
+                self.clock.return_value = AT + timedelta(seconds=seconds)
+                delivery.dispatch()
+                delivery.dispatch()
+                job = Digest.objects.get()
+                self.assertEqual(job.state, "expired" if seconds > 900 else "sent")
+                self.assertEqual(job.attempts, int(seconds <= 900))
+                self.assertEqual(job.due_at, AT)
+                Digest.objects.all().delete()
+                DispatchStatus.objects.update(checked_at=AT - timedelta(minutes=1))
+                self.api.reset_mock()
+
+    def test_digest_crosses_local_midnight_before_deadline(self):
+        account = self.connect()
+        TimePreference.objects.create(user=self.owner, zone="Asia/Yekaterinburg")
+        self.clock.return_value = AT + timedelta(hours=23, minutes=49)
+        account.morning_time = time(23, 55)
+        account.save()
+        delivery.dispatch()
+        self.clock.return_value = AT + timedelta(days=1, minutes=-4)
+        delivery.dispatch()
+        self.assertEqual(Digest.objects.get().state, "expired")
+
+    def test_change_zone_or_disable_mid_window_is_not_a_miss(self):
+        account = self.digest_outage()
+        self.clock.return_value = AT + timedelta(minutes=2)
+        TimePreference.objects.create(user=self.owner, zone="Europe/Moscow")
+        account.morning_time = None
+        account.save(update_fields=["morning_time"])
+        self.clock.return_value = AT + timedelta(minutes=16)
+        delivery.dispatch()
+        self.assertFalse(Digest.objects.exists())
+
+    def test_pause_after_expiry_keeps_digest_and_earlier_zone(self):
+        account = self.digest_outage()
+        self.clock.return_value = AT + timedelta(minutes=16)
+        accounts.set_enabled(account, False)
+        TimePreference.objects.create(user=self.owner, zone="Europe/Moscow")
+        delivery.dispatch()
+        self.assertEqual(Digest.objects.get().state, "expired")
+        self.api.assert_not_called()
+
+    def test_empty_digest_and_subscription_after_due_are_not_misses(self):
+        account = self.digest_outage()
+        account.subscriptions.update(started_at=AT + timedelta(seconds=1))
+        self.clock.return_value = AT + timedelta(minutes=16)
+        delivery.dispatch()
+        self.assertFalse(Digest.objects.exists())
+        self.clock.return_value += timedelta(days=1)
+        delivery.dispatch()
+        self.assertFalse(Digest.objects.exists())
 
     def test_confirmation_correction_and_undo_do_not_resend(self):
         from . import bot

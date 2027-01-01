@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import F, Min, Q
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -13,7 +14,7 @@ from django.views.decorators.http import require_http_methods
 from pets.models import Pet
 from treatment.services.calendar import accessible, request_time
 
-from . import accounts, delivery, diagnostics, telegram
+from . import accounts, delivery, diagnostics, digests, telegram
 from .forms import (
     ACCOUNT_CHANGED,
     ConfirmForm,
@@ -93,10 +94,14 @@ def change(request, account, token):
         if not form.is_valid():
             return form
         current = TelegramAccount.objects.filter(pk=account.pk, user=request.user)
-        if current.update(**form.cleaned_data):
-            messages.success(request, "Время уведомлений сохранено.")
-        else:
-            messages.error(request, ACCOUNT_CHANGED)
+        with transaction.atomic():
+            if current.update(**form.cleaned_data):
+                digests.record_schedule(
+                    current.select_related("user__time_preference").get(), timezone.now()
+                )
+                messages.success(request, "Время уведомлений сохранено.")
+            else:
+                messages.error(request, ACCOUNT_CHANGED)
     elif not telegram.configured():
         messages.error(request, "Бот ещё не настроен.")
     elif action == "connect":
@@ -280,6 +285,7 @@ def reminders(request):
             "checked": checked,
             "warning": warning,
             "history": history,
+            "digest_uncertain": account and diagnostics.digest_uncertain(account, status, now),
             "last_sent": last_sent,
             "completed": completed,
             "expired": expired,

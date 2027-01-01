@@ -1,12 +1,14 @@
 """Read-only projections of scheduled sends. Card edits are not new messages."""
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, Min, Q, Value
 
-from .digests import KINDS
+from .digests import KINDS, windows
 from .models import Digest, Reminder
+from .timing import GRACE
 
 
 def scheduler_warning(status, now):
@@ -17,6 +19,31 @@ def scheduler_warning(status, now):
             "За последние 3 минуты планировщик не завершил полный проход. Сверяйтесь с календарём."
         )
     return ""
+
+
+def digest_uncertain(account, status, now):
+    """Missing jobs before the first full check are not evidence of failed sends."""
+    if not any(getattr(account, kind + "_time") for kind in KINDS):
+        return False
+    first = status.checked_at if status and status.checked_at else now
+    if status and status.history_start:
+        first = status.history_start + GRACE
+    subscribed = account.subscriptions.aggregate(at=Min("started_at"))["at"]
+    if not subscribed:
+        return False
+    start = max(subscribed, now - timedelta(days=8))
+    if first <= start:
+        return False
+    for kind in KINDS:
+        when = getattr(account, kind + "_time")
+        if when:
+            for day, due, deadline in windows(start, first, ZoneInfo(account.zone), kind, when):
+                if (
+                    account.enabled_through(due, deadline)
+                    and not Digest.objects.filter(account=account, kind=kind, day=day).exists()
+                ):
+                    return True
+    return False
 
 
 def queue_summary(now):

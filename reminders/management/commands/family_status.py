@@ -1,11 +1,14 @@
 import hashlib
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
 
 from medications.models import Medication, RegistryCheckpoint, SyncRun
 from pets.models import Pet
-from reminders.models import Digest, Reminder, TelegramAccount
+from reminders.diagnostics import digest_uncertain
+from reminders.models import Digest, DispatchStatus, Reminder, TelegramAccount
 
 
 class Command(BaseCommand):
@@ -29,16 +32,16 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Заблокированных чатов · {TelegramAccount.objects.filter(blocked=True).count()}"
         )
+        status = DispatchStatus.objects.filter(bot=settings.TELEGRAM_BOT_USERNAME).first()
+        now = timezone.now()
+        if any(
+            digest_uncertain(account, status, now) for account in TelegramAccount.objects.iterator()
+        ):
+            self.stdout.write("Сводки до первого прохода · не хватает данных.")
         current = RegistryCheckpoint.objects.first()
         missing = Medication.objects.filter(missing=True).count()
         last = SyncRun.objects.filter(dry_run=False).first()
-        complete = (
-            current
-            and current.complete
-            and last
-            and not last.error
-            and last.finished
-        )
+        complete = current and current.complete and last and not last.error and last.finished
         state = "сверен" if complete else "полнота не подтверждена"
         self.stdout.write(f"Каталог · {state}, требуют перепроверки {missing}")
         if pet is not None:
