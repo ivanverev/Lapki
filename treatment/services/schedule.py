@@ -411,6 +411,10 @@ def recorded_time_error(row, as_of):
     """Evaluate the current mark without treating a large deviation as impossible."""
     if row.prescription.course.pet.before_birth(row.planned_at):
         return "Плановый приём раньше даты рождения питомца."
+    return mark_time_error(row, as_of)
+
+
+def mark_time_error(row, as_of):
     if row.status != Intake.Status.TAKEN:
         return ""
     if error := actual_time_error(row.actual_at, row.prescription.course.pet.birth_date, as_of):
@@ -497,7 +501,7 @@ def correct_mark(pk, user, *, revision, reason, status, actual_at=None, confirma
     # Telegram keeps seconds, while the website displays and accepts whole minutes.
     if (
         row.status == status
-        and not recorded_time_error(row, now)
+        and not mark_time_error(row, now)
         and (
             not actual_at
             or row.actual_at.replace(second=0, microsecond=0)

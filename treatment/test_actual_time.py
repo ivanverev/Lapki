@@ -61,6 +61,14 @@ class ActualTimeTests(TestCase):
         report = build_report(self.pet, DAY, DAY)
         self.assertEqual(report["total"], 0)
         self.assertIn("исключены", report["time_warning"])
+        self.row.status = "skipped"
+        self.row.marked_by = self.owner
+        self.row.marked_at = NOW
+        self.row.save()
+        with self.assertRaisesRegex(ValidationError, "Измените результат"):
+            schedule.correct_mark(
+                self.row.pk, self.owner, revision=0, status="skipped", reason="Без изменений"
+            )
 
     def test_before_birth_cannot_raise_adherence(self):
         page = self.client.post(self.url, {"status": "taken", "actual_at": "2020-03-01T08:00"})
