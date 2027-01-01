@@ -434,7 +434,8 @@ class ReportSnapshotTests(TransactionTestCase):
         with self.assertNumQueries(0), patch.object(timezone, "now", side_effect=AssertionError):
             report = reporting.summarize(data)
             tables = exports.Tables(report)
-            self.assertEqual(report["total"], 11)
+            self.assertEqual(report["total"], 2)
+            self.assertIn("исключены из статистики", report["time_warning"])
             self.assertEqual(report["pet_age"], "0 дней")
             self.assertEqual(report["timeline"][-1][1][-1]["state"], "upcoming")
             self.assertEqual(tables.created, timezone.localtime(cutoff).replace(tzinfo=None))

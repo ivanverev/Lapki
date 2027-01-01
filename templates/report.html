@@ -144,7 +144,7 @@
         <article>
           <time>{{ e.at|date:"H:i" }}{{ e.at|offset_hint }}</time>
           <div>
-          {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <small>{{ e.row.prescription.course.title }} · назначение №{{ e.row.prescription_id }}</small> <span class="badge-state {{ e.state }}">{{ e.label }}</span>
+          {% if e.row %}<strong>{{ e.row.prescription }} · {{ e.row.prescription.dose_text }}</strong> <span class="badge-state {{ e.state }}">{{ e.label }}</span> <small>{{ e.row.prescription.course.title }} · назначение №{{ e.row.prescription_id }}</small>
           {% if e.row.actual_at %}
             <div>
               Фактически {{ e.row.actual_at|date:"d.m.Y H:i" }}{{ e.row.actual_at|offset_hint }}{% if not e.problem %} · Отклонение {{ e.delay|floatformat:"-1" }} мин{% endif %}

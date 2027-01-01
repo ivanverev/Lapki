@@ -170,8 +170,8 @@ class PersonalTimeTests(TestCase):
             body = b"".join(response.streaming_content)
             if ext == "csv":
                 rows = list(csv.DictReader(StringIO(body.decode("utf-8-sig")), delimiter=";"))
-                self.assertEqual(rows[0]["План"], "2026-12-20 22:05:00")
-                self.assertEqual(rows[1]["Наблюдение"], "2026-12-20 22:08:00")
+                self.assertEqual(rows[0]["План"], "2026-12-20T22:05:00+03:00")
+                self.assertEqual(rows[1]["Наблюдение"], "2026-12-20T22:08:00+03:00")
                 self.assertIn("Москва", rows[0].values())
             elif ext == "xlsx":
                 with ZipFile(BytesIO(body)) as book:
@@ -207,7 +207,19 @@ class PersonalTimeTests(TestCase):
             response = self.client.get(reverse("export_report", args=[self.pet.pk, ext]), query)
             return BytesIO(b"".join(response.streaming_content))
 
+        import csv
+        from io import StringIO
+
+        csv_rows = csv.DictReader(
+            StringIO(download("csv").getvalue().decode("utf-8-sig")), delimiter=";"
+        )
+        self.assertEqual(
+            [datetime.fromisoformat(r["Наблюдение"]) for r in csv_rows if r["Наблюдение"]][:3],
+            times[:3],
+        )
         with ZipFile(download("xlsx")) as book:
+            stamps = [float(r["G"]) for r in read_sheet(book, 5)]
+            self.assertTrue(all(b > a for a, b in pairwise(stamps)))
             rows = list(read_sheet(book, 7))
             xs = [float(row["A"]) for row in rows]
             self.assertTrue(all(b > a for a, b in pairwise(xs)))

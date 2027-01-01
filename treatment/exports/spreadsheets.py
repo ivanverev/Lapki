@@ -27,11 +27,11 @@ def csv_file(data, stream):
             f"Часовой пояс ({data.zone_label})",
         ]
     )
-    for row in data.history(with_progress=True):
+    for row in data.history(with_progress=True, mode="csv"):
         writer.writerow(
             [safe(data.pet.name), "Приём", *map(safe, row), *([""] * len(NOTES)), data.zone_label]
         )
-    for row in data.notes():
+    for row in data.notes(mode="csv"):
         writer.writerow(
             [
                 safe(data.pet.name),
@@ -49,7 +49,7 @@ def xlsx_file(data, stream):
     with xlsxwriter.Workbook(stream, options) as book:
         header = book.add_format({"bg_color": "#166858", "font_color": "white", "bold": True})
         date_fmt = book.add_format({"num_format": "dd.mm.yyyy"})
-        time_fmt = book.add_format({"num_format": "dd.mm.yyyy hh:mm"})
+        time_fmt = book.add_format({"num_format": "dd.mm.yyyy hh:mm:ss"})
         wrap = book.add_format({"text_wrap": True, "valign": "top"})
 
         def sheet(name, headings, widths, rows):
@@ -116,8 +116,18 @@ def xlsx_file(data, stream):
                 for rx in data.prescriptions
             ),
         )
-        sheet("История приёмов", HISTORY, [23, 28, 33, 24, 21, 23, 23, 19, 23, 23], data.history())
-        sheet("Дневник", NOTES, [23, 15, 21, 21, 54, 22], data.notes())
+        sheet(
+            "История приёмов",
+            HISTORY + ["План UTC", "Фактически UTC", "Отметка UTC"],
+            [34, 28, 33, 24, 21, 34, 23, 19, 23, 34, 24, 24, 24],
+            data.history(mode="xlsx"),
+        )
+        sheet(
+            "Дневник",
+            NOTES + ["Наблюдение UTC"],
+            [34, 15, 21, 21, 54, 22, 24],
+            data.notes(mode="xlsx"),
+        )
         days = sheet(
             "Статистика",
             ["Дата", "Выполнено", "Пропущено", "Без отметки", "План без отмен", "Проверить время"],

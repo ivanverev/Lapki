@@ -116,39 +116,54 @@ class Tables:
             suffix += f" · назначение №{rx.pk}"
         return rx.medicine_name + suffix
 
-    def history(self, *, with_progress=False):
+    def timestamp(self, value, mode):
+        if not value:
+            return None
+        if mode == "csv":
+            return value.astimezone(self.zone).isoformat()
+        if mode == "xlsx" and repeated(at := value.astimezone(self.zone)):
+            return f"{at:%d.%m.%Y %H:%M:%S UTC%z}"
+        return self.local(value)
+
+    def history(self, *, with_progress=False, mode=None):
         for _, entries in self.report["timeline"]:
             for event in entries:
                 if "row" in event:
                     row = event["row"]
                     rx = row.prescription
                     values = (
-                        self.local(row.planned_at),
+                        self.timestamp(row.planned_at, mode),
                         rx.course.title,
                         self.medicine_name(rx),
                         rx.dose_text,
                         event["label"] + (f". {event['problem']}" if event["problem"] else ""),
-                        self.local(row.actual_at),
+                        self.timestamp(row.actual_at, mode),
                         event["delay"],
                         row.revision,
                         str(row.marked_by) if row.marked_by else "",
-                        self.local(row.marked_at),
+                        self.timestamp(row.marked_at, mode),
                     )
+                    if mode == "xlsx":
+                        values += tuple(
+                            self.chart_time(t) if t else None
+                            for t in (row.planned_at, row.actual_at, row.marked_at)
+                        )
                     if with_progress:
                         percent = self.groups.get(rx.pk, {}).get("percent")
                         yield (*values, percent if percent is not None else "—")
                     else:
                         yield values
 
-    def notes(self):
+    def notes(self, mode=None):
         for note in self.report["notes"]:
             yield (
-                self.local(note.observed_at),
+                self.timestamp(note.observed_at, mode),
                 note.weight_kg,
                 note.get_appetite_display(),
                 note.get_activity_display(),
                 note.note,
                 str(note.author),
+                *((self.chart_time(note.observed_at),) if mode == "xlsx" else ()),
             )
 
     def summary(self):

@@ -160,7 +160,10 @@ class ReportBrowserTests(StaticLiveServerTestCase):
         self.assertEqual({r["Питомец"] for r in rows}, {"Луна"})
         self.assertEqual(
             [(r["План"], r["Курс"], r["Препарат"]) for r in rows if r["Тип"] == "Приём"],
-            [(f"{self.day} {hour}", "Основной", "Альфа") for hour in ("00:00:00", "23:59:59")],
+            [
+                (f"{self.day}T{hour}+05:00", "Основной", "Альфа")
+                for hour in ("00:00:00", "23:59:59")
+            ],
         )
         self.assertEqual(
             [r["Комментарий"] for r in rows if r["Тип"] == "Дневник"], ["Утро", "Вечер"]
@@ -278,7 +281,7 @@ class ReportBrowserTests(StaticLiveServerTestCase):
             rows = list(csv.DictReader(stream, delimiter=";"))
         self.assertEqual(
             [r["План"] for r in rows if r["Тип"] == "Приём"],
-            [f"{self.day} 21:59:59", f"{self.day} 22:00:00"],
+            [f"{self.day}T21:59:59+03:00", f"{self.day}T22:00:00+03:00"],
         )
         page.wait_for_url(self.url + "?**")
         self.assertEqual(
