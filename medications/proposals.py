@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from uuid import uuid4
 
 from django.db import transaction
@@ -37,13 +38,17 @@ def submit(form, user):
 def check_link(entry, item, verified, replace):
     incomplete = False
     for field in ("name", "producer", "form", "strength", "package"):
-        proposed, current = (folded(" ".join(getattr(obj, field).split())) for obj in (entry, item))
+        proposed, current = (
+            folded(" ".join(getattr(obj, field).split())).strip("# ") for obj in (entry, item)
+        )
         if not proposed or not current:
             incomplete = True
         elif proposed != current:
             label = item._meta.get_field(field).verbose_name
             raise ValueError(f"Не совпадает поле «{label}». Выберите другую карточку.")
-        elif any(separator in proposed for separator in (";", "#####", " | ")):
+        elif field in ("form", "strength", "package") and re.search(
+            r";|\||(?<!\d),|,(?!\d)|\sили\s|\s/\s", proposed
+        ):
             incomplete = True
     if entry.digest:
         if incomplete and not verified:

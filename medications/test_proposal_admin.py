@@ -66,18 +66,31 @@ class DecisionTests(TestCase):
     def test_variant_and_photo_must_be_checked_before_replacement(self):
         self.enterContext(self.settings(MEDIA_ROOT=self.enterContext(TemporaryDirectory())))
         self.allow("change_catalogproposal", "change_medication")
-        fields = dict(name="Пример", producer="Завод", form="гель", strength="10%", package="100 г")
+        fields = {
+            "name": "Пример",
+            "producer": "Завод",
+            "form": "гель",
+            "strength": "10%",
+            "package": "100 г",
+        }
         item = Medication.objects.create(external_uuid=uuid4(), **fields)
-        item.illustration = dict(
-            record=signature(item), digest=save_thumbnail(b"old"), kind="pack", contributed=True
-        )
+        item.illustration = {
+            "record": signature(item),
+            "digest": save_thumbnail(b"old"),
+            "kind": "pack",
+            "contributed": True,
+        }
         item.save()
         old_url = photo_for(item, {})["url"]
-        data = dict(decision="link", target=item.pk, verified=True, replace=True)
+        data = {"decision": "link", "target": item.pk, "verified": True, "replace": True}
         self.entry.digest = save_thumbnail(b"new")
-        for field, value in dict(
-            name="Иной", producer="Другой", form="мазь", strength="5%", package="20 г"
-        ).items():
+        for field, value in {
+            "name": "Иной",
+            "producer": "Другой",
+            "form": "мазь",
+            "strength": "5%",
+            "package": "20 г",
+        }.items():
             for key, text in fields.items():
                 setattr(self.entry, key, text)
             setattr(self.entry, field, value)
@@ -89,6 +102,14 @@ class DecisionTests(TestCase):
             self.assertEqual(self.entry.state, "pending")
             self.assertIsNone(self.entry.medication_id)
             self.assertEqual(self.client.get(old_url).content, b"old")
+        for value in ("#####", "20 г, 100 г"):
+            self.entry.package = item.package = value
+            self.entry.save()
+            item.save()
+            with self.assertRaisesRegex(ValueError, "Проверьте вариант"):
+                decide(self.entry.pk, "link", item.pk, replace=True)
+        item.package = "100 г"
+        item.save()
         self.entry.package = ""
         self.entry.save()
         self.assertContains(
