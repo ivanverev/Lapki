@@ -1,10 +1,12 @@
 <section id="med-list" aria-label="Результаты поиска" data-count="{{ page.paginator.count }}"
          {% if streaming %}data-stream="1" data-full="{% if page|length == page.paginator.per_page %}1{% else %}0{% endif %}"{% endif %}
-         {% if registry.next %}data-extend="{% url 'medication_load_page' registry.next %}"
+         {% if registry.next %}{% if registry.checking %}data-checking="1"{% endif %} data-extend="{% url 'medication_load_page' registry.next %}"
            {% if not registry.count %}data-start="1"{% endif %}
          {% endif %}
          data-page="{{ page.number }}" data-next="{% if page.has_next %}{{ page.next_page_number }}{% endif %}">
-  {% if registry.next and registry.total %}
+  {% if registry.checking %}
+    <p class="med-sync" role="status">Полнота каталога не подтверждена. Сверено {{ registry.checked }} из {{ registry.total }} записей. Продолжите сверку.</p>
+  {% elif registry.next and registry.total %}
     <p class="med-sync" role="status">В каталоге {{ registry.count }} из {{ registry.total }} записей «Галена». Поиск по загруженным препаратам.</p>
   {% endif %}
   {% if page %}

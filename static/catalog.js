@@ -300,7 +300,7 @@
   function ready(added = true) {
     const remote = !list.dataset.next && !!list.dataset.extend;
     const hasNext = !!list.dataset.next || remote;
-    more.textContent = remote ? "Загрузить ещё из «Галена»" : "Загрузить ещё";
+    more.textContent = remote && list.dataset.checking ? "Продолжить сверку" : remote ? "Загрузить ещё из «Галена»" : "Загрузить ещё";
     more.hidden = !hasNext;
     status.textContent = !hasNext && seen.size ? "Все препараты загружены" : "";
     if (restore) {
@@ -387,6 +387,7 @@
         list.querySelector(".med-sync")?.remove();
         if (progress) list.prepend(progress);
         delete list.dataset.extend;
+        delete list.dataset.checking;
         delete list.dataset.start;
         Object.assign(list.dataset, next.dataset);
       }
@@ -398,7 +399,7 @@
       error.hidden = false;
       if (!remote && page === 1) showCount("—");
       error.querySelector("span").textContent = remote
-        ? "Каталог неполный. Повторите загрузку из «Галена»."
+        ? "Полнота каталога не подтверждена. Повторите загрузку и сверку с «Галеном»."
         : "Не удалось загрузить препараты.";
       error.querySelector("button").onclick = () => load(page, remote);
       if (drawer.open) drawer.close();

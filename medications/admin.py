@@ -41,12 +41,12 @@ class MedicationAdmin(HistoryAdmin):
 
 @admin.register(RegistryCheckpoint)
 class CheckpointAdmin(HistoryAdmin):
-    list_display = ("id", "verified", "total")
+    list_display = ("id", "verified", "checked", "total")
     search_fields = ("=total", "ids")
-    fields = ("verified", "total")
+    fields = ("verified", "checked", "total")
     readonly_fields = ("verified",)
 
-    @admin.display(description="Проверено записей")
+    @admin.display(description="Загружено записей")
     def verified(self, obj):
         return len(obj.ids)
 

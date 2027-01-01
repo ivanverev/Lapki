@@ -34,7 +34,7 @@ class Command(BaseCommand):
         last = SyncRun.objects.filter(dry_run=False).first()
         complete = (
             current
-            and len(current.ids) == current.total
+            and current.complete
             and last
             and not last.error
             and last.finished

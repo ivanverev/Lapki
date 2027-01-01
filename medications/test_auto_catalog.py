@@ -1,7 +1,9 @@
 from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -57,10 +59,13 @@ class AutomaticCatalogTests(TestCase):
         final = self.client.post(self.endpoint(3) + "?page=3")
         self.assertContains(final, 'class="med-card"', count=2)
         self.assertContains(final, "А16")
+        self.assertContains(final, "Продолжите сверку")
+        for step in (4, 5, 6):
+            final = self.client.post(self.endpoint(step))
         self.assertNotContains(final, "data-extend=")
         self.assertNotContains(self.client.get(self.catalog), "data-extend=")
         self.client.post(self.endpoint(4))
-        self.assertEqual(self.fetch.call_count, 5)
+        self.assertEqual(self.fetch.call_count, 8)
         self.assertEqual(Medication.objects.count(), 32)
 
     def test_filtering_does_not_trigger_a_registry_scan(self):
@@ -126,7 +131,36 @@ class AutomaticCatalogTests(TestCase):
         self.assertEqual(registry_progress(), {"next": 2, "count": 15, "total": 30})
         self.records[15] = record()
         self.client.post(self.endpoint(2))
+        self.assertTrue(registry_progress()["checking"])
+        for step in (3, 4):
+            self.client.post(self.endpoint(step))
         self.assertEqual(registry_progress(), {"next": None, "count": 30, "total": 30})
+
+    def test_replaced_first_page_requires_an_ordered_second_pass(self):
+        def status():
+            out = StringIO()
+            call_command("family_status", stdout=out)
+            return out.getvalue()
+
+        self.records.extend(record() for _ in range(13))
+        for step in (1, 2):
+            self.client.post(self.endpoint(step))
+        old = self.records[0]
+        self.records[0] = record()
+        self.assertContains(self.client.post(self.endpoint(3)), "Полнота каталога не подтверждена")
+        self.assertIn("полнота не подтверждена", status())
+        self.assertEqual(self.client.post(self.endpoint(4)).status_code, 503)
+        self.assertEqual(registry_progress()["next"], 1)
+        self.assertNotIn("Каталог · сверен", status())
+        for step in range(1, 7):
+            self.assertNotIn("Каталог · сверен", status())
+            self.assertEqual(self.client.post(self.endpoint(step)).status_code, 200)
+        self.assertIn("Каталог · сверен", status())
+        self.assertIsNone(registry_progress()["next"])
+        for row in (old, self.records[0]):
+            self.assertTrue(
+                Medication.objects.filter(external_uuid=row["uuid"], missing=False).exists()
+            )
 
     def test_changed_prefix_restarts_without_deleting_cards(self):
         for change in ("insert", "delete", "swap"):

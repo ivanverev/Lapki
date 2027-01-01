@@ -79,7 +79,9 @@ def checkpoint(run, catalog, complete):
         and previous.ids[: len(ids)] == ids
     ):
         return
-    RegistryCheckpoint.objects.update_or_create(pk=1, defaults={"total": run.total, "ids": ids})
+    RegistryCheckpoint.objects.update_or_create(
+        pk=1, defaults={"total": run.total, "ids": ids, "checked": len(ids) if complete else 0}
+    )
 
 
 @transaction.atomic
@@ -131,10 +133,32 @@ def apply_catalog(run, catalog, preview, *, complete):
     run.save()
 
 
+def verify_page(run, previous, fetch):
+    # Keep interactive requests bounded even for a registry of thousands of pages.
+    start = previous.checked
+    number = start // client.PAGE_SIZE + 1
+    run.total = previous.total
+    total, _, records = client.validate_page(fetch(number), number, 0)
+    ids = [str(normalize(row).external_uuid) for row in records]
+    if total != previous.total or ids != previous.ids[start : start + client.PAGE_SIZE]:
+        raise RegistryShift("Состав страниц изменился. Повторите сверку.")
+    with transaction.atomic():
+        if not SyncRun.objects.filter(pk=run.pk, finished=None).update(
+            pages=1, total=total, finished=timezone.now()
+        ):
+            raise RegistryError("Истекло время выполнения сверки.")
+        previous.checked += len(ids)
+        previous.save(update_fields=["checked"])
+    run.refresh_from_db()
+    return run
+
+
 def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
     try:
         if run.registry_page and run.registry_page > 1:
             previous = RegistryCheckpoint.objects.get(pk=1)
+            if len(previous.ids) == previous.total:
+                return verify_page(run, previous, fetch)
             number = run.registry_page - 1
             total, _, records = client.validate_page(fetch(number), number, 0)
             if (
@@ -185,6 +209,15 @@ def registry_progress():
                 return {"next": None, "count": count, "total": 0}
         return {"next": 1, "count": 0, "total": 0}
     count = len(current.ids)
+    if count == current.total and not current.complete:
+        pages = (count + client.PAGE_SIZE - 1) // client.PAGE_SIZE
+        return {
+            "next": pages + current.checked // client.PAGE_SIZE + 1,
+            "count": count,
+            "total": current.total,
+            "checking": True,
+            "checked": current.checked,
+        }
     following = count // client.PAGE_SIZE + 1 if count < current.total else None
     return {"next": following, "count": count, "total": current.total}
 

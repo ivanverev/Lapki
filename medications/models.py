@@ -149,6 +149,11 @@ class RegistryCheckpoint(models.Model):
 
     total = models.PositiveIntegerField()
     ids = models.JSONField()
+    checked = models.PositiveIntegerField("Повторно сверено UUID", default=0)
+
+    @property
+    def complete(self):
+        return 0 < self.total == len(self.ids) == self.checked
 
 
 class SyncRun(models.Model):
