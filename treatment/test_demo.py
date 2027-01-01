@@ -1,10 +1,12 @@
 import socket
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -14,7 +16,8 @@ from django.urls import include, path
 from start import has_personal_database, main
 
 from .demo import NAMES, demo_login
-from .models import Intake
+from .models import Course, Intake
+from .services.reporting import build_report
 
 urlpatterns = [path("local/", demo_login), path("", include("config.urls"))]
 
@@ -114,3 +117,29 @@ class LocalDemoTests(TestCase):
         self.assertContains(response, 'name="password"')
         self.assertNotContains(response, 'name="role"')
         self.assertNotIn("_auth_user_id", self.client.session)
+
+
+@override_settings(ROOT_URLCONF=__name__, LOCAL_DEMO=True, DEBUG=True)
+class DemoReportTests(TestCase):
+    def test_reference_period_survives_restart_and_role_switch(self):
+        zone = ZoneInfo("Asia/Yekaterinburg")
+        now = datetime(2027, 1, 20, 20, 30, tzinfo=zone)
+        with patch("django.utils.timezone.now", return_value=now):
+            call_command("seed_demo", verbosity=0)
+        with patch("django.utils.timezone.now", return_value=now + timedelta(days=2)):
+            call_command("seed_demo", verbosity=0)
+            course = Course.objects.get()
+            end = now.date()
+            self.assertEqual(course.start_date, end - timedelta(days=3))
+            report = build_report(course.pet, course.start_date, end, course)
+            self.assertEqual(report["counts"], {"taken": 9, "skipped": 2, "due": 1})
+            self.assertEqual(report["percent"], 75)
+            for role in NAMES:
+                client = Client()
+                self.assertEqual(client.post("/local/", {"role": role}).status_code, 302)
+                url = f"/pets/{course.pet_id}/report/"
+                params = {"start_date": course.start_date, "end_date": end, "course": course.pk}
+                self.assertContains(client.get(url, params), "75%")
+                csv = client.get(url + "download/csv/", params)
+                self.assertEqual(csv.status_code, 200)
+                self.assertIn("Препарат А", b"".join(csv.streaming_content).decode())

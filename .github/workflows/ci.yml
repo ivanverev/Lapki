@@ -28,7 +28,9 @@ jobs:
         run: python -m pip install -r requirements.txt ruff==0.17.6 playwright==1.66.1
 
       - name: Lint Python
-        run: python -m ruff check .
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
 
       - name: Check Django configuration
         run: python manage.py check
