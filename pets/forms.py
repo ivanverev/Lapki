@@ -15,7 +15,14 @@ from .zones import LEGACY_ZONE, birthday_today, zone_name
 
 
 class LocalDateTimeField(forms.DateTimeField):
+    original = None
+
     def to_python(self, value):
+        if (
+            self.original
+            and value == timezone.localtime(self.original).isoformat(timespec="minutes")[:16]
+        ):
+            return self.original
         try:
             return super().to_python(value)
         except forms.ValidationError as error:
@@ -219,7 +226,7 @@ class PetForm(PetValidationMixin, RevisionForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["birth_date"].widget.attrs.update(
-            {"max": birthday_today().isoformat(), "data-zone": LEGACY_ZONE}
+            {"min": "0002-01-01", "max": birthday_today().isoformat(), "data-zone": LEGACY_ZONE}
         )
         self.fields[
             "birth_date"
@@ -299,6 +306,12 @@ class ObservationValidationMixin:
 class ObservationForm(ObservationValidationMixin, RevisionForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            field = self.fields["observed_at"]
+            field.original = self.instance.observed_at
+            field.help_text = (
+                f"Исходное время: {timezone.localtime(field.original):%d.%m.%Y %H:%M:%S UTC%z}"
+            )
         for key in ("appetite", "activity"):
             field = self.fields[key]
             field.choices = [("", "Не указано"), *list(field.choices)[1:]]
@@ -324,6 +337,15 @@ class ObservationForm(ObservationValidationMixin, RevisionForm):
 
 
 class ObservationAdminForm(ObservationValidationMixin, RevisionAdminForm):
+    view_zone = forms.CharField(
+        widget=forms.HiddenInput, initial=timezone.get_current_timezone_name
+    )
+
+    def clean_view_zone(self):
+        if self.cleaned_data["view_zone"] != timezone.get_current_timezone_name():
+            raise forms.ValidationError("Часовой пояс изменился. Откройте форму заново.")
+        return self.cleaned_data["view_zone"]
+
     def clean_pet(self):
         # The admin POST transaction must also lock a newly selected pet.
         return Pet.objects.select_for_update().get(pk=self.cleaned_data["pet"].pk)

@@ -104,6 +104,47 @@ class ObservationRevisionTests(TestCase):
         self.entry.refresh_from_db()
         self.assertEqual((self.entry.note, self.entry.revision), ("После еды", 2))
 
+    def test_preserve_both_folds(self):
+        from datetime import UTC, datetime
+
+        TimePreference.objects.create(user=self.author, zone="Europe/Berlin")
+        for hour in (0, 1):
+            at = datetime(2024, 10, 27, hour, 30, 51, tzinfo=UTC)
+            self.entry.observed_at = at
+            self.entry.save()
+            with timezone.override("Europe/Berlin"):
+                data = edit_data(self.client, self.url)
+            self.assertEqual(data["observed_at"], "2024-10-27T02:30")
+            data["note"] = f"Правка {hour}"
+            self.assertEqual(self.client.post(self.url, data).status_code, 302)
+            self.entry.refresh_from_db()
+            self.assertEqual(self.entry.observed_at, at)
+            data = edit_data(self.client, self.url)
+            data["observed_at"] = "2024-10-27T02:31"
+            self.assertEqual(self.client.post(self.url, data).status_code, 200)
+
+    def test_guard_admin_zone_and_old_birthday(self):
+        admin = get_user_model().objects.create_superuser("admin")
+        self.client.force_login(admin)
+        pref = TimePreference.objects.create(user=admin, zone="UTC")
+        for url in (
+            reverse("admin:pets_observation_add"),
+            reverse("admin:pets_observation_change", args=[self.entry.pk]),
+        ):
+            pref.zone = "UTC"
+            pref.save()
+            form = self.client.get(url).context["adminform"].form
+            pref.zone = "Europe/Moscow"
+            pref.save()
+            self.assertEqual(
+                self.client.post(url, {"view_zone": form["view_zone"].value()}).status_code, 409
+            )
+        self.client.force_login(self.owner)
+        Pet.objects.filter(pk=self.pet.pk).update(birth_date=date.min)
+        self.assertContains(
+            self.client.get(reverse("pet", args=[self.pet.pk])), "Проверьте дату рождения"
+        )
+
     def test_admin_checks_selected_pet_on_add_and_edit(self):
         self.client.force_login(get_user_model().objects.create_superuser("admin"))
         other = self.owner.pets.create(name="Друг", species="cat", birth_date=date(2020, 12, 15))
@@ -280,6 +321,7 @@ class ObservationRevisionTests(TestCase):
             "weight_kg": "4,1",
             "note": "Из админки",
             "edit_version": form["edit_version"].value(),
+            "view_zone": form["view_zone"].value(),
             "_save": "Save",
         }
         self.assertContains(admin.post(url, {**post, "edit_version": ""}), "версия не указана")

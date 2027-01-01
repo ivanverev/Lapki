@@ -96,7 +96,7 @@ def pet_detail(request, pk):
         raise Http404
     taken = Q(intakes__status=Intake.Status.TAKEN, intakes__actual_at__lte=timezone.now())
     taken &= Q(intakes__marked_at=None) | Q(intakes__actual_at__lte=F("intakes__marked_at"))
-    if animal.birth_date:
+    if animal.birth_date and animal.birth_date.year >= 2:
         taken &= Q(intakes__actual_at__gte=midnight(animal.birth_date, BIRTH_ZONE))
     prescriptions = Prescription.objects.annotate(
         history_count=Count(

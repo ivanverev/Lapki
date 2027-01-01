@@ -652,6 +652,7 @@ class ObservationAdminTests(TestCase):
         fields = {
             "pet": pet.pk,
             "author": admin.pk,
+            "view_zone": timezone.get_current_timezone_name(),
             "observed_at_0": str(timezone.localdate() - timedelta(days=1)),
             "observed_at_1": "12:00",
             "weight_kg": "4,1",
@@ -670,6 +671,7 @@ class ObservationAdminTests(TestCase):
         fields = {
             "pet": pet.pk,
             "author": admin.pk,
+            "view_zone": timezone.get_current_timezone_name(),
             "observed_at_0": past,
             "observed_at_1": "12:00:00",
             "note": "",

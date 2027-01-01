@@ -8,6 +8,7 @@
 {% endblock %}
 {% block content %}
   <a class="back" href="{% url 'pets' %}">{% icon 'arrow-left' %} Все питомцы</a>
+  {% if pet.birth_date and pet.birth_date.year < 2 %}<p role="alert" class="notice">Проверьте дату рождения. Укажите дату не раньше 01.01.0002 или оставьте поле пустым.</p>{% endif %}
   <header>
     <div class="pet-line">
       {% include "pets/avatar.html" %}
@@ -26,7 +27,8 @@
   </div>
   {% include "pets/profile.html" %}
   <section class="panel space">
-    <header>
+    {% if pet.birth_date and pet.birth_date.year < 2 %}<p role="alert" class="notice">Проверьте дату рождения. Укажите дату не раньше 01.01.0002 или оставьте поле пустым.</p>{% endif %}
+  <header>
       <h2>{% icon 'pill' %} Медикаменты</h2>
       <a href="{% url 'medications' %}{% if pet.species != 'other' %}?species={{ pet.species }}{% endif %}">Открыть каталог</a>
     </header>
@@ -50,14 +52,16 @@
   <p class="notice" role="status" id="course-result" tabindex="-1" hidden></p>
   <div class="split">
     <section class="stack">
-      <header>
+      {% if pet.birth_date and pet.birth_date.year < 2 %}<p role="alert" class="notice">Проверьте дату рождения. Укажите дату не раньше 01.01.0002 или оставьте поле пустым.</p>{% endif %}
+  <header>
         <h2>Курсы лечения</h2>
         {% if owner %}<a class="btn primary"
                          href="{% url 'new_course' pet.pk %}">{% icon 'plus' %} Новый курс</a>{% endif %}
       </header>
       {% for c in courses %}
         <article class="panel" data-course="{{ c.pk }}">
-          <header>
+          {% if pet.birth_date and pet.birth_date.year < 2 %}<p role="alert" class="notice">Проверьте дату рождения. Укажите дату не раньше 01.01.0002 или оставьте поле пустым.</p>{% endif %}
+  <header>
             <div>
               <h3>{{ c.title }}</h3>
               <small>{{ c.start_date|date:"d.m.Y" }} – {{ c.end_date|date:"d.m.Y" }} · {{ c.schedule_zone|zone_name }}</small>

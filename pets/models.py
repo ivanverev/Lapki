@@ -1,4 +1,5 @@
 from calendar import monthrange
+from datetime import date
 from decimal import Decimal
 from functools import partial
 
@@ -105,7 +106,10 @@ class Pet(RevisionedModel):
         "Дата рождения",
         blank=True,
         null=True,
-        validators=[MaxValueValidator(birthday_today, "Дата рождения не может быть в будущем.")],
+        validators=[
+            MinValueValidator(date(2, 1, 1), "Выберите дату не раньше 01.01.0002."),
+            MaxValueValidator(birthday_today, "Дата рождения не может быть в будущем."),
+        ],
     )
     sex = models.CharField(
         "Пол", max_length=6, blank=True, choices=[("male", "Самец"), ("female", "Самка")]
