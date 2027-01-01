@@ -262,6 +262,32 @@ class ReportSnapshotTests(TransactionTestCase):
             ),
         )
 
+    def test_office_structure_and_numeric_chart_sources(self):
+        def download(fmt):
+            return BytesIO(b"".join(self.request_report(fmt).streaming_content))
+
+        with ZipFile(download("xlsx")) as book:
+            self.assertIsNone(book.testzip())
+            xml = etree.fromstring(book.read("xl/workbook.xml"))
+            self.assertEqual(len(xml.findall(".//{*}sheet")), 9)
+            charts = [n for n in book.namelist() if re.fullmatch(r"xl/charts/chart\d+\.xml", n)]
+            self.assertEqual(len(charts), 2)
+            for name in charts:
+                chart = etree.fromstring(book.read(name))
+                self.assertTrue(chart.findall(".//{*}title"))
+                self.assertTrue(chart.findall(".//{*}numRef/{*}f"))
+            for index in (6, 7):
+                sheet = etree.fromstring(book.read(f"xl/worksheets/sheet{index}.xml"))
+                for ref in ("A2", "B2"):
+                    cell = sheet.find(f".//{{*}}c[@r='{ref}']")
+                    self.assertEqual(cell.get("t", "n"), "n")
+                    self.assertIsNotNone(cell.find("{*}v"))
+        document = Document(download("docx"))
+        self.assertEqual(len(document.inline_shapes), 2)
+        self.assertEqual(len(document.tables), 5)
+        for table in document.tables:
+            self.assertTrue(table.rows[0]._tr.xpath("./w:trPr/w:tblHeader"))
+
     def test_all_formats_before_and_after_mark(self):
         for fmt in FORMATS:
             with self.subTest(fmt=fmt):
