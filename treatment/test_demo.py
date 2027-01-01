@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test import Client, LiveServerTestCase, SimpleTestCase, TestCase, override_settings
 from django.urls import include, path
 
 from start import has_personal_database, main
@@ -143,3 +143,16 @@ class DemoReportTests(TestCase):
                 csv = client.get(url + "download/csv/", params)
                 self.assertEqual(csv.status_code, 200)
                 self.assertIn("Препарат А", b"".join(csv.streaming_content).decode())
+
+
+@override_settings(DEBUG=True, LOCAL_DEMO=False)
+class InstanceTests(LiveServerTestCase):
+    host = "127.0.0.1"
+
+    def test_only_same_copy_and_mode_are_reused(self):
+        from start import running_here
+
+        self.assertTrue(running_here(self.server_thread.port, False))
+        self.assertFalse(running_here(self.server_thread.port, True))
+        with TemporaryDirectory() as restored, patch("start.ROOT", Path(restored)):
+            self.assertFalse(running_here(self.server_thread.port, False))

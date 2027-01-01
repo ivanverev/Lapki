@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -39,11 +40,15 @@ def has_personal_database():
 def running_here(port, demo):
     conn = HTTPConnection("127.0.0.1", port, timeout=1)
     try:
-        conn.request("GET", "/login/")
+        from config.instance import proof
+
+        nonce = secrets.token_hex(16)
+        conn.request("GET", "/login/", headers={"X-Lapki-Probe": nonce})
         response = conn.getresponse()
-        page = response.read(65536).decode(errors="replace")
-        marker = 'value="demo_owner"' if demo else 'name="password"'
-        return response.status == 200 and "Лапки" in page and marker in page
+        response.read(65536)
+        return response.status == 200 and secrets.compare_digest(
+            response.getheader("X-Lapki-Instance", ""), proof(nonce, demo, ROOT)
+        )
     except (OSError, HTTPException):
         return False
     finally:
