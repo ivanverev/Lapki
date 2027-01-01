@@ -140,6 +140,27 @@ class SyncTests(TestCase):
     def load(self, **options):
         return synchronize(fetch=lambda n: page(self.records, n), delay=0, **options)
 
+    def test_interactive_verification_rejects_changed_registration(self):
+        from .sync import extend_catalog, registry_progress
+
+        self.load(max_pages=2)
+        item = Medication.objects.get(external_uuid=self.records[0]["uuid"])
+        self.records[0]["registryStatus"]["name"] = "Приостановлена"
+        self.records[0]["updateDate"] = "18.12.2026 10:30:00"
+        with (
+            patch("medications.client.fetch", return_value=page(self.records)),
+            self.assertRaises(RegistryError),
+        ):
+            extend_catalog(registry_progress()["next"])
+        self.assertEqual(registry_progress()["next"], 1)
+        self.client.force_login(get_user_model().objects.create_user("reader"))
+        self.assertContains(
+            self.client.get(reverse("medication", args=[item.pk])), "Сверка не завершена"
+        )
+        self.load()
+        item.refresh_from_db()
+        self.assertEqual(item.status, "Приостановлена")
+
     def test_changed_status_on_second_pass(self):
         def fetch(number):
             if number == 2:
