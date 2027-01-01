@@ -40,6 +40,31 @@ class CatalogImportTests(TestCase):
         self.user = get_user_model().objects.create_user("reader")
         self.client.force_login(self.user)
 
+    def test_resubmit_after_rejection(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        from .proposals import decide
+
+        for color in ("red", "blue", "blue"):
+            buf = BytesIO()
+            Image.new("RGB", (10, 10), color).save(buf, "PNG")
+            self.client.post(
+                self.url,
+                {
+                    "name": "Гель",
+                    "picture": SimpleUploadedFile(
+                        "box.png", buf.getvalue(), content_type="image/png"
+                    ),
+                },
+            )
+            if color == "red":
+                decide(CatalogProposal.objects.get().pk, "reject")
+        old, new = CatalogProposal.objects.order_by("pk")
+        self.assertEqual((old.state, new.state), ("rejected", "pending"))
+        self.assertNotEqual(old.digest, new.digest)
+
     def test_submit_private_then_publish_once(self):
         data = {"name": "Пример", "strength": "5 мг"}
         self.assertContains(self.client.get(self.url, {"name": "Пример"}), "Пример")

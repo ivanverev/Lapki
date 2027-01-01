@@ -49,6 +49,42 @@ class DecisionTests(TestCase):
         self.staff.save()
         self.assertEqual(self.client.get(self.url).status_code, 302)
 
+    def test_indexed_replacement_and_case(self):
+        import json
+
+        from .photos import directory, photo_index
+
+        self.enterContext(self.settings(MEDIA_ROOT=self.enterContext(TemporaryDirectory())))
+        fields = {
+            "name": "Пример",
+            "producer": "Завод",
+            "form": "гель",
+            "strength": "5 мг",
+            "package": "2 г",
+        }
+        item = Medication.objects.create(external_uuid=uuid4(), **fields)
+        old = save_thumbnail(b"old")
+        manual = {
+            "record": signature(item),
+            "kind": "pack",
+            "digest": old,
+            "source": "https://example.org/a",
+        }
+        (directory() / "index.json").write_text(json.dumps({item.external_uuid.hex: manual}))
+        fields["name"] = "ПРИМЕР"
+        entry = CatalogProposal.objects.create(key="two", digest=save_thumbnail(b"new"), **fields)
+        with self.assertRaisesRegex(ValueError, "уже есть"):
+            decide(entry.pk, "publish")
+        with self.assertRaisesRegex(ValueError, "замену"):
+            decide(entry.pk, "link", item.pk)
+        first = photo_for(item, photo_index())["url"]
+        self.assertEqual(self.client.get(first).content, b"old")
+        updated = decide(entry.pk, "link", item.pk, replace=True)
+        url = photo_for(updated, photo_index())["url"]
+        self.assertContains(self.client.get(reverse("medication", args=[item.pk])), url)
+        self.assertEqual(self.client.get(url).content, b"new")
+        self.assertEqual(self.client.get(first).status_code, 404)
+
     def test_superuser_link(self):
         self.staff.is_superuser = True
         self.staff.save()
@@ -177,9 +213,12 @@ class MediaTests(TestCase):
         Image.effect_noise((90, 90), 80).save(buf, "WEBP")
         data = buf.getvalue()
         item = Medication.objects.create(external_uuid=uuid4(), name="Гель")
-        picture = dict(
-            record=signature(item), kind="pack", contributed=True, digest=save_thumbnail(data)
-        )
+        picture = {
+            "record": signature(item),
+            "kind": "pack",
+            "contributed": True,
+            "digest": save_thumbnail(data),
+        }
         item.illustration = picture
         item.save()
         url = photo_for(item, {})["url"]

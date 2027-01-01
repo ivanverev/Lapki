@@ -82,7 +82,8 @@ class ProposalDecision(forms.Form):
     target = forms.IntegerField(label="ID существующего препарата", min_value=1, required=False)
 
     verified = forms.BooleanField(
-        label="Я сверил вариант на фото с препаратом, включая дозировку и фасовку", required=False
+        label="Я сверил фото, дозировку и фасовку. При создании подтверждаю, что это отдельный вариант",
+        required=False,
     )
     replace = forms.BooleanField(label="Заменить существующее изображение", required=False)
 

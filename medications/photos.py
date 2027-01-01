@@ -66,6 +66,14 @@ def _index(filename):
 
 def photo_for(item, index):
     manual = index.get(item.external_uuid.hex)
+    picture = item.illustration
+    if (
+        isinstance(manual, dict)
+        and isinstance(picture, dict)
+        and picture.get("replaces")
+        and picture["replaces"] == manual.get("digest")
+    ):
+        return photo_info(item, picture) or photo_info(item, manual)
     return photo_info(item, manual) or photo_info(item, item.illustration)
 
 

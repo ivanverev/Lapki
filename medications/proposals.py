@@ -26,10 +26,17 @@ def propose_product(key, url, name, producer, picture):
     )
 
 
+@transaction.atomic
 def submit(form, user):
     fields = {name: form.cleaned_data[name] for name in form.Meta.fields}
     key = proposal_key(user.pk, *(folded(value) for value in fields.values()))
     picture = form.cleaned_data["picture"]
+    previous = CatalogProposal.objects.select_for_update().filter(key=key).first()
+    while previous and previous.state == CatalogProposal.State.REJECTED:
+        if not picture or hashlib.sha256(picture).hexdigest() == previous.digest:
+            return previous, False
+        key = proposal_key(key, previous.pk)
+        previous = CatalogProposal.objects.filter(key=key).first()
     if picture:
         fields["digest"] = lambda: save_thumbnail(picture)
     return CatalogProposal.objects.get_or_create(key=key, defaults={**fields, "author": user})
@@ -68,16 +75,37 @@ def decide(pk, action, medication_id=None, *, verified=False, replace=False):
         entry.save(update_fields=["state"])
         return None
 
+    replaces = ""
     if action == "link":
         item = Medication.objects.select_for_update().get(pk=medication_id)
         check_link(entry, item, verified, replace)
+        if replace and (existing := photo_for(item, photo_index())):
+            replaces = (item.illustration or {}).get("replaces") or existing["digest"]
+            manual = photo_index().get(item.external_uuid.hex)
+            if isinstance(manual, dict) and manual.get("digest") == existing["digest"]:
+                replaces = existing["digest"]
     elif action == "publish":
         fields = {
             name: getattr(entry, name)
             for name in ("name", "form", "strength", "package", "producer")
         }
-        if Medication.objects.filter(**fields).exists():
-            raise ValueError("Такая карточка уже есть. Используйте --link.")
+        identity = {k: folded(" ".join(v.split())).strip("# ") for k, v in fields.items()}
+        for candidate in (
+            Medication.objects.search(identity["name"]).values(*fields, "number", "pk").iterator()
+        ):
+            values = {k: folded(" ".join(candidate[k].split())).strip("# ") for k in fields}
+            if values["name"] != identity["name"] or any(
+                values[k] and v and values[k] != v for k, v in identity.items()
+            ):
+                continue
+            if values == identity and all(values.values()) and not candidate["number"]:
+                raise ValueError(
+                    f"Такая карточка уже есть (№{candidate['pk']}). Используйте --link."
+                )
+            if not verified:
+                raise ValueError(
+                    f"Возможное совпадение №{candidate['pk']}. Свяжите карточки или подтвердите, что это разные варианты."
+                )
         item = Medication.objects.create(
             external_uuid=uuid4(), from_registry=False, reference=entry.url, **fields
         )
@@ -94,6 +122,7 @@ def decide(pk, action, medication_id=None, *, verified=False, replace=False):
             "source": entry.url,
             "kind": "pack",
             "contributed": True,
+            "replaces": replaces,
         }
         item.save(update_fields=["illustration"])
     entry.medication = item
