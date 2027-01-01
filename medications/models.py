@@ -144,6 +144,13 @@ def species_choices(items=None):
     return sorted({name for names in values for name in names}, key=str.casefold)
 
 
+class RegistryCheckpoint(models.Model):
+    """Ordered UUIDs from the current verified prefix, independent of historical cards."""
+
+    total = models.PositiveIntegerField()
+    ids = models.JSONField()
+
+
 class SyncRun(models.Model):
     started = models.DateTimeField("Начало", default=timezone.now)
     finished = models.DateTimeField("Завершение", null=True)

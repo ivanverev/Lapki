@@ -397,7 +397,7 @@
       error.hidden = false;
       if (!remote && page === 1) showCount("—");
       error.querySelector("span").textContent = remote
-        ? "Не удалось получить препараты из «Галена». Попробуйте позже."
+        ? "Каталог неполный. Повторите загрузку из «Галена»."
         : "Не удалось загрузить препараты.";
       error.querySelector("button").onclick = () => load(page, remote);
       if (drawer.open) drawer.close();

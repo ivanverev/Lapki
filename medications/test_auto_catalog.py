@@ -60,7 +60,7 @@ class AutomaticCatalogTests(TestCase):
         self.assertNotContains(final, "data-extend=")
         self.assertNotContains(self.client.get(self.catalog), "data-extend=")
         self.client.post(self.endpoint(4))
-        self.assertEqual(self.fetch.call_count, 3)
+        self.assertEqual(self.fetch.call_count, 5)
         self.assertEqual(Medication.objects.count(), 32)
 
     def test_filtering_does_not_trigger_a_registry_scan(self):
@@ -93,7 +93,13 @@ class AutomaticCatalogTests(TestCase):
     def test_failed_or_repeated_page_preserves_previous_progress(self):
         self.client.post(self.endpoint(1))
         repeated = page([*self.records[:15], *self.records[:15], *self.records[30:]], 2)
-        self.fetch.side_effect = [RegistryError("offline"), repeated, page(self.records, 2)]
+        self.fetch.side_effect = [
+            RegistryError("offline"),
+            page(self.records),
+            repeated,
+            page(self.records),
+            page(self.records, 2),
+        ]
         for _ in range(2):
             self.assertEqual(self.client.post(self.endpoint(2)).status_code, 503)
             self.assertEqual(Medication.objects.count(), 15)
@@ -111,6 +117,41 @@ class AutomaticCatalogTests(TestCase):
         synchronize(max_pages=1)
         self.assertEqual(registry_progress()["next"], 3)
         self.assertEqual(Medication.objects.count(), 31)
+
+    def test_one_duplicate_cannot_complete_a_thirty_record_catalog(self):
+        self.records = self.records[:30]
+        self.client.post(self.endpoint(1))
+        self.records[15] = self.records[14]
+        self.assertEqual(self.client.post(self.endpoint(2)).status_code, 503)
+        self.assertEqual(registry_progress(), {"next": 2, "count": 15, "total": 30})
+        self.records[15] = record()
+        self.client.post(self.endpoint(2))
+        self.assertEqual(registry_progress(), {"next": None, "count": 30, "total": 30})
+
+    def test_changed_prefix_restarts_without_deleting_cards(self):
+        for change in ("insert", "delete", "swap"):
+            self.client.post(self.endpoint(1))
+            if change == "insert":
+                self.records.insert(0, record())
+            elif change == "delete":
+                self.records.pop()
+            else:
+                self.records[14], self.records[15] = self.records[15], self.records[14]
+            self.assertEqual(self.client.post(self.endpoint(2)).status_code, 503)
+            self.assertEqual(registry_progress()["next"], 1)
+            self.assertGreaterEqual(Medication.objects.count(), 15)
+            self.assertFalse(Medication.objects.filter(missing=True).exists())
+
+    def test_concurrent_continuation_during_fetch_is_rejected(self):
+        self.client.post(self.endpoint(1))
+
+        def overlapping(number, **kwargs):
+            self.assertEqual(self.client.post(self.endpoint(2)).status_code, 503)
+            return page(self.records, number)
+
+        self.fetch.side_effect = overlapping
+        self.assertEqual(self.client.post(self.endpoint(2)).status_code, 200)
+        self.assertEqual(registry_progress()["count"], 30)
 
     def test_expired_web_lock_and_active_import(self):
         lock = SyncRun.objects.create(registry_page=1)

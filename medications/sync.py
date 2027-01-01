@@ -2,12 +2,11 @@ import time
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
-from django.db.models.functions import Coalesce
+from django.db.models import Q
 from django.utils import timezone
 
 from . import client
-from .models import Medication, SyncRun
+from .models import Medication, RegistryCheckpoint, SyncRun
 from .normalize import RegistryError, normalize
 
 
@@ -44,7 +43,43 @@ def collect(run, max_pages, delay, fetch, progress):
         if progress:
             progress(f"Гален · страница {page} из {last} · записей {len(catalog)}")
         page += 1
+    # The source sorts by date without a snapshot token. Before reconciling
+    # absences, verify the ordered IDs in a second pass over multi-page results.
+    if max_pages is None and run.pages > 1:
+        ids = list(catalog)
+        for number in range(1, last + 1):
+            time.sleep(delay)
+            _, _, records = client.validate_page(fetch(number), number, run.total)
+            start = (number - 1) * client.PAGE_SIZE
+            if [normalize(r).external_uuid for r in records] != ids[
+                start : start + client.PAGE_SIZE
+            ]:
+                raise RegistryError("Состав страниц изменился. Повторите сверку.")
     return catalog
+
+
+class RegistryShift(RegistryError):
+    pass
+
+
+def checkpoint(run, catalog, complete):
+    ids = list(map(str, catalog))
+    previous = RegistryCheckpoint.objects.filter(pk=1).first()
+    if run.registry_page and run.registry_page > 1:
+        offset = (run.registry_page - 1) * client.PAGE_SIZE
+        if not previous or previous.total != run.total or len(previous.ids) != offset:
+            raise RegistryShift("Изменилось число записей. Повторите загрузку.")
+        if set(ids).intersection(previous.ids):
+            raise RegistryError("Повтор UUID на границе страниц. Каталог неполный.")
+        ids = previous.ids + ids
+    elif (
+        not complete
+        and previous
+        and previous.total == run.total
+        and previous.ids[: len(ids)] == ids
+    ):
+        return
+    RegistryCheckpoint.objects.update_or_create(pk=1, defaults={"total": run.total, "ids": ids})
 
 
 @transaction.atomic
@@ -52,8 +87,6 @@ def apply_catalog(run, catalog, preview, *, complete):
     if not SyncRun.objects.select_for_update().filter(pk=run.pk, finished=None).exists():
         raise RegistryError("Истекло время выполнения синхронизации.")
     existing = Medication.objects.in_bulk(catalog, field_name="external_uuid")
-    if run.registry_page and len(existing) == len(catalog):
-        raise RegistryError("Реестр повторил загруженную страницу.")
     fields = [
         f.name
         for f in Medication._meta.concrete_fields
@@ -84,6 +117,7 @@ def apply_catalog(run, catalog, preview, *, complete):
                 for item in items[:10]:
                     preview(f"{label} · {item.name} · {item.number or item.external_uuid}")
     else:
+        checkpoint(run, catalog, complete)
         Medication.objects.bulk_create(new, batch_size=100)
         Medication.objects.bulk_update(changed, [*fields, "synced_at"], batch_size=12)
         for start in range(0, len(unchanged), 500):
@@ -99,6 +133,17 @@ def apply_catalog(run, catalog, preview, *, complete):
 
 def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=None):
     try:
+        if run.registry_page and run.registry_page > 1:
+            previous = RegistryCheckpoint.objects.get(pk=1)
+            number = run.registry_page - 1
+            total, _, records = client.validate_page(fetch(number), number, 0)
+            if (
+                total != previous.total
+                or [str(normalize(r).external_uuid) for r in records]
+                != previous.ids[-client.PAGE_SIZE :]
+            ):
+                raise RegistryShift("Границы страниц изменились. Начните загрузку заново.")
+            run.total = total
         catalog = collect(run, max_pages, delay, fetch or client.fetch, progress)
         complete = (
             run.registry_page is None
@@ -109,9 +154,12 @@ def execute(run, *, max_pages=None, delay=2, preview=None, fetch=None, progress=
         apply_catalog(run, catalog, preview, complete=complete)
     except (Exception, KeyboardInterrupt) as exc:
         error = str(exc) if isinstance(exc, RegistryError) else type(exc).__name__
-        SyncRun.objects.filter(pk=run.pk, finished=None).update(
-            pages=run.pages, total=run.total, error=error, finished=timezone.now()
-        )
+        with transaction.atomic():
+            active = SyncRun.objects.filter(pk=run.pk, finished=None).update(
+                pages=run.pages, total=run.total, error=error, finished=timezone.now()
+            )
+            if active and isinstance(exc, RegistryShift):
+                RegistryCheckpoint.objects.filter(pk=1).delete()
         raise
     return run
 
@@ -128,20 +176,17 @@ def synchronize(*, dry_run=False, max_pages=None, delay=2, preview=None, fetch=N
 
 
 def registry_progress():
-    # A later quick import must not rewind a longer successful import.
-    last = (
-        SyncRun.objects.filter(dry_run=False, error="", finished__isnull=False, pages__gt=0)
-        .annotate(following=Coalesce("registry_page", 1) + F("pages"))
-        .order_by("-following", "-finished")
-        .first()
-    )
-    count = Medication.objects.filter(from_registry=True).count()
-    if not count:
+    current = RegistryCheckpoint.objects.filter(pk=1).first()
+    if not current:
+        # Standalone offline fixtures have no sync history to resume.
+        if not SyncRun.objects.filter(dry_run=False).exists():
+            count = Medication.objects.filter(from_registry=True).count()
+            if count:
+                return {"next": None, "count": count, "total": 0}
         return {"next": 1, "count": 0, "total": 0}
-    if not last:
-        return {"next": None, "count": count, "total": 0}
-    more = count < last.total and (last.following - 1) * client.PAGE_SIZE < last.total
-    return {"next": last.following if more else None, "count": count, "total": last.total}
+    count = len(current.ids)
+    following = count // client.PAGE_SIZE + 1 if count < current.total else None
+    return {"next": following, "count": count, "total": current.total}
 
 
 def extend_catalog(expected):

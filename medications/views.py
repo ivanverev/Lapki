@@ -75,7 +75,7 @@ def load_registry_page(request, number):
     try:
         extend_catalog(number)
     except (RegistryError, DatabaseError):
-        return JsonResponse({"error": "Не удалось загрузить страницу реестра."}, status=503)
+        return JsonResponse({"error": "Каталог неполный. Повторите загрузку."}, status=503)
     return catalog_results(request, partial=True, extending=True)
 
 
