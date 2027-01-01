@@ -56,14 +56,18 @@
     <div class="split">
       <section class="panel flush">
         <header>
-          <h2>Приёмы на сегодня</h2>
+          <h2>{% if first_due %}Остальные приёмы{% else %}Приёмы на сегодня{% endif %}</h2>
           <a href="{% url 'calendar' %}">Календарь {% icon 'chevron-right' %}</a>
         </header>
-        {% for row in rows %}
-          {% include "event.html" %}
-        {% empty %}
-          <p class="empty">На сегодня приёмов нет. Добавить курс можно в карточке питомца.</p>
-        {% endfor %}
+        {% if first_due and rows|length == 1 %}
+          <p class="empty">Других приёмов на сегодня нет.</p>
+        {% else %}
+          {% for row in rows %}
+            {% if row != first_due %}{% include "event.html" %}{% endif %}
+          {% empty %}
+            <p class="empty">На сегодня приёмов нет. Добавить курс можно в карточке питомца.</p>
+          {% endfor %}
+        {% endif %}
       </section>
       <section class="panel flush">
         <header>
