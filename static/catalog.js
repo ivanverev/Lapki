@@ -192,16 +192,6 @@
     return button;
   });
 
-  // Give long values an ellipsis without shortening the actual menu options.
-  function prepareSelect(field) {
-    if (!("HTMLSelectedContentElement" in window)) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.append(document.createElement("selectedcontent"));
-    field.prepend(button);
-  }
-  selects.forEach(prepareSelect);
-
   function updateActive() {
     let count = 0;
     selects.forEach((field, index) => {
@@ -223,6 +213,7 @@
       for (const option of select.options) {
         option.disabled = pending && !!option.value && !option.selected;
       }
+      select.dispatchEvent(new Event("optionsupdated"));
     }
   }
 
@@ -398,7 +389,7 @@
         const value = field.value;
         select.replaceChildren(...field.children);
         select.value = value;
-        prepareSelect(select);
+        select.dispatchEvent(new Event("optionsupdated"));
       }
       updateActive();
       indexCards(next);
@@ -478,7 +469,7 @@
     else loadMore();
   };
   search.addEventListener("input", () => update(search.value ? 220 : 0));
-  filters.addEventListener("change", () => update());
+  filters.addEventListener("change", event => { if (selects.includes(event.target)) update(); });
   form.addEventListener("submit", event => {
     event.preventDefault();
     update();
@@ -498,7 +489,7 @@
     event.preventDefault();
     for (const field of selects) field.value = "";
     update();
-    (drawer.open ? selects[0] : search).focus();
+    (drawer.open ? (filters.querySelector(".zone-toggle") || selects[0]) : search).focus();
   });
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey));

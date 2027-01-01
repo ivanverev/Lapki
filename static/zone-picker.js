@@ -4,9 +4,11 @@
   const clean = text => text.toLowerCase().replaceAll("ё", "е")
     .replace(/[_.,·/]+|-(?=\p{L})/gu, " ").trim();
 
-  for (const select of document.querySelectorAll("select[data-zone-select]:enabled")) {
+  for (const select of document.querySelectorAll("select[data-zone-select]:enabled, .med-filters select:enabled")) {
     // The original select owns the submitted IANA key, even after history restoration.
-    const options = Array.from(select.options, option => ({
+    const catalog = Boolean(select.closest(".med-filters"));
+    const labelText = select.labels[0]?.textContent.trim();
+    const options = () => Array.from(select.options).filter(option => !option.disabled).map(option => ({
       value: option.value,
       label: option.text,
       search: clean(option.text + " " + option.value)
@@ -29,6 +31,21 @@
     const input = root.querySelector("input");
     const list = root.querySelector(".zone-list");
     const empty = root.querySelector("small");
+    if (catalog) {
+      input.placeholder = "Поиск по списку";
+      input.setAttribute("aria-label", "Поиск · " + labelText);
+      list.setAttribute("aria-label", labelText);
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.textContent = "Очистить поиск";
+      clear.className = "plain";
+      clear.onclick = () => {
+        input.value = "";
+        filter();
+        input.focus();
+      };
+      input.after(clear);
+    }
     toggle.id = select.id + "_toggle";
     panel.id = select.id + "_panel";
     list.id = select.id + "_list";
@@ -40,8 +57,12 @@
     }
     let active = -1;
 
+    function caption() {
+      toggle.firstElementChild.textContent = select.selectedOptions[0]?.text || (catalog ? "Все" : "Выберите пояс");
+    }
+
     function close() {
-      toggle.firstElementChild.textContent = select.selectedOptions[0]?.text || "Выберите пояс";
+      caption();
       toggle.setAttribute("aria-expanded", "false");
       panel.hidden = true;
     }
@@ -65,7 +86,7 @@
     function filter() {
       const query = clean(input.value);
       const words = query.split(/\s+/);
-      const matches = options.filter(option => words.every(word => option.search.includes(word)));
+      const matches = options().filter(option => words.every(word => option.search.includes(word)));
       if (query) {
         matches.sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
       }
@@ -82,7 +103,7 @@
       list.replaceChildren(fragment);
       empty.hidden = matches.length > 0;
       list.scrollTop = query ? 0 : (list.children[select.selectedIndex]?.offsetTop || 0);
-      highlight(query ? 0 : select.selectedIndex);
+      highlight(query ? 0 : matches.findIndex(option => option.value === select.value));
     }
 
     function open(text = "") {
@@ -99,7 +120,7 @@
     }
 
     function choose(item) {
-      if (!item) return;
+      if (!item || !options().some(o => o.value === item.dataset.value)) return;
       select.value = item.dataset.value;
       close();
       toggle.focus({ preventScroll: true });
@@ -142,6 +163,13 @@
       if (!root.contains(event.target)) close();
     });
     select.addEventListener("change", close);
+    if (catalog) {
+      select.addEventListener("optionsupdated", () => {
+        caption();
+        if (!panel.hidden) filter();
+      });
+      select.closest(".med-catalog")?.querySelector("dialog")?.addEventListener("close", close);
+    }
     select.form.addEventListener("reset", () => setTimeout(close));
     window.addEventListener("pageshow", close);
     close();

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'medications.css' %}?v=compact">
-  <script defer src="{% static 'catalog.js' %}?v=verify"></script>
+  <link rel="stylesheet" href="{% static 'medications.css' %}?v=searchable">
+  <script defer src="{% static 'catalog.js' %}?v=searchable"></script>
+  <script defer src="{% static 'zone-picker.js' %}?v=searchable"></script>
 {% endblock %}
 {% block content %}
   {% if empty and not registry.next %}

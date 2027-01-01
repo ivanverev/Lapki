@@ -337,3 +337,15 @@ html:has(#med-drawer[open]) { overflow: hidden }
 #med-results { display: grid; gap: 6px; max-height: 330px; overflow-y: auto }
 #med-results button { display: block; text-align: left; min-width: 0; overflow-wrap: anywhere }
 #med-results button:focus-visible { outline-offset: -4px }
+
+.med-filters > div { min-width: 0 }
+.med-filters select[hidden] { display: none !important }
+.med-filters .zone-panel { min-width: 0 }
+.med-filters .zone-panel .plain { font-size: 13px; padding: 6px 4px; min-height: 32px }
+.med-filters .zone-toggle { font-size: 14px }
+.med-filters select:has(option:checked:not([value=""])) + .zone-picker .zone-toggle {
+  background: var(--primary-soft);
+  color: var(--selected);
+  font-weight: 700;
+}
+.med-filters:has(.zone-panel:not([hidden])) { z-index: 8 }

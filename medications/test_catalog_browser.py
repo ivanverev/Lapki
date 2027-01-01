@@ -155,6 +155,34 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             expect(page.locator("body")).to_contain_text("150,75 мг")
             expect(page.locator("body")).to_contain_text("150 мл")
 
+    def test_search_filter_values_without_submitting(self):
+        for i in range(24):
+            self.release(f"Р-{i}", group=f"Берёза {i}")
+        with self.browser_page() as page:
+            for width in (1366, 390):
+                page.set_viewport_size({"width": width, "height": 844})
+                page.goto(self.catalog)
+                if width < 1000:
+                    page.locator("#med-open").click()
+                page.locator("#id_group_toggle").click()
+                field = page.locator("#id_group_panel input")
+                expect(field).to_be_focused()
+                field.fill("ничего")
+                expect(page.locator("#id_group_panel [role=status]")).to_be_visible()
+                expect(page.locator("#id_group")).to_have_value("")
+                page.locator("#id_group_panel button").click()
+                field.fill("БЕРЕЗА 2")
+                page.keyboard.press("ArrowDown")
+                page.keyboard.press("Enter")
+                expect(page.locator("#id_group")).to_have_value("Берёза 20")
+                expect(page.locator(".med-card")).to_have_count(1)
+                page.locator("#id_group_toggle").click()
+                page.keyboard.press("Escape")
+                expect(page.locator("#id_group_panel")).to_be_hidden()
+                page.locator(".med-filters [data-med-reset]").click()
+                expect(page.locator("#id_group")).to_have_value("")
+                expect(page.locator(".med-card")).to_have_count(16)
+
     def test_scrolling_filters_and_draft_keep_the_selected_release(self):
         for i in range(15):
             Medication.objects.create(
@@ -193,9 +221,12 @@ class CatalogBrowserTests(StaticLiveServerTestCase):
             )
 
         page.locator("#med-open").click()
-        page.locator("#id_species").select_option("cat")
+        page.locator("#id_species_toggle").click()
+        page.locator('#id_species_list [data-value="cat"]').click()
         expect(page.locator("#id_form option")).to_have_count(2)
-        page.locator("#id_group").select_option("Вторая")
+        page.locator("#id_group_toggle").click()
+        page.locator("#id_group_panel input").fill("ТОРА")
+        page.keyboard.press("Enter")
         expect(tiles).to_have_count(1)
         expect(tiles).to_contain_text("Р-102")
         page.locator("#med-drawer [data-med-reset]").click()
