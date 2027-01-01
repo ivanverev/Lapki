@@ -262,6 +262,21 @@ class ReportSnapshotTests(TransactionTestCase):
             ),
         )
 
+    def test_pdf_diary_fits_short_report_and_can_span_multiple_pages(self):
+        def pages():
+            with PdfDocument(b"".join(self.request_report("pdf").streaming_content)) as pdf:
+                return [p.get_textpage().get_text_range() for p in pdf]
+
+        short = pages()
+        self.assertEqual(len(short), 2)
+        self.assertIn("Бодра", short[-1])
+        self.pet.observations.update(note="Начало\n" + "Строка\n" * 180 + "Конец")
+        long = pages()
+        self.assertIn("Конец", long[-1])
+        self.assertEqual("".join(long).count("Строка"), 180)
+        for text in long:
+            self.assertLessEqual(text.count("Комментарий"), 1)
+
     def test_office_structure_and_numeric_chart_sources(self):
         def download(fmt):
             return BytesIO(b"".join(self.request_report(fmt).streaming_content))

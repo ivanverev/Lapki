@@ -117,6 +117,14 @@ def sections(data):
     )
 
 
+class ReportTable(LongTable):
+    def split(self, availWidth, availHeight):
+        # Keep a row intact when the next page has room for it. Split very
+        # tall rows near the top, leaving space for the heading and header.
+        self.splitInRow = int(availHeight >= A4[1] * 0.75)
+        return super().split(availWidth, availHeight)
+
+
 def pdf_file(data, stream):
     width, height = A4
     doc = SimpleDocTemplate(
@@ -169,7 +177,7 @@ def pdf_file(data, stream):
             continue
         grid = [[para(label, header) for label in labels]]
         grid.extend([para(value, cell) for value in row] for row in rows)
-        table = LongTable(grid, [w * 5.1 for w in widths], repeatRows=1, splitInRow=1)
+        table = ReportTable(grid, [w * 5.1 for w in widths], repeatRows=1)
         table.setStyle(
             TableStyle(
                 [
@@ -182,8 +190,8 @@ def pdf_file(data, stream):
                         [colors.white, colors.HexColor("#f1f6f5")],
                     ),
                     ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors.HexColor("#cedbd8")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
                 ]
             )
         )
