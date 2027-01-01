@@ -1,0 +1,21 @@
+{% extends "admin/change_list.html" %}
+
+{% block content %}
+  <section class="module">
+    <h2>Планировщик и очередь отправки</h2>
+    {% if not configured %}
+      <p class="errornote">Бот не настроен.</p>
+    {% elif warning %}
+      <p class="errornote">{{ warning }}</p>
+    {% endif %}
+    <p>Последний полный проход · <strong>{{ current.completed_at|date:"d.m.Y H:i:s"|default:"нет данных" }}</strong></p>
+    <p>Последнее сообщение, принятое Telegram · <strong>{{ current.last_sent_at|date:"d.m.Y H:i:s"|default:"нет данных" }}</strong></p>
+    <p>В очереди · <strong>{{ queue.pending }}</strong>
+      &nbsp; Из них просрочено · <strong>{{ queue.overdue }}</strong>
+      &nbsp; Самая долгая просрочка · <strong>{{ age }}</strong></p>
+    <p class="help">Учитываются созданные задания на отправку напоминаний и сводок.
+      Просрочка начинается, когда проходит срок следующей попытки.
+      Правки карточек и проверка связи не учитываются. Пустая очередь допустима.</p>
+  </section>
+  {{ block.super }}
+{% endblock %}

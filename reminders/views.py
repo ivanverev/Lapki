@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from pets.models import Pet
 from treatment.services.calendar import accessible, request_time
 
-from . import accounts, delivery, telegram
+from . import accounts, delivery, diagnostics, telegram
 from .forms import (
     ACCOUNT_CHANGED,
     ConfirmForm,
@@ -23,7 +23,7 @@ from .forms import (
     SubscriptionForm,
 )
 from .messages import connection_test
-from .models import DispatchStatus, Pairing, Reminder, TelegramAccount
+from .models import Digest, DispatchStatus, Pairing, Reminder, TelegramAccount
 from .timing import GRACE
 
 SESSION_KEY = "telegram_start"
@@ -151,7 +151,7 @@ def uncertain_period(account, selected, status, now):
         return None
     first_enabled = account.enabledperiod_set.aggregate(at=Min("started_at"))["at"]
     known_from = first_enabled or account.enabled_since or cutoff
-    first_run = status.history_start if status else cutoff
+    first_run = status.history_start if status and status.checked_at else cutoff
     stop = min(cutoff, max(known_from, first_run or start))
     if (
         start < stop
@@ -201,21 +201,25 @@ def reminders(request):
     selected = request.session.get(SELECTION_KEY, [pet.pk for pet in pets])
     upcoming = []
     warning = ""
+    history = last_sent = completed = None
     expired = uncertain = recovering = None
     if account:
         selected = set(account.subscriptions.values_list("pet_id", flat=True)) & {
             p.pk for p in pets
         }
         status = DispatchStatus.objects.filter(bot=settings.TELEGRAM_BOT_USERNAME).first()
-        history = Reminder.objects.filter(
+        personal = Reminder.objects.filter(
             subscription__account=account,
             subscription__pet_id__in=selected,
             intake__prescription__course__pet_id=F("subscription__pet_id"),
             intake__prescription__course__deleted_at=None,
-            sent_at=None,
         )
+        summaries = Digest.objects.filter(account=account)
+        history = diagnostics.history_page(personal, summaries, request.GET.get("history"))
+        last_sent = diagnostics.last_accepted(personal, summaries)
+        completed = status.completed_at if status else None
         missed = (
-            history.filter(state=Reminder.State.EXPIRED)
+            personal.filter(state=Reminder.State.EXPIRED, sent_at=None)
             .select_related("intake__prescription__course__pet")
             .order_by("-due_at", "-pk")
         )
@@ -225,25 +229,29 @@ def reminders(request):
             selected
             and status
             and status.recovery_from
+            and status.checked_at
             and status.recovery_from < status.checked_at
         ):
-            recovering = status
+            recovering = True
         if account.enabled_since:
-            if not status or status.checked_at < now - timedelta(minutes=3):
-                warning = (
-                    "Рассылка не запускалась последние 3 минуты. Пока сверяйтесь с календарём."
-                )
-            elif history.filter(
-                state=Reminder.State.FAILED,
-                due_at__gte=max(account.enabled_since, now - timedelta(days=1)),
-                intake__status="planned",
-            ).exists():
+            warning = diagnostics.scheduler_warning(status, now)
+            if (
+                not warning
+                and personal.filter(
+                    state=Reminder.State.FAILED,
+                    sent_at=None,
+                    due_at__gte=max(account.enabled_since, now - timedelta(days=1)),
+                    intake__status="planned",
+                ).exists()
+            ):
                 warning = (
                     "За последние сутки не удалось отправить напоминание. Проверьте календарь."
                 )
-            upcoming = accessible(request.user).upcoming(now).filter(
-                prescription__course__pet_id__in=selected, prescription__closed_at=None
-            )[:3]
+            upcoming = (
+                accessible(request.user)
+                .upcoming(now)
+                .filter(prescription__course__pet_id__in=selected, prescription__closed_at=None)[:3]
+            )
     if isinstance(invalid, ConfirmForm) and not pair:
         messages.error(request, accounts.EXPIRED)
         return redirect("reminders")
@@ -271,6 +279,9 @@ def reminders(request):
             "subscription_form": subscription_form,
             "checked": checked,
             "warning": warning,
+            "history": history,
+            "last_sent": last_sent,
+            "completed": completed,
             "expired": expired,
             "uncertain": uncertain,
             "recovering": recovering,

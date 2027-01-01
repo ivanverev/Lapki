@@ -1,5 +1,8 @@
+from django.conf import settings
 from django.contrib import admin
+from django.utils import timezone
 
+from . import diagnostics, telegram
 from .models import (
     BotUpdate,
     Digest,
@@ -52,14 +55,20 @@ class SubscriptionAdmin(ReadOnlyAdmin):
     search_fields = ("account__user__username", "pet__name")
 
 
+class DeliveryAdmin(ReadOnlyAdmin):
+    @admin.display(description="Исход")
+    def outcome(self, obj):
+        return diagnostics.outcome(obj)
+
+
 @admin.register(Digest)
-class DigestAdmin(ReadOnlyAdmin):
-    list_display = ("user", "kind", "day", "due_at", "state", "attempts")
+class DigestAdmin(DeliveryAdmin):
+    list_display = ("user", "kind", "due_at", "sent_at", "outcome", "send_errors")
     list_filter = ("kind", "state")
     list_select_related = ("account__user",)
     search_fields = ("account__user__username", "kind")
-    fields = ("user", "kind", "day", "due_at", "state", "next_try", "attempts")
-    readonly_fields = ("user",)
+    fields = (*list_display, "day", "state", "next_try", "attempts")
+    readonly_fields = ("user", "outcome")
 
     @admin.display(description="Получатель")
     def user(self, obj):
@@ -95,8 +104,8 @@ class FamilyCancellationAdmin(ReadOnlyAdmin):
 
 
 @admin.register(Reminder)
-class ReminderAdmin(ReadOnlyAdmin):
-    list_display = ("intake", "recipient", "due_at", "state", "repeat", "attempts", "sent_at")
+class ReminderAdmin(DeliveryAdmin):
+    list_display = ("intake", "recipient", "due_at", "sent_at", "outcome", "repeat", "send_errors")
     list_filter = ("state", "repeat")
     list_select_related = ("subscription__account", "intake__prescription")
     search_fields = ("subscription__account__user__username", "subscription__pet__name")
@@ -114,5 +123,28 @@ class BotUpdateAdmin(ReadOnlyAdmin):
 
 @admin.register(DispatchStatus)
 class DispatchStatusAdmin(ReadOnlyAdmin):
-    list_display = ("bot", "checked_at", "recovery_from", "history_start")
+    list_display = (
+        "bot",
+        "completed_at",
+        "last_sent_at",
+        "checked_at",
+        "recovery_from",
+        "history_start",
+    )
     search_fields = ("bot",)
+    change_list_template = "admin/reminders/dispatch_status.html"
+
+    def changelist_view(self, request, extra_context=None):
+        if self.has_view_permission(request):
+            now = timezone.now()
+            queue = diagnostics.queue_summary(now)
+            status = DispatchStatus.objects.filter(bot=settings.TELEGRAM_BOT_USERNAME).first()
+            extra_context = {
+                **(extra_context or {}),
+                "configured": telegram.configured(),
+                "current": status,
+                "warning": diagnostics.scheduler_warning(status, now),
+                "queue": queue,
+                "age": diagnostics.age_label(queue["age"]),
+            }
+        return super().changelist_view(request, extra_context)

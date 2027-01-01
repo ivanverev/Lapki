@@ -288,12 +288,12 @@ class LinkTests(ReminderTestCase):
     def test_site_warns_if_scheduler_offline_even_after_successful_test(self):
         account = self.connect()
         delivery.dispatch()
-        self.assertNotContains(self.client.get(self.url), "не запускалась")
+        self.assertNotContains(self.client.get(self.url), "не завершил полный проход")
         self.clock.return_value += timedelta(minutes=4)
         self.client.post(self.url, {"action": "test", "account_id": account.pk})
-        self.assertContains(self.client.get(self.url), "Рассылка не запускалась")
+        self.assertContains(self.client.get(self.url), "не завершил полный проход")
         delivery.dispatch()
-        self.assertNotContains(self.client.get(self.url), "не запускалась")
+        self.assertNotContains(self.client.get(self.url), "не завершил полный проход")
 
 
 class ReminderAdminTests(ReminderTestCase):

@@ -31,6 +31,11 @@ class TelegramAccount(models.Model):
     def zone(self):
         return user_zone(self.user)
 
+    def enabled_through(self, start, deadline):
+        if not self.blocked and self.enabled_since and self.enabled_since <= start:
+            return True
+        return self.enabledperiod_set.filter(started_at__lte=start, ended_at__gt=deadline).exists()
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     chat_id = models.PositiveBigIntegerField(unique=True)
     username = models.CharField(max_length=64, blank=True)
@@ -157,7 +162,38 @@ class FamilyCancellation(models.Model):
         verbose_name_plural = "Отмены семейных уведомлений"
 
 
-class Reminder(models.Model):
+class DeliveryRecord(models.Model):
+    """Keep send results independent of worker leases and subsequent card edits."""
+
+    class Stop(models.TextChoices):
+        PAUSED = "paused", "Напоминания были на паузе"
+        BLOCKED = "blocked", "Чат заблокирован"
+        CANCELLED = "cancelled", "Отменено"
+        EMPTY = "empty", "Нет данных для сводки"
+
+    sent_at = models.DateTimeField(null=True)
+    send_errors = models.PositiveSmallIntegerField("Ошибки отправки", null=True, default=0)
+    stop_reason = models.CharField("Причина остановки", max_length=10, choices=Stop, blank=True)
+
+    def cancelled(self, account=None, start=None):
+        reason = self.Stop.CANCELLED
+        if account and account.blocked:
+            reason = self.Stop.BLOCKED
+        elif account and (not account.enabled_since or account.enabled_since > start):
+            reason = self.Stop.PAUSED
+        return {"state": Reminder.State.FINISHED, "stop_reason": reason}
+
+    def send_failure(self, status):
+        return {
+            "send_errors": (self.send_errors or 0) + 1,
+            "stop_reason": self.Stop.BLOCKED if status == 403 else "",
+        }
+
+    class Meta:
+        abstract = True
+
+
+class Reminder(DeliveryRecord):
     class State(models.TextChoices):
         PENDING = "pending", "В очереди"
         SENT = "sent", "Отправлено"
@@ -170,14 +206,26 @@ class Reminder(models.Model):
     repeat = models.BooleanField(default=False)
     automatic = models.BooleanField(default=False)
     family_rule = models.ForeignKey(FamilyRule, null=True, on_delete=models.SET_NULL)
+    # Unlike the rule itself, the original type must survive rule removal.
+    family_alert = models.BooleanField("Семейное уведомление", null=True)
     due_at = models.DateTimeField()
     next_try = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
     state = models.CharField(max_length=10, choices=State, default=State.PENDING)
     message_id = models.PositiveBigIntegerField(null=True)
-    sent_at = models.DateTimeField(null=True)
     pending_action = models.CharField(max_length=8, blank=True)
     confirm_until = models.DateTimeField(null=True)
+
+    @property
+    def notification_type(self):
+        family = self.family_alert or self.family_rule_id
+        if self.repeat:
+            return "Повторное семейное уведомление" if family else "Повторное напоминание"
+        if family:
+            return "Семейное уведомление"
+        if self.family_alert is None:
+            return "Напоминание · тип неизвестен"
+        return "Напоминание · основное"
 
     class Meta:
         constraints = [
@@ -208,8 +256,10 @@ def cancel_family_alerts(sender, instance, using, origin, **kwargs):
         skip_through=timezone.now()
     )
     # Keep sent receipts and deduplication keys if either member unsubscribes.
-    Reminder.objects.using(using).filter(family_rule=instance, state=Reminder.State.PENDING).update(
-        state=Reminder.State.FINISHED
+    alerts = Reminder.objects.using(using).filter(family_rule=instance)
+    alerts.filter(family_alert=None).update(family_alert=True)
+    alerts.filter(state=Reminder.State.PENDING).update(
+        state=Reminder.State.FINISHED, stop_reason=Reminder.Stop.CANCELLED
     )
 
 
@@ -220,7 +270,10 @@ def refresh_receipts(sender, instance, created, raw, using, update_fields, **kwa
         return
     jobs = Reminder.objects.using(using).filter(intake=instance)
     jobs.filter(state=Reminder.State.PENDING, message_id=None).update(
-        state=Reminder.State.FINISHED, pending_action="", confirm_until=None
+        state=Reminder.State.FINISHED,
+        stop_reason=Reminder.Stop.CANCELLED,
+        pending_action="",
+        confirm_until=None,
     )
     jobs.filter(message_id__isnull=False).update(
         state=Reminder.State.SENT,
@@ -231,7 +284,7 @@ def refresh_receipts(sender, instance, created, raw, using, update_fields, **kwa
     )
 
 
-class Digest(models.Model):
+class Digest(DeliveryRecord):
     """One summary per chat, kind and local day. Contents are built at delivery."""
 
     account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
@@ -242,9 +295,7 @@ class Digest(models.Model):
     attempts = models.PositiveSmallIntegerField(default=0)
     state = models.CharField(
         max_length=10,
-        choices=[
-            choice for choice in Reminder.State.choices if choice[0] != Reminder.State.EXPIRED
-        ],
+        choices=Reminder.State,
         default=Reminder.State.PENDING,
     )
 
@@ -270,12 +321,25 @@ class BotUpdate(models.Model):
 
 class DispatchStatus(models.Model):
     bot = models.CharField(max_length=32, primary_key=True)
-    checked_at = models.DateTimeField()
+    checked_at = models.DateTimeField("Расписание проверено по", null=True)
+    completed_at = models.DateTimeField("Полный проход завершён", null=True)
+    last_sent_at = models.DateTimeField("Telegram принял сообщение", null=True)
     # First unverified delivery deadline, independent of the worker heartbeat.
     recovery_from = models.DateTimeField(null=True)
     # Before the first successful run, absence of a job is not proof of an outage.
     history_start = models.DateTimeField(null=True)
 
+    @classmethod
+    def record_send(cls, sent_at):
+        # A fast poll or a partially failed pass can send before the first full pass.
+        status, created = cls.objects.get_or_create(
+            bot=settings.TELEGRAM_BOT_USERNAME, defaults={"last_sent_at": sent_at}
+        )
+        if not created:
+            cls.objects.filter(pk=status.pk).filter(
+                models.Q(last_sent_at=None) | models.Q(last_sent_at__lt=sent_at)
+            ).update(last_sent_at=sent_at)
+
     class Meta:
         verbose_name = "проверка расписания"
-        verbose_name_plural = "Последний запуск рассылки"
+        verbose_name_plural = "Диагностика рассылки"

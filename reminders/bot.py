@@ -258,7 +258,12 @@ def _apply_action(item, action):
             subscription=item.subscription,
             intake=row,
             repeat=True,
-            defaults={"due_at": at, "next_try": at, "family_rule_id": item.family_rule_id},
+            defaults={
+                "due_at": at,
+                "next_try": at,
+                "family_rule_id": item.family_rule_id,
+                "family_alert": item.family_rule_id is not None,
+            },
         )
         if repeat.state != Reminder.State.PENDING or repeat.attempts:
             return Reply("Повтор уже использован.")

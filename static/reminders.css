@@ -14,6 +14,36 @@
   font-weight: 750
 }
 
+#history {
+  scroll-margin-top: 85px
+}
+
+.delivery-times {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  font-size: 14px
+}
+
+.delivery-times strong,
+.delivery-entry small {
+  display: block;
+  font-variant-numeric: tabular-nums
+}
+
+.delivery-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 14px
+}
+
+.delivery-entry p {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600
+}
+
 .reminder-layout details p {
   margin: 14px 0
 }

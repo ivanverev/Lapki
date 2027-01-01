@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block styles %}
-  <link rel="stylesheet" href="{% static 'reminders.css' %}?v=theme2">
+  <link rel="stylesheet" href="{% static 'reminders.css' %}?v=history">
 {% endblock %}
 {% block content %}
   <header>
@@ -21,7 +21,7 @@
             <p>С {{ uncertain.0|date:"d.m.Y H:i" }}{{ uncertain.0|offset_hint }} по {{ uncertain.1|date:"d.m.Y H:i" }}{{ uncertain.1|offset_hint }} не хватает данных, чтобы установить, все ли напоминания были отправлены. <a href="{% url 'calendar' %}?date={{ uncertain.0|date:'Y-m-d' }}">Свериться с календарём</a></p>
           {% endif %}
           {% if recovering %}
-            <p>Проверяем окна отправки, которые закрылись с {{ recovering.recovery_from|date:"d.m.Y H:i" }}{{ recovering.recovery_from|offset_hint }} по {{ recovering.checked_at|date:"d.m.Y H:i" }}{{ recovering.checked_at|offset_hint }}. Список ещё может пополниться.</p>
+            <p>Проверяем окна отправки за прошедшее время. Список ещё может пополниться.</p>
           {% endif %}
         </div>
       {% endif %}
@@ -34,7 +34,7 @@
               {% intake_status row request.intake_as_of as event %}
               <div class="line flex-wrap">
                 <div class="text-break">
-                  <strong>{{ job.due_at|date:"d.m.Y H:i" }}{{ job.due_at|offset_hint }} · {% if job.repeat %}Повтор{% elif job.due_at != row.planned_at %}Семейное уведомление{% else %}Напоминание{% endif %}</strong>
+                  <strong>{{ job.due_at|date:"d.m.Y H:i" }}{{ job.due_at|offset_hint }} · {{ job.notification_type }}</strong>
                   <span class="d-block">{{ row.prescription.course.pet }} · {{ row.prescription }}</span>
                   <small class="d-block">Приём {{ row.planned_at|date:"d.m.Y H:i" }}{{ row.planned_at|offset_hint }} · {{ event.label }}</small>
                 </div>
@@ -44,9 +44,9 @@
           {% endfor %}
           {% if expired.has_other_pages %}
             <nav class="actions" aria-label="Пропущенные отправки">
-              {% if expired.has_previous %}<a href="?missed={{ expired.previous_page_number }}#missed">Новее</a>{% endif %}
+              {% if expired.has_previous %}<a href="{% querystring missed=expired.previous_page_number %}#missed">Новее</a>{% endif %}
               <span>{{ expired.number }} из {{ expired.paginator.num_pages }}</span>
-              {% if expired.has_next %}<a href="?missed={{ expired.next_page_number }}#missed">Старее</a>{% endif %}
+              {% if expired.has_next %}<a href="{% querystring missed=expired.next_page_number %}#missed">Старее</a>{% endif %}
             </nav>
           {% endif %}
         </section>
@@ -89,6 +89,7 @@
           <p>На этом сайте бот пока не настроен. Следить за приёмами и отмечать их можно в <a href="{% url 'calendar' %}">календаре</a>.</p>
         {% elif account %}
           {% if warning and selected %}<div class="notice due mb-0" role="status">{{ warning }}</div>{% endif %}
+          <a href="#history">Моя история уведомлений</a>
           {% if account.blocked %}
             <p>Telegram не принимает сообщения. Разблокируйте бота и отправьте ему /resume или проверьте связь здесь и возобновите напоминания.</p>
           {% elif account.enabled_since and not selected %}
@@ -216,6 +217,41 @@
       {% endif %}
     </div>
     <div class="stack">
+      {% if account %}
+        <section class="panel stack" id="history">
+          <h2>Моя история уведомлений</h2>
+          <div class="delivery-times">
+            <div>Последний полный проход планировщика
+              <strong>{{ completed|date:"d.m.Y H:i:s"|default:"Нет данных" }}{{ completed|offset_hint }}</strong>
+            </div>
+            <div>Последняя отправка в моей истории
+              <strong>{{ last_sent|date:"d.m.Y H:i:s"|default:"Нет данных" }}{{ last_sent|offset_hint }}</strong>
+            </div>
+          </div>
+          <small>Telegram подтверждает приём сообщения, но не сообщает о прочтении. Время указано для вашего часового пояса ({{ request.view_zone|zone_name }}).</small>
+          {% for entry in history %}
+            <article class="delivery-entry text-break">
+              <strong>{{ entry.title }}</strong>
+              {% if entry.pet %}<div>{{ entry.pet }}</div>{% endif %}
+              <small>По плану · {{ entry.due_at|date:"d.m.Y H:i:s" }}{{ entry.due_at|offset_hint }}</small>
+              {% if entry.accepted %}
+                <small>Отправка · {{ entry.sent_at|date:"d.m.Y H:i:s"|default:"Время неизвестно" }}{{ entry.sent_at|offset_hint }}</small>
+              {% endif %}
+              <p>{{ entry.outcome }}</p>
+              {% if entry.retry_at %}<small>Следующая попытка не раньше {{ entry.retry_at|date:"d.m.Y H:i:s" }}{{ entry.retry_at|offset_hint }}</small>{% endif %}
+            </article>
+          {% empty %}
+            <p class="muted">В истории пока нет уведомлений. Если отправлять нечего, планировщик продолжает проверять расписание.</p>
+          {% endfor %}
+          {% if history.has_other_pages %}
+            <nav class="actions" aria-label="История уведомлений">
+              {% if history.has_previous %}<a href="{% querystring history=history.previous_page_number %}#history">Новее</a>{% endif %}
+              <span>{{ history.number }} из {{ history.paginator.num_pages }}</span>
+              {% if history.has_next %}<a href="{% querystring history=history.next_page_number %}#history">Старее</a>{% endif %}
+            </nav>
+          {% endif %}
+        </section>
+      {% endif %}
       {% if configured and account %}
         <section class="panel following">
           <h2>Ближайшие приёмы по плану</h2>

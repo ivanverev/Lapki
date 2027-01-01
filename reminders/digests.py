@@ -14,7 +14,7 @@ from treatment.services.reporting import calculate_adherence, medicine_progress
 from treatment.services.schedule import midnight
 
 from . import accounts, messages, telegram
-from .models import Digest, Reminder, TelegramAccount
+from .models import Digest, DispatchStatus, Reminder, TelegramAccount
 from .timing import GRACE, LEASE, MAX_ATTEMPTS
 
 KINDS = {
@@ -120,11 +120,15 @@ def content(job, now):
         return _content(job, now)
 
 
+def digest_pets(job):
+    return accounts.active_pets(job.account).filter(
+        subscriptions__in=job.account.subscriptions.filter(started_at__lte=job.due_at)
+    )
+
+
 def _content(job, now):
     account, day, kind = job.account, job.day, job.kind
-    pets = accounts.active_pets(account).filter(
-        subscriptions__in=account.subscriptions.filter(started_at__lte=job.due_at)
-    )
+    pets = digest_pets(job)
     title = KINDS[kind][0]
     if kind == "ending":
         lines = (
@@ -136,7 +140,8 @@ def _content(job, now):
         start = day - timedelta(days=7) if weekly else day
         stop = day if weekly else day + timedelta(days=1)
         rows = (
-            Intake.objects.plan().filter(
+            Intake.objects.plan()
+            .filter(
                 prescription__course__pet__in=pets,
                 planned_at__gte=midnight(start),
                 planned_at__lt=midnight(stop),
@@ -164,39 +169,40 @@ def _content(job, now):
     return "\n".join(result), [[messages.today_button()], [messages.home_button()]]
 
 
+def stopped(job, now, *, attempts):
+    account = job.account
+    zone = ZoneInfo(account.zone)
+    due = due_time(job.day, getattr(account, job.kind + "_time"), zone)
+    if due != job.due_at and not attempts:
+        # A new zone can move this day's summary later. Release only keys for
+        # which no worker could have contacted Telegram.
+        job.delete()
+        return True
+    if not account.user.is_active or due != job.due_at:
+        result = job.cancelled()
+    elif job.due_at < now - GRACE or job.day != timezone.localdate(now, zone):
+        day_end = datetime.combine(job.day + timedelta(days=1), time.min, tzinfo=zone)
+        if account.enabled_through(job.due_at, min(job.due_at + GRACE, day_end)):
+            result = {"state": Reminder.State.FAILED if attempts else Reminder.State.EXPIRED}
+        else:
+            result = job.cancelled(account, job.due_at)
+    elif account.blocked or not account.enabled_since or account.enabled_since > job.due_at:
+        result = job.cancelled(account, job.due_at)
+    else:
+        return False
+    Digest.objects.filter(pk=job.pk).update(**result)
+    return True
+
+
 @transaction.atomic
 def claim(pk, now):
     job = (
         Digest.objects.select_for_update()
         .select_related("account__user__time_preference")
-        .filter(
-            pk=pk,
-            state=Reminder.State.PENDING,
-            next_try__lte=now,
-        )
+        .filter(pk=pk, state=Reminder.State.PENDING, next_try__lte=now)
         .first()
     )
-    if not job:
-        return None
-    account = job.account
-    zone = ZoneInfo(account.zone)
-    due = due_time(job.day, getattr(account, job.kind + "_time"), zone)
-    if due != job.due_at and not job.attempts:
-        # A new zone can move this day's summary later. Release only keys for
-        # which no worker could have contacted Telegram.
-        job.delete()
-        return None
-    if (
-        not account.enabled_since
-        or account.enabled_since > job.due_at
-        or not account.user.is_active
-        or account.blocked
-        or due != job.due_at
-        or job.due_at < now - GRACE
-        or job.day != timezone.localdate(now, zone)
-    ):
-        job.state = Reminder.State.FINISHED
-        job.save(update_fields=["state"])
+    if not job or stopped(job, now, attempts=job.attempts):
         return None
     job.attempts += 1
     job.next_try = now + LEASE
@@ -210,20 +216,22 @@ def deliver(pk):
     if not job:
         return
     claimed = Digest.objects.filter(pk=pk, next_try=job.next_try, state=Reminder.State.PENDING)
+    pet_ids = set(digest_pets(job).values_list("pk", flat=True))
     payload = content(job, now)
-    if not payload:
-        claimed.update(state=Reminder.State.FINISHED)
-        return
-    live = claimed.select_related("account__user__time_preference").first()
-    if not live:
-        return
-    if live.account.zone != job.account.zone:
-        # The clock changed while rendering. No send has started in this lease.
-        if job.attempts == 1:
-            claimed.delete()
-        else:
-            claimed.update(state=Reminder.State.FINISHED)
-        return
+    with transaction.atomic():
+        live = claimed.select_for_update().select_related("account__user__time_preference").first()
+        if not live or stopped(live, timezone.now(), attempts=job.attempts - 1):
+            return
+        if (
+            live.account.zone != job.account.zone
+            or live.account.chat_id != job.account.chat_id
+            or pet_ids != set(digest_pets(live).values_list("pk", flat=True))
+        ):
+            claimed.update(**job.cancelled())
+            return
+        if not payload:
+            claimed.update(state=Reminder.State.FINISHED, stop_reason=Digest.Stop.EMPTY)
+            return
     try:
         telegram.send(job.account.chat_id, *payload)
     except telegram.TelegramError as error:
@@ -236,11 +244,14 @@ def deliver(pk):
             or job.attempts >= MAX_ATTEMPTS
             or retry > job.due_at + GRACE
         ):
-            claimed.update(state=Reminder.State.FAILED)
+            claimed.update(state=Reminder.State.FAILED, **job.send_failure(error.status))
         else:
-            claimed.update(next_try=retry)
+            claimed.update(next_try=retry, **job.send_failure(error.status))
     else:
-        claimed.update(state=Reminder.State.SENT)
+        sent_at = timezone.now()
+        with transaction.atomic():
+            DispatchStatus.record_send(sent_at)
+            claimed.update(state=Reminder.State.SENT, sent_at=sent_at)
 
 
 def dispatch(now, limit):

@@ -112,6 +112,7 @@ def create_jobs(rows, state):
                 intake_id=row["pk"],
                 subscription_id=row["recipient"],
                 family_rule_id=row["alert_rule"],
+                family_alert=row["alert_rule"] is not None,
                 due_at=row["due"],
                 next_try=row["due"],
                 state=state,
@@ -142,12 +143,12 @@ def enqueue(now):
 
 @transaction.atomic
 def recover(now):
-    status, created = DispatchStatus.objects.select_for_update().get_or_create(
-        bot=settings.TELEGRAM_BOT_USERNAME,
-        defaults={"checked_at": now, "history_start": now - GRACE, "recovery_from": now},
+    status, _ = DispatchStatus.objects.select_for_update().get_or_create(
+        bot=settings.TELEGRAM_BOT_USERNAME
     )
-    if created:
-        return
+    if status.checked_at is None:
+        status.history_start = now - GRACE
+        status.checked_at = status.recovery_from = now
     # A previous pass may have hit its enqueue limit while the window was open.
     start = status.recovery_from or status.checked_at
     stop = min(start + RECOVERY_SPAN, now)
@@ -172,7 +173,9 @@ def recover(now):
         # Resume inclusively. The unique key excludes processed peers at the same instant.
         status.recovery_from = rows[-1]["deadline"] if len(rows) > BATCH_SIZE else stop
     status.checked_at = max(status.checked_at, now)
-    status.save(update_fields=["checked_at", "recovery_from"])
+    completed = timezone.now()
+    status.completed_at = max(status.completed_at or completed, completed)
+    status.save(update_fields=["checked_at", "recovery_from", "history_start", "completed_at"])
 
 
 def detailed():
@@ -246,14 +249,22 @@ def ready(now):
     )
 
 
-def expired_state(item, now, *, attempts):
+def stop_send(item, now, *, attempts):
     """Classify an unsent job even when its buttons have also timed out."""
     row = item.intake
     buttons_end = row.planned_at + BUTTON_TTL
-    if now <= item.due_at + GRACE and now < buttons_end:
-        return None
     sub = item.subscription
     account = sub.account
+    # A manual snooze can be requested after resuming an existing card.
+    start = item.due_at if item.repeat and not item.automatic else row.planned_at
+    if not has_access(item):
+        return item.cancelled()
+    if now <= item.due_at + GRACE and now < buttons_end:
+        if not current_recipient(item) or account.blocked:
+            return item.cancelled(account, start)
+        if not actionable(row, now) or item.due_at > now:
+            return item.cancelled()
+        return None
     if (
         not actionable(row, row.planned_at)
         or sub.started_at > row.planned_at
@@ -261,20 +272,10 @@ def expired_state(item, now, *, attempts):
         or (item.automatic and not account.auto_repeat)
         or not row.planned_at <= item.due_at < buttons_end
     ):
-        return Reminder.State.FINISHED
-    # A manual snooze can be requested after resuming an existing card.
-    start = item.due_at if item.repeat and not item.automatic else row.planned_at
-    active = not account.blocked and account.enabled_since and account.enabled_since <= start
-    if (
-        not active
-        and not EnabledPeriod.objects.filter(
-            account=account,
-            started_at__lte=start,
-            ended_at__gt=min(item.due_at + GRACE, buttons_end),
-        ).exists()
-    ):
-        return Reminder.State.FINISHED
-    return Reminder.State.FAILED if attempts else Reminder.State.EXPIRED
+        return item.cancelled()
+    if not account.enabled_through(start, min(item.due_at + GRACE, buttons_end)):
+        return item.cancelled(account, start)
+    return {"state": Reminder.State.FAILED if attempts else Reminder.State.EXPIRED}
 
 
 @transaction.atomic
@@ -282,20 +283,12 @@ def claim_delivery(pk, now):
     item = detailed().select_for_update().filter(due_filter(now), pk=pk).first()
     if not item:
         return None
-    account = item.subscription.account
-    if not has_access(item):
-        Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
-        return None
-    state = None
     if item.state == Reminder.State.PENDING:
-        state = expired_state(item, now, attempts=item.attempts)
-    if state:
-        Reminder.objects.filter(pk=pk).update(state=state)
-        return None
-    if account.blocked or (
-        item.state == Reminder.State.PENDING
-        and (not current_recipient(item) or not actionable(item.intake, now))
-    ):
+        stop = stop_send(item, now, attempts=item.attempts)
+        if stop:
+            Reminder.objects.filter(pk=pk).update(**stop)
+            return None
+    elif item.subscription.account.blocked or not has_access(item):
         Reminder.objects.filter(pk=pk).update(state=Reminder.State.FINISHED)
         return None
     item.next_try = now + LEASE
@@ -306,12 +299,14 @@ def claim_delivery(pk, now):
 
 @transaction.atomic
 def record_sent(claimed, item, message_id, sent_at):
+    DispatchStatus.record_send(sent_at)
     receipt = {
         "state": Reminder.State.SENT,
         "sent_at": sent_at,
         "message_id": message_id,
         "next_try": sent_at,
         "attempts": 0,
+        "stop_reason": "",
     }
     if not claimed.update(**receipt):
         # An undo can finish the job while Telegram is accepting the send.
@@ -336,6 +331,7 @@ def record_sent(claimed, item, message_id, sent_at):
             defaults={
                 "automatic": True,
                 "family_rule_id": item.family_rule_id,
+                "family_alert": item.family_rule_id is not None,
                 "due_at": at,
                 "next_try": at,
             },
@@ -359,20 +355,15 @@ def deliver(pk):
             now = timezone.now()
             # The claim reserved an attempt, but Telegram has not been called yet.
             attempts = live.attempts - 1
-            state = expired_state(live, now, attempts=attempts)
-            if state:
-                claimed.update(state=state, attempts=attempts)
+            stop = stop_send(live, now, attempts=attempts)
+            if stop:
+                claimed.update(**stop, attempts=attempts)
                 return
             if (
                 live.family_rule_id != item.family_rule_id
                 or live.subscription.account.chat_id != account.chat_id
-                or live.subscription.account.blocked
-                or not has_access(live)
-                or not current_recipient(live)
-                or not actionable(live.intake, now)
-                or live.due_at > now
             ):
-                claimed.update(state=Reminder.State.FINISHED)
+                claimed.update(**item.cancelled(), attempts=attempts)
                 return
             if live.subscription.account.zone != account.zone:
                 card = messages.card(live)
@@ -386,20 +377,22 @@ def deliver(pk):
                 intake__revision=item.intake.revision, intake__status=item.intake.status
             ).update(state=Reminder.State.FINISHED)
     except telegram.TelegramError as error:
-        logger.warning("Telegram reminder %s: %s", pk, error)
+        sending = item.state == Reminder.State.PENDING
+        logger.warning("Telegram reminder %s: %s failed", pk, "send" if sending else "edit")
+        result = item.send_failure(error.status) if sending else {}
         if error.status == 403:
             set_enabled(account, False, blocked=True)
         if error.status in (400, 401, 403, 404) or item.attempts >= MAX_ATTEMPTS:
-            claimed.update(state=Reminder.State.FAILED)
+            claimed.update(state=Reminder.State.FAILED, **result)
             return
         delay = max(error.retry_after, 15 * 2 ** (item.attempts - 1))
         retry_at = timezone.now() + timedelta(seconds=delay)
         if item.state == Reminder.State.PENDING and (
             retry_at > item.due_at + GRACE or not actionable(item.intake, retry_at)
         ):
-            claimed.update(state=Reminder.State.FAILED)
+            claimed.update(state=Reminder.State.FAILED, **result)
         else:
-            claimed.update(next_try=retry_at)
+            claimed.update(next_try=retry_at, **result)
 
 
 def dispatch(limit=50, *, maintenance=True):
