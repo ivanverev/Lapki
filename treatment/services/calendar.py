@@ -34,7 +34,9 @@ def accessible(user):
 def daily_summary(user, as_of):
     day = timezone.localdate(as_of)
     rows = list(accessible(user).filter(civil_dates(day, day + timedelta(days=1))))
-    plan = [r for r in rows if r.in_plan]
+    plan = [
+        r for r in rows if r.in_plan and not r.prescription.course.pet.before_birth(r.planned_at)
+    ]
     elapsed = [r for r in plan if r.counts_at(as_of)]
     due = [r for r in elapsed if r.can_mark_at(as_of)]
     problems = time_problems(rows, as_of)

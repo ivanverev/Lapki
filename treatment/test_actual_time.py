@@ -43,6 +43,25 @@ class ActualTimeTests(TestCase):
         self.row = self.rx.intakes.create(planned_at=PLAN)
         self.url = reverse("intake", args=[self.row.pk])
 
+    def test_planned_time_rechecked_and_legacy_excluded(self):
+        from datetime import time
+
+        draft = self.course.prescriptions.create(
+            medicine_name="Б", dose_text="1", start_date=DAY, end_date=DAY, schedule="daily"
+        )
+        draft.slots.create(weekday=0, local_time=time(10))
+        plan = schedule.publication_plan(draft, 1)
+        self.pet.birth_date = DAY + timedelta(days=1)
+        with self.assertRaisesRegex(ValidationError, "планового"):
+            self.pet.save()
+        Pet.objects.filter(pk=self.pet.pk).update(birth_date=self.pet.birth_date)
+        with self.assertRaisesRegex(ValidationError, "раньше даты"):
+            schedule.publish(draft.pk, user=self.owner, expected_version=plan.version)
+        self.assertFalse(draft.intakes.exists())
+        report = build_report(self.pet, DAY, DAY)
+        self.assertEqual(report["total"], 0)
+        self.assertIn("исключены", report["time_warning"])
+
     def test_before_birth_cannot_raise_adherence(self):
         page = self.client.post(self.url, {"status": "taken", "actual_at": "2020-03-01T08:00"})
         report = build_report(self.pet, DAY, DAY)

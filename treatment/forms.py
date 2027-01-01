@@ -23,6 +23,7 @@ from .services.schedule import (
     publication_error,
     slot_pairs,
     summary,
+    validate_planned_time,
 )
 
 
@@ -318,9 +319,8 @@ def valid_draft(form, slots):
             form.add_error(None, error)
             return False
         # Check interior dates as well, but only after the publication limit.
-        if rx.schedule != Prescription.Schedule.HOURS:
-            for _ in planned_events(rx, slots.pairs):
-                pass
+        for at in planned_events(rx, slots.pairs):
+            validate_planned_time(rx, at)
     except ValidationError as error:
         form.add_error(None, error)
         return False

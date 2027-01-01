@@ -154,7 +154,7 @@ def medicine_progress(rows, *, as_of, whole_day=False, problems=None):
     """Include future slots in the denominator only for the full day plan."""
     groups = {}
     for row in rows:
-        if not row.in_plan:
+        if not row.in_plan or row.prescription.course.pet.before_birth(row.planned_at):
             continue
         rx = row.prescription
         name = " ".join(rx.medicine_name.split())
@@ -261,10 +261,18 @@ def summarize(data):
 
 
 def _summarize(data):
-    elapsed = [row for row in data.rows if row.counts_at(data.as_of)]
+    elapsed = [
+        row
+        for row in data.rows
+        if row.counts_at(data.as_of) and not data.pet.before_birth(row.planned_at)
+    ]
     problems = time_problems(data.rows, data.as_of)
     warnings = []
-    if problems:
+    if any(data.pet.before_birth(row.planned_at) for row in data.rows):
+        warnings.append(
+            "Приёмы, запланированные раньше даты рождения, исключены из статистики. Проверьте даты."
+        )
+    if any(not data.pet.before_birth(row.planned_at) and row.pk in problems for row in data.rows):
         warnings.append(
             f"Проверьте фактическое время. Противоречивых отметок — {len(problems)}. "
             "Они не засчитаны как выполненные и не участвуют в расчёте задержек. "

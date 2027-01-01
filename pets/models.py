@@ -171,6 +171,11 @@ class Pet(RevisionedModel):
                     "Проверьте дату рождения и историю приёмов."
                 )
 
+        planned = self.courses.aggregate(at=models.Min("prescriptions__intakes__planned_at"))["at"]
+        if planned and value > timezone.localdate(planned, BIRTH_ZONE):
+            raise ValidationError(
+                "Дата рождения позже первого планового приёма. Проверьте даты курса и рождения."
+            )
         earliest = self.observations.aggregate(at=models.Min("observed_at"))["at"]
         if earliest and value > (day := timezone.localdate(earliest, BIRTH_ZONE)):
             raise ValidationError(

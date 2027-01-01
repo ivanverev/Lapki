@@ -19,8 +19,12 @@ from django.utils import timezone
 from medications.models import folded
 from pets.civil import civil_intervals
 from pets.models import Pet
-from pets.zones import BIRTH_ZONE, wall_time, zone_name
-from pets.zones import midnight as midnight
+from pets.zones import (
+    BIRTH_ZONE,
+    midnight,  # noqa: F401 - public schedule helper
+    wall_time,
+    zone_name,
+)
 
 from ..models import Intake, IntakeCorrection, Prescription
 
@@ -260,6 +264,13 @@ def find_overlaps(rx, times, version):
         yield Overlap(other, possible, hits[0][1], hits[-1][1], len(hits), token)
 
 
+def validate_planned_time(rx, at):
+    if rx.course_id and rx.course.pet.before_birth(at):
+        raise ValidationError(
+            "Плановый приём раньше даты рождения питомца по времени Екатеринбурга. Проверьте график и дату рождения."
+        )
+
+
 def publication_plan(rx, count):
     if error := publication_error(count):
         raise ValidationError(error)
@@ -269,6 +280,8 @@ def publication_plan(rx, count):
     # Django deduplicates the IN list so a repeated hour keeps both instants.
     events = islice(planned_events(rx, slot_pairs(rx)), count + 1)
     times = [at.astimezone(UTC) for at in events]
+    for at in times:
+        validate_planned_time(rx, at)
     if len(times) != count:
         raise ValidationError("Число приёмов не совпало с предпросмотром. График не опубликован.")
     version = preview_version(rx)
@@ -350,6 +363,8 @@ def actual_time_error(actual_at, birth_date, now):
 
 def recorded_time_error(row, as_of):
     """Evaluate the current mark without treating a large deviation as impossible."""
+    if row.prescription.course.pet.before_birth(row.planned_at):
+        return "Плановый приём раньше даты рождения питомца."
     if row.status != Intake.Status.TAKEN:
         return ""
     if error := actual_time_error(row.actual_at, row.prescription.course.pet.birth_date, as_of):
@@ -416,6 +431,7 @@ def mark(pk, user, status, actual_at=None, *, revision=0, confirmation=None):
     if not row or not row.can_mark_at(now) or row.revision != revision:
         return 0
     validate_mark(row, user, status, actual_at, now, confirmation)
+    validate_planned_time(row.prescription, row.planned_at)
     row.status = status
     row.actual_at = actual_at
     row.marked_by = user

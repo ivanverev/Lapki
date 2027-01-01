@@ -16,9 +16,10 @@ from django.db.models import (
     Q,
     When,
 )
-from django.db.models.functions import Cast, Least
+from django.db.models.functions import Cast, Least, TruncDate
 from django.utils import timezone
 
+from pets.zones import BIRTH_ZONE
 from treatment.models import Intake
 
 from . import digests, messages, telegram
@@ -34,8 +35,12 @@ RECOVERY_SPAN = timedelta(days=1)
 
 def notification_intakes(now, *, include_expired=False):
     """Eligible events before recipient checks. Recovery also needs expired windows."""
-    rows = Intake.objects.open_due(now).filter(
-        revision=0, prescription__published_at__lte=F("planned_at")
+    rows = (
+        Intake.objects.open_due(now)
+        .exclude(
+            prescription__course__pet__birth_date__gt=TruncDate("planned_at", tzinfo=BIRTH_ZONE)
+        )
+        .filter(revision=0, prescription__published_at__lte=F("planned_at"))
     )
     return rows if include_expired else rows.filter(planned_at__gt=now - BUTTON_TTL)
 
@@ -43,6 +48,7 @@ def notification_intakes(now, *, include_expired=False):
 def actionable(row, now):
     return (
         row.open_due_at(now)
+        and not row.prescription.course.pet.before_birth(row.planned_at)
         and row.revision == 0
         and row.prescription.published_at <= row.planned_at
         and now < row.planned_at + BUTTON_TTL
