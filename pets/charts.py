@@ -12,6 +12,7 @@ def weight_chart(notes):
             float(n.weight_kg),
             timezone.localtime(n.observed_at).strftime("%d.%m.%Y %H:%M")
             + offset_hint(n.observed_at),
+            timezone.localdate(n.observed_at).isoformat(),
         )
         for n in notes
         if n.weight_kg is not None
@@ -28,6 +29,7 @@ def weight_chart(notes):
                 "y": [p[1] for p in points],
                 "line": {"width": 3},
                 "marker": {"size": 9},
+                "ids": [p[3] + "/" + str(i) for i, p in enumerate(points)],
                 "customdata": [p[2] for p in points],
                 "hovertemplate": "%{customdata} · %{y} кг<extra></extra>",
             }

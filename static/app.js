@@ -283,7 +283,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }));
     el.on("plotly_click", e => {
       const p = e.points[0];
-      const day = p.data.x[p.pointNumber].slice(0, 10);
+      const day = (p.data.ids?.[p.pointNumber] ?? p.data.x[p.pointNumber]).slice(0, 10);
       if (document.getElementById("day-" + day)) location.hash = "day-" + day;
     });
   }
