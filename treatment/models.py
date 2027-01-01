@@ -248,7 +248,9 @@ class Intake(models.Model):
 
     @property
     def in_calendar(self):
-        return self.prescription.published_at is not None and not self.prescription.course.deleted_at
+        return (
+            self.prescription.published_at is not None and not self.prescription.course.deleted_at
+        )
 
     @property
     def in_archive(self):

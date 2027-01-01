@@ -93,11 +93,13 @@ def get_report_data(
         # Select saved instants first. Even a change to historical IANA rules
         # must not hide an intake that appears in the calendar.
         rows = list(
-            Intake.objects.calendar().filter(
+            Intake.objects.calendar()
+            .filter(
                 prescription__course__in=selected,
                 planned_at__gte=start,
                 planned_at__lt=stop,
-            ).select_related("marked_by")
+            )
+            .select_related("marked_by")
         )
         event_ids = {row.prescription_id for row in rows}
         prescriptions = published_prescriptions(selected, start_date, end_date, event_ids)

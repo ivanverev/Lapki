@@ -38,7 +38,8 @@ def _today(account):
     now = timezone.now()
     day = timezone.localdate(now)
     rows = (
-        Intake.objects.plan().filter(
+        Intake.objects.plan()
+        .filter(
             prescription__course__pet__in=accounts.active_pets(account),
             planned_at__gte=schedule.midnight(day),
             planned_at__lt=schedule.midnight(day + timedelta(days=1)),
