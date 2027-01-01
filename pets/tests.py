@@ -1,5 +1,4 @@
 import re
-from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -54,18 +53,23 @@ class PetPhotoTests(TestCase):
         photo_url = reverse("pet_photo", args=[pet.pk])
         self.assertContains(self.client.get(response.url), f'src="{photo_url}"')
         self.assertContains(self.client.get(reverse("pets")), f'src="{photo_url}"')
-        with closing(self.client.get(photo_url)) as photo:
-            self.assertEqual(photo.status_code, 200)
-            self.assertEqual(photo["Content-Type"], "image/webp")
-            with Image.open(BytesIO(b"".join(photo.streaming_content))) as image:
-                self.assertEqual((image.format, image.size), ("WEBP", (1024, 512)))
+        # Exhaust the test client's iterator so it closes the response with
+        # Django's request_finished connection cleanup disconnected.
+        photo = self.client.get(photo_url)
+        self.assertEqual(photo.status_code, 200)
+        self.assertEqual(photo["Content-Type"], "image/webp")
+        with Image.open(BytesIO(b"".join(photo.streaming_content))) as image:
+            self.assertEqual((image.format, image.size), ("WEBP", (1024, 512)))
+        self.assertTrue(photo.closed)
 
         family = get_user_model().objects.create_user("family")
         self.client.force_login(family)
         self.assertEqual(self.client.get(photo_url).status_code, 404)
         access = pet.access.create(user=family)
-        with closing(self.client.get(photo_url)) as photo:
-            self.assertEqual(photo.status_code, 200)
+        photo = self.client.get(photo_url)
+        self.assertEqual(photo.status_code, 200)
+        self.assertTrue(b"".join(photo.streaming_content))
+        self.assertTrue(photo.closed)
         access.delete()
         self.assertEqual(self.client.get(photo_url).status_code, 404)
 

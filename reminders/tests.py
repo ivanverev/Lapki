@@ -14,7 +14,7 @@ from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import OperationalError
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from medications.models import Medication
@@ -79,8 +79,7 @@ def press(data, number, chat=1001, message_id=88):
     }
 
 
-@override_settings(**SETTINGS)
-class ReminderTestCase(TestCase):
+class ReminderFixtures:
     @classmethod
     def setUpTestData(cls):
         cls.owner, cls.family, cls.other = [
@@ -140,6 +139,11 @@ class ReminderTestCase(TestCase):
 
     def received(self, method="sendMessage"):
         return [call.kwargs for call in self.api.call_args_list if call.args[0] == method]
+
+
+@override_settings(**SETTINGS)
+class ReminderTestCase(ReminderFixtures, TestCase):
+    pass
 
 
 class LinkTests(ReminderTestCase):
@@ -1507,6 +1511,14 @@ class BotTests(ReminderTestCase):
             self.received("setWebhook")[0]["url"], "https://example.org/telegram/webhook/"
         )
         self.assertEqual(self.received("setWebhook")[0]["secret_token"], "w" * 36)
+
+
+@override_settings(**SETTINGS)
+class PollingTests(ReminderFixtures, TransactionTestCase):
+    # The worker closes old connections on every iteration, including the first.
+    def setUp(self):
+        self.setUpTestData()
+        super().setUp()
 
     @patch("reminders.management.commands.telegram_bot.time")
     def test_poll_acknowledges_after_processing_and_dispatches_without_visitors(self, timer):
