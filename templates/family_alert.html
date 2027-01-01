@@ -19,6 +19,7 @@
       <script defer src="{% static 'family-alert.js' %}"></script>
       <form class="panel stack" method="post" id="family-roles">
         {% csrf_token %}
+        <input type="hidden" name="rule_version" value="{{ rule_version }}">
         <p>Для ответственного напоминание запланировано на время приёма. Для второго участника задержка отсчитывается от этого же времени. Выполнение или пропуск от любого участника отменяет отложенную отправку.</p>
         {{ form.as_div }}
         <small>У каждого сообщения своё окно отправки в 15 минут. Перед приёмом уточните у семьи, дали ли уже препарат.</small>
@@ -43,6 +44,7 @@
     {% if rule %}
       <form class="mt-3" method="post">
         {% csrf_token %}
+        <input type="hidden" name="rule_version" value="{{ rule_version }}">
         <button class="danger" name="action" value="disable">Отключить семейное уведомление</button>
       </form>
     {% endif %}

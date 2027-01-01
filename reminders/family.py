@@ -1,6 +1,7 @@
 """Only the pet owner can assign roles, and only to subscribers of this pet."""
 
 from django.contrib import messages
+from django.core.signing import Signer
 from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -62,13 +63,25 @@ def family_settings(request, pk):
         .filter(pet=pet)
         .first()
     )
+    state = (
+        (rule.pk, rule.responsible_id, rule.backup_id, rule.delay_minutes, rule.started_at)
+        if rule
+        else None
+    )
+    version = Signer(salt="family.rule").signature(str((pet.pk, pet.owner_id, state)))
+    conflict = False
     if request.method == "POST":
         command = FamilyActionForm(request.POST, request.FILES)
         if not command.is_valid():
             for errors in command.errors.values():
                 messages.error(request, errors[0])
             return redirect("family_settings", pk=pk)
-        if command.cleaned_data["action"] == "disable":
+        conflict = request.POST.get("rule_version") != version
+        if conflict:
+            messages.error(
+                request, "Настройки уже изменились. Проверьте текущие роли и повторите действие."
+            )
+        elif command.cleaned_data["action"] == "disable":
             if rule:
                 rule.delete()
             messages.success(request, "Семейное уведомление отключено.")
@@ -82,7 +95,7 @@ def family_settings(request, pk):
             "delay_minutes": rule.delay_minutes,
         }
     form = FamilyForm(
-        request.POST if request.method == "POST" else None,
+        request.POST if request.method == "POST" and not conflict else None,
         initial=initial,
         members=members,
     )
@@ -110,9 +123,11 @@ def family_settings(request, pk):
             "form": form,
             "pet": pet,
             "rule": rule,
+            "rule_version": version,
             "can_assign": members.count() >= 2,
             "channels": channel_statuses(pet),
             "configured": telegram.configured(),
             "back": reverse("reminders"),
         },
+        status=409 if conflict else 200,
     )

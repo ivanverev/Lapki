@@ -551,6 +551,7 @@ class FamilyAlertTests(ReminderTestCase):
         self.backup = self.connect(family=True).subscriptions.get()
         self.settings_url = reverse("family_settings", args=[self.pet.pk])
         self.fields = {
+            "rule_version": self.client.get(self.settings_url).context["rule_version"],
             "responsible": self.primary.pk,
             "backup": self.backup.pk,
             "delay_minutes": 30,
@@ -558,6 +559,7 @@ class FamilyAlertTests(ReminderTestCase):
 
     def enable(self):
         self.assertRedirects(self.client.post(self.settings_url, self.fields), self.url)
+        self.fields["rule_version"] = self.client.get(self.settings_url).context["rule_version"]
         delivery.dispatch()
         self.assertEqual([m["chat_id"] for m in self.received()], [1001])
 
@@ -580,6 +582,7 @@ class FamilyAlertTests(ReminderTestCase):
     def start_before_intake(self):
         self.clock.return_value = AT - timedelta(minutes=5)
         self.client.post(self.settings_url, self.fields)
+        self.fields["rule_version"] = self.client.get(self.settings_url).context["rule_version"]
 
     def dispatch_twice_at(self, minutes):
         self.clock.return_value = AT + timedelta(minutes=minutes)

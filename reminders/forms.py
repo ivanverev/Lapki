@@ -181,5 +181,8 @@ class FamilyActionForm(forms.Form):
         data = super().clean()
         if "action" in self.data and data.get("action") == "":
             raise forms.ValidationError(INVALID_ACTION)
-        check_parameters(self, () if data.get("action") else FamilyForm.base_fields)
+        check_parameters(
+            self,
+            ("rule_version",) if data.get("action") else ("rule_version", *FamilyForm.base_fields),
+        )
         return data

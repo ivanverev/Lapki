@@ -52,6 +52,9 @@ class TelegramZoneTests(ReminderTestCase):
         self.client.post(
             reverse("family_settings", args=[self.pet.pk]),
             {
+                "rule_version": self.client.get(
+                    reverse("family_settings", args=[self.pet.pk])
+                ).context["rule_version"],
                 "responsible": self.primary.subscriptions.get().pk,
                 "backup": self.backup.subscriptions.get().pk,
                 "delay_minutes": 30,

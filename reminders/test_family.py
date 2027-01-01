@@ -23,13 +23,33 @@ class FamilyChannelTests(ReminderTestCase):
         self.backup.save()
         self.settings_url = reverse("family_settings", args=[self.pet.pk])
         self.roles = {
+            "rule_version": self.client.get(self.settings_url).context["rule_version"],
             "responsible": self.primary.subscriptions.get().pk,
             "backup": self.backup.subscriptions.get().pk,
             "delay_minutes": 30,
         }
 
+    def test_stale_forms_do_not_replace_or_disable(self):
+        old = self.roles.copy()
+        rule = self.enable()
+        self.assertEqual(self.client.post(self.settings_url, old).status_code, 409)
+        stale = self.roles.copy()
+        self.roles["delay_minutes"] = 15
+        new = self.enable()
+        self.assertNotEqual(rule.pk, new.pk)
+        delivery.enqueue(AT)
+        ids = list(Reminder.objects.values_list("pk", flat=True))
+        for data in (stale, {"action": "disable", "rule_version": stale["rule_version"]}):
+            self.assertContains(
+                self.client.post(self.settings_url, data), "уже изменились", status_code=409
+            )
+            self.assertEqual(FamilyRule.objects.get(), new)
+            self.assertEqual(list(Reminder.objects.values_list("pk", flat=True)), ids)
+
     def enable(self):
+        self.roles["rule_version"] = self.client.get(self.settings_url).context["rule_version"]
         self.assertRedirects(self.client.post(self.settings_url, self.roles), self.url)
+        self.roles["rule_version"] = self.client.get(self.settings_url).context["rule_version"]
         return FamilyRule.objects.get()
 
     def test_only_explicit_disable_can_remove_the_current_rule(self):
@@ -47,7 +67,12 @@ class FamilyChannelTests(ReminderTestCase):
             current = FamilyRule.objects.get()
             self.assertEqual(current, original)
             self.assertEqual(current.delay_minutes, 30)
-        self.assertRedirects(self.client.post(self.settings_url, {"action": "disable"}), self.url)
+        self.assertRedirects(
+            self.client.post(
+                self.settings_url, {"action": "disable", "rule_version": self.roles["rule_version"]}
+            ),
+            self.url,
+        )
         self.assertFalse(FamilyRule.objects.exists())
 
     def dispatch_at(self, minutes, expected):
