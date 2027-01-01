@@ -153,8 +153,10 @@ def calculate_adherence(daily):
 def medicine_progress(rows, *, as_of, whole_day=False, problems=None):
     """Include future slots in the denominator only for the full day plan."""
     groups = {}
+    excluded = []
     for row in rows:
         if not row.in_plan or row.prescription.course.pet.before_birth(row.planned_at):
+            excluded.append(row.prescription)
             continue
         rx = row.prescription
         name = " ".join(rx.medicine_name.split())
@@ -181,6 +183,9 @@ def medicine_progress(rows, *, as_of, whole_day=False, problems=None):
             group["invalid"] += 1
         else:
             group[row.state_at(as_of)] += 1
+    for rx in excluded:
+        if rx.medication_id and (group := groups.get((rx.course.pet_id, rx.medication_id, None))):
+            group["prescription_ids"].add(rx.pk)
     names = Counter((g["pet"].pk, g["name"].casefold()) for g in groups.values())
     for (pet_id, medication_id, rx_id), group in groups.items():
         group["suffix"] = ""
@@ -297,6 +302,22 @@ def _summarize(data):
         "start": data.start,
         "end": data.end,
         "course": data.course,
+        "report_courses": [data.course]
+        if data.course
+        else [
+            c
+            for c in data.courses
+            if c.pk in {rx.course_id for rx in data.prescriptions}
+            or any(
+                a < end and b > begin
+                for a, b in civil_intervals(
+                    data.start, data.end + timedelta(days=1), ZoneInfo(data.report_zone)
+                )
+                for begin, end in civil_intervals(
+                    c.start_date, c.end_date + timedelta(days=1), c.zone
+                )
+            )
+        ],
         **calculate_adherence(daily),
         "time_warning": " ".join(warnings),
         "by_medicine": medicine_progress(data.rows, as_of=data.as_of, problems=problems),

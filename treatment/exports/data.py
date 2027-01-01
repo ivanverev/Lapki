@@ -46,7 +46,7 @@ class Tables:
         self.zone_label = zone_name(self.zone)
         self.created = self.local(report["as_of"])
         self.prescriptions = report["prescriptions"]
-        self.courses = {rx.course_id: rx.course for rx in self.prescriptions}
+        self.courses = {c.pk: c for c in report["report_courses"]}
         self.groups = {
             pk: group for group in report["by_medicine"] for pk in group["prescription_ids"]
         }
@@ -104,7 +104,17 @@ class Tables:
             yield name, m["total"], m["taken"], m["skipped"], m["due"], m["percent"]
 
     def medicine_name(self, rx):
-        return rx.medicine_name + self.groups.get(rx.pk, {}).get("suffix", "")
+        suffix = self.groups.get(rx.pk, {}).get("suffix", "")
+        if (
+            sum(
+                other.medicine_name.casefold() == rx.medicine_name.casefold()
+                for other in self.prescriptions
+            )
+            > 1
+            and "назначение №" not in suffix
+        ):
+            suffix += f" · назначение №{rx.pk}"
+        return rx.medicine_name + suffix
 
     def history(self, *, with_progress=False):
         for _, entries in self.report["timeline"]:
@@ -125,7 +135,8 @@ class Tables:
                         self.local(row.marked_at),
                     )
                     if with_progress:
-                        yield (*values, self.groups.get(rx.pk, {}).get("percent"))
+                        percent = self.groups.get(rx.pk, {}).get("percent")
+                        yield (*values, percent if percent is not None else "—")
                     else:
                         yield values
 
@@ -143,6 +154,8 @@ class Tables:
     def summary(self):
         r = self.report
         counts = r["counts"]
+        if self.courses and not self.prescriptions:
+            return "За выбранный период нет опубликованных назначений и приёмов."
         if not r["timeline"] and not self.prescriptions:
             return "За выбранный период записей нет."
         if not r["total"]:

@@ -262,6 +262,29 @@ class ReportSnapshotTests(TransactionTestCase):
             ),
         )
 
+    def test_course_with_no_prescriptions(self):
+        empty = self.pet.courses.create(title="Пустой курс", start_date=START, end_date=END)
+        self.params["course"] = empty.pk
+        for ext in ("pdf", "docx", "xlsx"):
+            body = b"".join(self.request_report(ext).streaming_content)
+            if ext == "xlsx":
+                with ZipFile(BytesIO(body)) as archive:
+                    self.assertEqual([x["A"] for x in read_sheet(archive, 2)], [empty.title])
+            else:
+                text = " ".join(document_text(ext, body).split())
+                self.assertIn("нет опубликованных назначений", text)
+                self.assertIn(empty.title, text)
+        self.params["course"] = self.course.pk
+        self.pending.revision = 1
+        self.pending.save()
+        for ext in ("pdf", "docx", "print_report"):
+            response = self.request_report(ext)
+            if ext == "print_report":
+                self.assertContains(response, "Отметка отменена")
+            else:
+                text = document_text(ext, b"".join(response.streaming_content))
+                self.assertIn("Отметка отменена", " ".join(text.split()))
+
     def test_medical_symbols_survive_pdf(self):
         self.pet.observations.update(note="≥ ≤ ± °C →\nЁж café 🐾")
         text = document_text("pdf", b"".join(self.request_report("pdf").streaming_content))

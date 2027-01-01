@@ -4,7 +4,7 @@
    href="{% url 'intake' row.pk %}?back={{ request.get_full_path|urlencode:'' }}"><time>{{ row.planned_at|date:"H:i" }}{{ row.planned_at|offset_hint }}</time>
   <span class="tile med">{% icon 'pill' %}</span>
   <div class="event-info">
-    <strong>{{ row.prescription }}</strong><small>{{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}{% if row.prescription.closed_at and event.state == "due" %} · Назначение закрыто{% endif %}{% if row.revision and row.status == "planned" %} · Отметка отменена{% elif row.revision %} · Исправлено{% endif %}</small>
+    <strong>{{ row.prescription }}</strong><small>{{ row.prescription.course.title }} · назначение №{{ row.prescription_id }} · {{ row.prescription.course.pet }} · {{ row.prescription.dose_text }}{% if row.prescription.closed_at and event.state == "due" %} · Назначение закрыто{% endif %}{% if row.revision and row.status == "planned" %} · Отметка отменена{% elif row.revision %} · Исправлено{% endif %}</small>
   </div>
   {% if row.time_problem %}<span class="badge-state invalid">Проверить время</span>
   {% else %}<span class="badge-state {{ event.state }}">{{ event.label }}</span>{% endif %}{% icon 'chevron-right' %}</a>
