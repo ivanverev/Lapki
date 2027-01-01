@@ -86,7 +86,7 @@ def intake_snapshot(row, user, as_of):
         "marked_at": timezone.localtime(row.marked_at).isoformat() if row.marked_at else None,
         "archived": row.in_archive,
         "closed": bool(row.prescription.closed_at),
-        "can_mark": row.can_mark_at(as_of),
+        "can_mark": row.can_mark_at(as_of) and not problem,
         "can_correct": row.can_correct(user, as_of),
     }
     # The first mark leaves revision at zero. Time and access can change independently too.

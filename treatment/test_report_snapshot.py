@@ -269,6 +269,30 @@ class ReportSnapshotTests(TransactionTestCase):
             ),
         )
 
+    def test_cancelled_csv_uses_existing_group_only_for_catalog_identity(self):
+        from uuid import uuid4
+
+        from medications.models import Medication
+
+        item = Medication.objects.create(external_uuid=uuid4(), name="Альфа")
+        self.course.prescriptions.filter(medicine_name="Альфа").update(medication=item)
+        other = self.pet.courses.create(title="Курс 2", start_date=START, end_date=END)
+        for med in (item, None):
+            rx = other.prescriptions.create(
+                medication=med,
+                medicine_name="Альфа",
+                dose_text="1 мл",
+                start_date=START,
+                end_date=END,
+                published_at=schedule.midnight(START),
+            )
+            rx.intakes.create(planned_at=schedule.midnight(START), status="cancelled")
+        self.params.pop("course")
+        body = b"".join(self.request_report("csv").streaming_content)
+        rows = csv.DictReader(StringIO(body.decode("utf-8-sig")), delimiter=";")
+        percentages = [r["Выполнение по препарату, %"] for r in rows if r["Курс"] == other.title]
+        self.assertCountEqual(percentages, ["87.5", "—"])
+
     def test_course_with_no_prescriptions(self):
         empty = self.pet.courses.create(title="Пустой курс", start_date=START, end_date=END)
         self.params["course"] = empty.pk

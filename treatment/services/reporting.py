@@ -277,9 +277,11 @@ def _summarize(data):
         warnings.append(
             "Приёмы, запланированные раньше даты рождения, исключены из статистики. Проверьте даты."
         )
-    if any(not data.pet.before_birth(row.planned_at) and row.pk in problems for row in data.rows):
+    if invalid_marks := sum(
+        not data.pet.before_birth(row.planned_at) and row.pk in problems for row in data.rows
+    ):
         warnings.append(
-            f"Проверьте фактическое время. Противоречивых отметок — {len(problems)}. "
+            f"Проверьте фактическое время. Противоречивых отметок — {invalid_marks}. "
             "Они не засчитаны как выполненные и не участвуют в расчёте задержек. "
             "Наступившие приёмы остаются в общем числе."
         )
@@ -294,6 +296,10 @@ def _summarize(data):
         for row in elapsed
         if row.status == Intake.Status.TAKEN and row.pk not in problems
     )
+    course_ids = {rx.course_id for rx in data.prescriptions}
+    intervals = civil_intervals(
+        data.start, data.end + timedelta(days=1), ZoneInfo(data.report_zone)
+    )
     return {
         "pet": data.pet,
         "report_zone": data.report_zone,
@@ -307,12 +313,10 @@ def _summarize(data):
         else [
             c
             for c in data.courses
-            if c.pk in {rx.course_id for rx in data.prescriptions}
+            if c.pk in course_ids
             or any(
                 a < end and b > begin
-                for a, b in civil_intervals(
-                    data.start, data.end + timedelta(days=1), ZoneInfo(data.report_zone)
-                )
+                for a, b in intervals
                 for begin, end in civil_intervals(
                     c.start_date, c.end_date + timedelta(days=1), c.zone
                 )

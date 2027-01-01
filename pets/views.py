@@ -97,13 +97,16 @@ def pet_detail(request, pk):
         raise Http404
     taken = Q(intakes__status=Intake.Status.TAKEN, intakes__actual_at__lte=timezone.now())
     taken &= Q(intakes__marked_at=None) | Q(intakes__actual_at__lte=F("intakes__marked_at"))
+    scheduled = ~Q(intakes__status=Intake.Status.CANCELLED)
     if animal.birth_date and animal.birth_date.year >= 2:
-        taken &= Q(intakes__actual_at__gte=midnight(animal.birth_date, BIRTH_ZONE))
+        birth = midnight(animal.birth_date, BIRTH_ZONE)
+        scheduled &= Q(intakes__planned_at__gte=birth)
+        taken &= scheduled & Q(intakes__actual_at__gte=birth)
     prescriptions = (
         deletion_prescriptions()
         .annotate(
             taken=Count("intakes", filter=taken),
-            scheduled=Count("intakes", filter=~Q(intakes__status=Intake.Status.CANCELLED)),
+            scheduled=Count("intakes", filter=scheduled),
         )
         .order_by("start_date", "pk")
     )

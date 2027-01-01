@@ -1,6 +1,7 @@
 """Present the site's report as typed tables. Observation tables use local time. Weight chart coordinates use UTC."""
 
 import re
+from collections import Counter
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -47,6 +48,7 @@ class Tables:
         self.zone_label = zone_name(self.zone)
         self.created = self.local(report["as_of"])
         self.prescriptions = report["prescriptions"]
+        self.names = Counter(rx.medicine_name.casefold() for rx in self.prescriptions)
         self.courses = {c.pk: c for c in report["report_courses"]}
         self.groups = {
             pk: group for group in report["by_medicine"] for pk in group["prescription_ids"]
@@ -106,14 +108,7 @@ class Tables:
 
     def medicine_name(self, rx):
         suffix = self.groups.get(rx.pk, {}).get("suffix", "")
-        if (
-            sum(
-                other.medicine_name.casefold() == rx.medicine_name.casefold()
-                for other in self.prescriptions
-            )
-            > 1
-            and "назначение №" not in suffix
-        ):
+        if self.names[rx.medicine_name.casefold()] > 1 and "назначение №" not in suffix:
             suffix += f" · назначение №{rx.pk}"
         return rx.medicine_name + suffix
 
