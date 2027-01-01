@@ -9,6 +9,7 @@
   let lastCheck = new Date();
   let timer, pending;
   let stopped = false;
+  let confirmed = false;
 
   function announce(text) {
     if (message.textContent === text) return;
@@ -17,6 +18,7 @@
   }
 
   function lock(value) {
+    confirmed = !value;
     for (const save of card.querySelectorAll("[data-save]")) {
       save.disabled = value;
       save.classList.toggle("opacity-50", value);
@@ -58,18 +60,21 @@
   }
 
   function pause() {
+    lock(true);
     clearTimeout(timer);
     pending?.abort();
     pending = null;
   }
 
   function schedule() {
-    if (!stopped && !document.hidden) timer = setTimeout(check, interval);
+    if (!stopped && !document.hidden && navigator.onLine) timer = setTimeout(check, interval);
   }
 
   async function check() {
     if (stopped || document.hidden || pending) return;
     clearTimeout(timer);
+    lock(true);
+    if (!navigator.onLine) return unavailable();
     const request = new AbortController();
     pending = request;
     const timeout = setTimeout(() => request.abort(), 5000);
@@ -89,6 +94,7 @@
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (pending !== request) return;
+      if (request.signal.aborted || !navigator.onLine || document.hidden) throw new Error();
       if (String(data.viewer) !== document.body.dataset.user) {
         denyAccess();
         return;
@@ -125,12 +131,16 @@
   }
 
   card.addEventListener("submit", event => {
-    if (!retry.hidden || stopped) event.preventDefault();
-    else if (!event.defaultPrevented) pause();
+    if (!confirmed || pending || stopped || !navigator.onLine || document.hidden) {
+      event.preventDefault();
+    }
+  }, true);
+  card.addEventListener("submit", event => {
+    if (!event.defaultPrevented) pause();
   });
   retry.addEventListener("click", check);
   function resume() {
-    lock(true);
+    pause();
     check();
   }
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : resume());
@@ -146,7 +156,6 @@
     unavailable();
     schedule();
   });
-  window.addEventListener("online", check);
-  if (navigator.onLine) schedule();
-  else unavailable();
+  window.addEventListener("online", resume);
+  check();
 })();

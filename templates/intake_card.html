@@ -21,7 +21,7 @@
     <form method="post" class="stack">
       {% csrf_token %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{{ form.as_div }}
       {% include "time_confirmation.html" %}
-      <button class="primary" type="submit" data-save>Сохранить отметку</button>
+      <button class="primary" type="submit" data-save disabled>Сохранить отметку</button>
     </form>
   {% elif row.marked_by %}
     <div>
@@ -37,7 +37,7 @@
               action="{% url 'correct_intake' row.pk %}?back={{ back|urlencode:'' }}">
           {% csrf_token %}<input type="hidden" name="view_zone" value="{{ request.view_zone }}">{{ correction.as_div }}
           {% include "time_confirmation.html" with form=correction %}
-          <button class="primary" type="submit" data-save>Сохранить исправление</button>
+          <button class="primary" type="submit" data-save disabled>Сохранить исправление</button>
         </form>
       </details>
       <details {% if undo.is_bound %}open{% endif %}>
@@ -47,7 +47,7 @@
           <p>Приём вернётся в «Без отметки». Прежний результат останется в журнале.
             Повторного напоминания не будет. Новую отметку можно поставить на сайте.</p>
           {% csrf_token %}{{ undo.as_div }}
-          <button type="submit" class="danger" data-save>Вернуть в «Без отметки»</button>
+          <button type="submit" class="danger" data-save disabled>Вернуть в «Без отметки»</button>
         </form>
       </details>
     {% endif %}

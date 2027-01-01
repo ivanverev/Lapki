@@ -15,7 +15,7 @@ function protectSaveButton(button) {
 
 window.addEventListener("pageshow", () => {
   document.querySelectorAll("button[data-save-label]").forEach(button => {
-    button.disabled = false;
+    if (!button.closest("#intake-card")) button.disabled = false;
     button.textContent = button.dataset.saveLabel;
   });
 });
